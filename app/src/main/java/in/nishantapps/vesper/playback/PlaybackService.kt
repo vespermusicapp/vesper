@@ -242,7 +242,7 @@ class PlaybackService : MediaSessionService() {
         val active = player.currentMediaItem ?: return
         if (active.mediaId != trackId || !trackId.startsWith("yt-track-") ||
             active.mediaMetadata.extras?.getString("vesper.scope") != playbackScope(applicationContext)) return
-        val key = trackId to active.uid
+        val key = Pair<String, String>(trackId, active.uid)
         if (lastMatchedRefresh == key) return
         lastMatchedRefresh = key
         val index = player.currentMediaItemIndex
