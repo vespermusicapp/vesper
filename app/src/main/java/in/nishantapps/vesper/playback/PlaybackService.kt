@@ -277,6 +277,7 @@ class PlaybackService : MediaSessionService() {
                 android.os.SystemClock.elapsedRealtime(),upgradeRetryAt,upgradeTerminal))return
         if(!SourceUpgradePlanner.eligible(player.isPlaying,player.duration-player.currentPosition,
                 (player as? ExoPlayer)?.skipSilenceEnabled==true))return
+        if(!crossfade.canStartSourceUpgrade())return
         // Reserve the attempt before starting: the deck can report a synchronous failure.
         upgradeAttempts++
         debugPlayback("source_upgrade_attempt number=$upgradeAttempts")
@@ -330,6 +331,10 @@ class PlaybackService : MediaSessionService() {
         if(!SourceUpgradePlanner.eligible(player.isPlaying,player.duration-player.currentPosition,
                 (player as? ExoPlayer)?.skipSilenceEnabled==true)) {
             PlaybackQualitySelection.report("Quality switching needs enough playback time and skip silence turned off.");return
+        }
+        if(!crossfade.canStartSourceUpgrade()) {
+            PlaybackQualitySelection.report("Next song is preparing, or not enough time remains for a smooth switch.")
+            return
         }
         manualQualityKey=key
         manualChange=request
@@ -503,8 +508,14 @@ class PlaybackService : MediaSessionService() {
             }
             private var recoveredItem: androidx.media3.common.MediaItem? = null
             private var recoveredIndex = -1
+            private var lastToneTrack:Pair<String,Int>?=null
             override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
+                val key=mediaItem?.let{it.mediaId to player.currentMediaItemIndex}
+                val sameTrack=key!=null && key==lastToneTrack
+                debugPlayback("track_transition reason=$reason same_track=$sameTrack index="+player.currentMediaItemIndex+
+                    " upgrade_active="+crossfade.sourceUpgradeActive)
                 primaryTones.forEach{it.newTrack()}
+                lastToneTrack=key
                 if (mediaItem != recoveredItem || player.currentMediaItemIndex != recoveredIndex) {
                     recoveredItem = null
                     recoveredIndex = -1
