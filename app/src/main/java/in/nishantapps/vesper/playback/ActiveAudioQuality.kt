@@ -8,17 +8,25 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 internal enum class PlaybackOrigin { MONOCHROME, YOUTUBE, LOCAL }
-internal data class PreparedAudioSource(val origin: PlaybackOrigin, val bitrateKbps: Int? = null)
+internal data class PreparedAudioSource(val origin: PlaybackOrigin, val bitrateKbps: Int? = null, val flacMetadata:FlacMetadata?=null)
 internal data class ActiveAudioFormat(
     val trackId: String, val origin: PlaybackOrigin, val codec: String,
-    val bitrateKbps: Int?, val sampleRateHz: Int?
+    val bitrateKbps: Int?, val sampleRateHz: Int?,
+    val bitDepth:Int?=null, val channels:Int?=null, val pcmBitrateKbps:Int?=null,
+    val compressedFileAverage:Boolean=false
 ) {
     val sampleRateLabel: String? get() = sampleRateHz?.takeIf { it > 0 }?.let { hz ->
         val whole=hz/1000
         val remainder=(hz%1000).toString().padStart(3,'0').trimEnd('0')
         if(remainder.isEmpty()) "$whole kHz" else "$whole.$remainder kHz"
     }
-    val badge: String get() = listOfNotNull(codec, sampleRateLabel).joinToString(" · ")
+    val hiRes:Boolean get() = codec=="FLAC" && ((bitDepth ?: 0)>16 || (sampleRateHz ?: 0)>48000)
+    val badge: String get() {
+        val rate=sampleRateLabel
+        return if(codec=="FLAC" && bitDepth!=null && rate!=null)
+            "FLAC $bitDepth/${rate.removeSuffix(" kHz")}"
+        else listOfNotNull(codec,rate).joinToString(" · ")
+    }
 }
 
 internal object ActiveAudioQuality {
@@ -46,13 +54,24 @@ internal fun observedAudioFormat(player: Player, source: PreparedAudioSource?): 
         .filter { it.type == C.TRACK_TYPE_AUDIO }
         .flatMap { group -> (0 until group.length).asSequence().filter { group.isTrackSelected(it) }.map { group.getTrackFormat(it) } }
         .firstOrNull() ?: return null
-    return activeAudioFormat(item.mediaId, source, format.sampleMimeType, format.averageBitrate, format.sampleRate)
+    val header=if(format.sampleMimeType==MimeTypes.AUDIO_FLAC || format.sampleMimeType=="audio/x-flac")
+        format.initializationData.firstNotNullOfOrNull(::parseFlacStreamInfo) else null
+    return activeAudioFormat(item.mediaId, source, format.sampleMimeType, format.averageBitrate,
+        format.sampleRate,format.channelCount,player.duration,header)
 }
 
-internal fun activeAudioFormat(id:String, source:PreparedAudioSource, mime:String?, bitrate:Int, sampleRate:Int):ActiveAudioFormat? {
+internal fun activeAudioFormat(id:String, source:PreparedAudioSource, mime:String?, bitrate:Int, sampleRate:Int,channelCount:Int=-1,durationMs:Long?=null,header:FlacStreamInfo?=null):ActiveAudioFormat? {
     val codec = audioCodec(mime) ?: return null
     if (source.origin == PlaybackOrigin.MONOCHROME && codec != "FLAC") return null
-    val kbps = bitrate.takeIf { it > 0 }?.let { ((it.toLong() + 500) / 1000).toInt() }
-        ?: source.bitrateKbps?.takeIf { it > 0 }
-    return ActiveAudioFormat(id, source.origin, codec, kbps, sampleRate.takeIf { it > 0 })
+    val snapshot=source.flacMetadata?.snapshot
+    val info=if(codec=="FLAC") header ?: snapshot?.info else null
+    val rate=sampleRate.takeIf { it>0 } ?: info?.sampleRateHz
+    val channels=channelCount.takeIf { it>0 } ?: info?.channels
+    val depth=info?.bitDepth
+    val pcm=if(codec=="FLAC" && rate!=null && channels!=null && depth!=null)
+        kotlin.math.round(rate.toDouble()*channels*depth/1000).toInt() else null
+    val compressed=if(codec=="FLAC")compressedFlacKbps(snapshot?.totalBytes,info,durationMs) else null
+    val kbps=compressed ?: bitrate.takeIf { it>0 }?.let { ((it.toLong()+500)/1000).toInt() }
+        ?: source.bitrateKbps?.takeIf { it>0 }
+    return ActiveAudioFormat(id,source.origin,codec,kbps,rate,depth,channels,pcm,compressed!=null)
 }

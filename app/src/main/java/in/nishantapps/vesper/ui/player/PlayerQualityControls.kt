@@ -65,11 +65,25 @@ internal fun PlaybackQualityContent(audio:ActiveAudioFormat, selected:QualityPre
             Row(verticalAlignment=Alignment.CenterVertically) {
                 Text(audio.codec,color=Ink,fontSize=26.sp,fontWeight=FontWeight.SemiBold)
                 Spacer(Modifier.weight(1f))
-                QualityTag(if(audio.codec=="FLAC")"LOSSLESS" else "LOSSY")
+                QualityTag(if(audio.hiRes)"HI-RES LOSSLESS" else if(audio.codec=="FLAC")"LOSSLESS" else "LOSSY")
             }
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                 QualityMetric("Sample rate",audio.sampleRateLabel ?: "Unknown",Modifier.weight(1f))
-                QualityMetric("Bitrate",audio.bitrateKbps?.let { "$it kbps" } ?: "Not reported",Modifier.weight(1f))
+                QualityMetric(if(audio.codec=="FLAC")"Bit depth" else "Bitrate",
+                    if(audio.codec=="FLAC")audio.bitDepth?.let { "$it-bit" } ?: "Not reported"
+                    else audio.bitrateKbps?.let { "$it kbps" } ?: "Not reported",Modifier.weight(1f))
+            }
+            if(audio.codec=="FLAC") {
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                    QualityMetric("Channels",channelLabel(audio.channels),Modifier.weight(1f))
+                    QualityMetric("PCM bitrate",audio.pcmBitrateKbps?.let { "$it kbps" } ?: "Not reported",Modifier.weight(1f))
+                }
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                    QualityMetric(if(audio.compressedFileAverage)"Compressed file average" else "Compressed bitrate",
+                        audio.bitrateKbps?.let { "$it kbps" } ?: "Not reported",Modifier.weight(1f))
+                }
+            } else if(audio.channels!=null) {
+                QualityMetric("Channels",channelLabel(audio.channels))
             }
         }
         if(audio.origin==PlaybackOrigin.YOUTUBE) {
@@ -94,9 +108,16 @@ internal fun PlaybackQualityContent(audio:ActiveAudioFormat, selected:QualityPre
             }
             Text("Changing quality reloads the current stream at the same position.",color=Muted,fontSize=12.sp)
         } else {
-            Text("The current stream is lossless. Sample rate and bitrate reflect the available audio.",color=Muted,fontSize=12.sp)
+            Text("PCM bitrate describes the decoded audio. Compressed file average is calculated from the full FLAC file size and duration, when available.",color=Muted,fontSize=12.sp)
         }
     }
+}
+
+private fun channelLabel(channels:Int?):String = when(channels) {
+    1->"Mono"
+    2->"Stereo"
+    null->"Not reported"
+    else->"$channels channels"
 }
 
 @Composable

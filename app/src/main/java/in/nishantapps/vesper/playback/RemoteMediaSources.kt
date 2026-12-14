@@ -70,7 +70,7 @@ internal class RemoteMediaSourceFactory(
         } else prepared.getOrPut(item) { mutableMapOf() }[owner] = source
     }
     @Synchronized fun preparedSource(item: MediaItem): PreparedAudioSource? {
-        val candidates = prepared[item]?.values?.distinct() ?: return null
+        val candidates = prepared[item]?.values?.distinctBy { Triple(it.origin,it.bitrateKbps,it.flacMetadata?.snapshot) } ?: return null
         return candidates.singleOrNull()?.takeUnless {
             it.origin == PlaybackOrigin.MONOCHROME && item.mediaId in flacDisabled
         }
@@ -167,7 +167,9 @@ private class RemoteMediaSource(
                     monochromeSession.ensure()
                     if (!AuthorizedFlacTransport.hasSession(monochromeSession))
                         throw AuthorizedFlacFailure("session_unavailable")
-                    val redirect = runInterruptible { AuthorizedFlacTransport.probe(catalogId,monochromeSession) }
+                    val probe = runInterruptible { AuthorizedFlacTransport.probe(catalogId,monochromeSession) }
+                    val redirect=probe.redirect
+                    val metadata=FlacMetadata(probe.metadata)
                     handler.post {
                         if(token != generation) return@post
                         if(item.mediaMetadata.extras?.getString("vesper.scope") != playbackScope(context)) {
@@ -175,7 +177,7 @@ private class RemoteMediaSource(
                             return@post
                         }
                         val source=if(redirect != null) {
-                            ProgressiveMediaSource.Factory(http)
+                            ProgressiveMediaSource.Factory(DataSource.Factory { FlacMetadataDataSource(http.createDataSource(),metadata) })
                                 .setLoadErrorHandlingPolicy(policy)
                                 .apply { drmProvider?.let(::setDrmSessionManagerProvider) }
                                 .createMediaSource(item.buildUpon()
@@ -184,14 +186,14 @@ private class RemoteMediaSource(
                                     .build())
                         } else {
                             val factory=ProgressiveMediaSource.Factory(DataSource.Factory {
-                                AuthorizedFlacDataSource(catalogId,monochromeSession)
+                                FlacMetadataDataSource(AuthorizedFlacDataSource(catalogId,monochromeSession),metadata)
                             }).setLoadErrorHandlingPolicy(policy)
                             drmProvider?.let { factory.setDrmSessionManagerProvider(it) }
                             factory.createMediaSource(item.buildUpon().setMimeType(MimeTypes.AUDIO_FLAC).build())
                         }
                         child=source
                         markFlac()
-                        reportSource(PreparedAudioSource(PlaybackOrigin.MONOCHROME))
+                        reportSource(PreparedAudioSource(PlaybackOrigin.MONOCHROME,flacMetadata=metadata))
                         prepareChildSource(0,source)
                         debugPlayback("authorized_flac_prepared endpoint=" + AuthorizedFlacEndpoint.diagnostic(catalogId))
                     }

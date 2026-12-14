@@ -153,6 +153,7 @@ class PlaybackService : MediaSessionService() {
     private var lastMatchedRefresh: Pair<String,Int>? = null
     private var debugHapticJob: kotlinx.coroutines.Job? = null
     private var audioProvider: DirectAudioProvider? = null
+    private var qualitySources:RemoteMediaSourceFactory?=null
     private lateinit var lastPlayback: LastPlaybackStore
     private lateinit var insights:PlaybackInsights
     private lateinit var audioPrefs:android.content.SharedPreferences
@@ -163,7 +164,10 @@ class PlaybackService : MediaSessionService() {
     private val checkpointHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val checkpoint = object : Runnable {
         override fun run() {
-            session?.player?.let { if(it.isPlaying)deviceEqMonitor?.refresh();insights.sample(it);lastPlayback.save(it);WidgetUpdates.publish(applicationContext,it);ensureWidgetTick() }
+            session?.player?.let {
+                ActiveAudioQuality.publish(observedAudioFormat(it,it.currentMediaItem?.let { item -> qualitySources?.preparedSource(item) }))
+                if(it.isPlaying)deviceEqMonitor?.refresh();insights.sample(it);lastPlayback.save(it);WidgetUpdates.publish(applicationContext,it);ensureWidgetTick()
+            }
             checkpointHandler.postDelayed(this, 5000L)
         }
     }
@@ -286,6 +290,7 @@ class PlaybackService : MediaSessionService() {
         val sources = RemoteMediaSourceFactory(
             applicationContext, provider, DefaultMediaSourceFactory(DefaultDataSource.Factory(this, http)), http
         )
+        qualitySources=sources
         val player = ExoPlayer.Builder(this, renderers(false))
             .setMediaSourceFactory(sources.setLoadErrorHandlingPolicy(
                 object : DefaultLoadErrorHandlingPolicy() {
@@ -481,6 +486,7 @@ class PlaybackService : MediaSessionService() {
         session?.let { insights.sample(it.player);lastPlayback.save(it.player); WidgetUpdates.publish(applicationContext,it.player,stopped=true); it.player.release(); it.release() }
         session = null
         ActiveAudioQuality.publish(null)
+        qualitySources=null
         WidgetUpdates.detach()
         audioProvider?.close()
         audioProvider = null
