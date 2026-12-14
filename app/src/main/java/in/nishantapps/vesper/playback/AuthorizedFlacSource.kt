@@ -94,7 +94,6 @@ internal object AuthorizedFlacTransport {
                 if (target == null) throw AuthorizedFlacFailure("redirect_rejected")
                 if (redirectCount == MAX_REDIRECTS) throw AuthorizedFlacFailure("redirect_limit")
                 debugPlayback("authorized_flac_redirect target=" + redactedFlacRedirectUrl(target))
-                synchronized(redirectTargets) { redirectTargets[id] = target }
                 request = request.newBuilder().url(target).build()
                 continue
             }
