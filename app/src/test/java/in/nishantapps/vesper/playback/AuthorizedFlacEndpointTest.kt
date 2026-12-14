@@ -26,6 +26,14 @@ class AuthorizedFlacEndpointTest {
         )
         assertEquals("https://cdn.example/audio.flac?sig=media-token",target?.toString())
         assertEquals(
+            "https://apiv2n2.monochrome.st/audio.flac?s=session-token",
+            AuthorizedFlacTransport.redirectTarget(
+                request.url,
+                "https://apiv2n2.monochrome.st/audio.flac?s=session-token",
+                "session-token"
+            )?.toString()
+        )
+        assertEquals(
             "https://apiv2.monochrome.st/audio.flac",
             AuthorizedFlacTransport.redirectTarget(request.url,"/audio.flac","session-token")?.toString()
         )

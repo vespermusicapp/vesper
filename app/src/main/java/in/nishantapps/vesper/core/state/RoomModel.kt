@@ -2117,6 +2117,24 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         if(!deviceEqStore.saveSettings(next,deviceEqSnapshot))message="Device EQ profile limit reached."
         reloadSoundSettings()
     }
+    internal fun selectStreamingQuality(quality:QualityPreference) {
+        if(soundSettings.quality==quality)return
+        updateSoundSettings(soundSettings.copy(quality=quality))
+        val c=controller ?: return
+        val item=c.currentMediaItem ?: return
+        val observed=ActiveAudioQuality.current.value
+        if(observed?.trackId!=item.mediaId || observed.origin!=PlaybackOrigin.YOUTUBE)return
+        val index=c.currentMediaItemIndex
+        val at=c.currentPosition
+        val resume=c.playWhenReady
+        ActiveAudioQuality.publish(null)
+        remotePlaybackError=null
+        c.stop()
+        c.seekTo(index,at)
+        c.prepare()
+        c.playWhenReady=resume
+        sync()
+    }
     var playbackSpeed by mutableFloatStateOf(prefs.getFloat("audio_speed",1f).coerceIn(.5f,2f)); private set
     var playbackPitch by mutableFloatStateOf(prefs.getFloat("audio_pitch",1f).coerceIn(.75f,1.25f)); private set
     var sleepSeconds by mutableIntStateOf(0); private set

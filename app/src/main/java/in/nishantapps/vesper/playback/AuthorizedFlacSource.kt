@@ -49,6 +49,7 @@ internal fun redactedFlacRedirectUrl(url: HttpUrl): String {
 internal object AuthorizedFlacTransport {
     private const val MAX_REDIRECTS = 5
     private val apiHost = java.net.URI(MONOCHROME_API).host
+    private val redirectTargets = mutableMapOf<String, HttpUrl>()
     private val client = OkHttpClient.Builder()
         .followRedirects(false).followSslRedirects(false)
         .connectTimeout(5, TimeUnit.SECONDS).readTimeout(10, TimeUnit.SECONDS)
@@ -56,11 +57,17 @@ internal object AuthorizedFlacTransport {
 
     fun hasSession(session: MonochromeSession): Boolean = session.isFresh()
 
+    @Synchronized
+    internal fun redirectTarget(id: String): HttpUrl? = redirectTargets[id]
+
     internal fun redirectTarget(current: HttpUrl, location: String?, sessionToken: String): HttpUrl? {
         val target = location?.let(current::resolve) ?: return null
         if (!target.isHttps || target.port != 443 || target.username.isNotEmpty() || target.password.isNotEmpty())
             return null
-        if (target.host != apiHost && target.queryParameter("s") == sessionToken) {
+        val monochromeHost = target.host == apiHost ||
+            target.host.endsWith(".monochrome.st") ||
+            target.host == "monochrome.st"
+        if (!monochromeHost && target.queryParameter("s") == sessionToken) {
             return target.newBuilder().removeAllQueryParameters("s").build()
         }
         return target
@@ -87,6 +94,7 @@ internal object AuthorizedFlacTransport {
                 if (target == null) throw AuthorizedFlacFailure("redirect_rejected")
                 if (redirectCount == MAX_REDIRECTS) throw AuthorizedFlacFailure("redirect_limit")
                 debugPlayback("authorized_flac_redirect target=" + redactedFlacRedirectUrl(target))
+                synchronized(redirectTargets) { redirectTargets[id] = target }
                 request = request.newBuilder().url(target).build()
                 continue
             }
@@ -105,15 +113,22 @@ internal object AuthorizedFlacTransport {
     }
 
     /** Confirm the origin returns an actual native FLAC header before choosing the route. */
-    fun probe(id: String, session: MonochromeSession) {
-        open(id,"bytes=0-3",session).use { res ->
-            val body = res.body
-            val prefix = try { body.source().readByteArray(4) }
-                catch (_: IOException) { throw AuthorizedFlacFailure("short_header") }
-            if (!prefix.contentEquals(byteArrayOf(0x66,0x4c,0x61,0x43)))
-                throw AuthorizedFlacFailure("not_flac")
+    fun probe(id: String, session: MonochromeSession): HttpUrl? =
+        try {
+            open(id,"bytes=0-3",session).use { res ->
+                val body = res.body
+                val prefix = try { body.source().readByteArray(4) }
+                    catch (_: IOException) { throw AuthorizedFlacFailure("short_header") }
+                if (!prefix.contentEquals(byteArrayOf(0x66,0x4c,0x61,0x43)))
+                    throw AuthorizedFlacFailure("not_flac")
+            }
+            null
+        } catch (e: AuthorizedFlacFailure) {
+            if (e.reason == "http_401_redirect") {
+                return redirectTarget(id) ?: throw e
+            }
+            throw e
         }
-    }
 }
 
 /** Stable, credential-free URI is exposed to Media3; signed requests stay inside this source. */

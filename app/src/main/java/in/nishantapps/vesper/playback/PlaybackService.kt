@@ -353,6 +353,8 @@ class PlaybackService : MediaSessionService() {
             private var recordedItem: androidx.media3.common.MediaItem? = null
             private var recordedIndex = -1
             override fun onEvents(player: androidx.media3.common.Player, events: androidx.media3.common.Player.Events) {
+                ActiveAudioQuality.publish(observedAudioFormat(player,
+                    player.currentMediaItem?.let(sources::preparedSource)))
                 logCatalogPlayback(player)
                 if(player.isPlaying)eqMonitor.refresh()
                 insights.sample(player,events.contains(androidx.media3.common.Player.EVENT_MEDIA_ITEM_TRANSITION))
@@ -402,6 +404,7 @@ class PlaybackService : MediaSessionService() {
                 debugPlayback("is_playing_" + isPlaying)
             }
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                ActiveAudioQuality.publish(null)
                 val active = player.currentMediaItem
                 if (active != null && sources.fallbackFromFlac(active.mediaId)) {
                     val index=player.currentMediaItemIndex
@@ -477,6 +480,7 @@ class PlaybackService : MediaSessionService() {
         crossfade.release()
         session?.let { insights.sample(it.player);lastPlayback.save(it.player); WidgetUpdates.publish(applicationContext,it.player,stopped=true); it.player.release(); it.release() }
         session = null
+        ActiveAudioQuality.publish(null)
         WidgetUpdates.detach()
         audioProvider?.close()
         audioProvider = null

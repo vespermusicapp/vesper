@@ -11,9 +11,8 @@ android {
         targetSdk = 35
         versionCode = 3
         versionName = "0.1.2"
-        // Set -PvesperAuthorizedFlac=false to disable authorized Monochrome FLAC playback.
-        buildConfigField("boolean", "AUTHORIZED_FLAC_ENABLED",
-            (providers.gradleProperty("vesperAuthorizedFlac").orNull != "false").toString())
+        // Authorized FLAC playback is enabled in every build; runtime checks still apply.
+        buildConfigField("boolean", "AUTHORIZED_FLAC_ENABLED", "true")
     }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions {

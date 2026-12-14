@@ -24,4 +24,4 @@ All catalogue search requests include limit=1 to request the top-ranked result.
 Metadata validation still applies; ranking alone does not establish a recording match.
 A broad query may now miss other matching rows. The server may ignore the limit.
 
-Set `-PvesperAuthorizedFlac=false` to disable this playback route at build time.
+Authorized FLAC playback is enabled in every build. Runtime authorization, eligibility checks and fallback still apply; no Gradle property is required.
