@@ -8,6 +8,7 @@ import android.os.SystemClock
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import kotlin.math.PI
@@ -15,6 +16,8 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 internal const val MAX_CROSSFADE_SECONDS=12
 
@@ -77,6 +80,52 @@ internal object CrossfadePlanner {
     }
 }
 
+/** Same-track quality handoff is independent of the user's song crossfade setting. */
+internal object SourceUpgradePlanner {
+    const val ALIGN_MS=100L
+    const val BLEND_MS=140L
+    const val PREPARE_TIMEOUT_MS=35_000L
+    const val MAX_ALIGN_ATTEMPTS=3
+    const val PRIME_AHEAD_MS=6_000L
+    const val START_LEAD_MS=100L
+    const val STABLE_MS=180L
+    const val CORRECTION_INTERVAL_MS=250L
+    const val MAX_SPEED_SYNC_MS=6_000L
+    const val MIN_BUFFER_MS=1_000L
+    const val MAX_ATTEMPTS=3
+    const val RETRY_DELAY_MS=5_000L
+    const val RETURN_TIMEOUT_MS=12_000L
+    const val MIN_REMAINING_MS=4_000L
+    fun eligible(playing:Boolean,remaining:Long,skipSilence:Boolean):Boolean =
+        playing && remaining>=MIN_REMAINING_MS && !skipSilence
+    fun aligned(a:Long,b:Long)=abs(a-b)<=ALIGN_MS
+    fun compatibleDuration(a:Long,b:Long)=a>0 && b>0 && abs(a-b)<=1_500L
+    // Buffer a future position while muted; waiting for the audible clock avoids
+    // estimating a variable network seek latency.
+    fun primePosition(position:Long,duration:Long,speed:Float,leadMs:Long=PRIME_AHEAD_MS):Long =
+        (position+(leadMs*speed).toLong()).coerceAtMost((duration-MIN_REMAINING_MS).coerceAtLeast(position))
+    fun startPrimed(referencePosition:Long,primedPosition:Long,speed:Float):Boolean =
+        referencePosition+(START_LEAD_MS*speed).toLong()>=primedPosition
+    // Only the silent decoder is adjusted. Positive drift means it is ahead.
+    fun correctionSpeed(base:Float,driftMs:Long):Float {
+        if(abs(driftMs)<=ALIGN_MS/2)return base
+        val factor=(1f-driftMs/850f).coerceIn(.55f,1.65f)
+        return (base*factor).coerceIn(.25f,3f)
+    }
+    fun buffered(position:Long,bufferedPosition:Long,speed:Float)=
+        bufferedPosition-position>=(MIN_BUFFER_MS*speed.coerceAtLeast(1f)).toLong()
+    fun canRetry(attempts:Int,now:Long,retryAt:Long,terminal:Boolean)=
+        !terminal && attempts<MAX_ATTEMPTS && now>=retryAt
+    fun terminalFailure(reason:String)=reason in setOf("duration_mismatch","track_changed","release")
+}
+
+internal data class SourceUpgradePlayback(val trackId:String,val positionMs:Long,val durationMs:Long)
+internal object SourceUpgradeBridge {
+    private val state=MutableStateFlow<SourceUpgradePlayback?>(null)
+    val current=state.asStateFlow()
+    fun publish(value:SourceUpgradePlayback?) { state.value=value }
+}
+
 /**
  * Two-player overlap on an otherwise native Media3 playlist. The primary remains the sole
  * MediaSession / audio-focus owner. A prepared deck never plays while the primary is paused.
@@ -90,7 +139,9 @@ internal class CrossfadeEngine(
     private val onAudibleGains:(Float,Float)->Unit={_,_->},
     private val analyze:suspend (MediaItem,MediaItem,Long,Long)->AdaptiveFadePlan={_,_,_,max->AdaptiveFadePlanner.plan(max,null,null)},
     /** Both edges decode from saved copies, so an adaptive fade is always accurate. */
-    private val downloadedEdge:(MediaItem,MediaItem)->Boolean={_,_->false}
+    private val downloadedEdge:(MediaItem,MediaItem)->Boolean={_,_->false},
+    private val onSourceUpgradeAudio:(Player?)->Unit={},
+    private val onSourceUpgradeFinished:(String,Int,String)->Unit={_,_,_->}
 ) {
     private data class Target(val fromIndex:Int,val from:MediaItem,val toIndex:Int,val to:MediaItem)
     private var primary: ExoPlayer? = null
@@ -117,6 +168,18 @@ internal class CrossfadeEngine(
     private var seeking=false
     private var lastTick=0L
     private var released=false
+    private data class Upgrade(val original:MediaItem,val index:Int,val replacement:MediaItem,
+        val normalParameters:PlaybackParameters,
+        var committed:Boolean=false,var bridgeAudible:Boolean=false,var outcome:String="cancelled",
+        var expectedPrimaryParameters:PlaybackParameters?=null)
+    private var upgrade:Upgrade?=null
+    private var upgradeJob:Job?=null
+    private var upgradeMutation=false
+    val sourceUpgradeAudiblePlayer:Player? get()=deck?.takeIf { upgrade?.bridgeAudible==true && it.isPlaying }
+    val sourceUpgradeActive:Boolean get()=upgrade!=null
+    private var upgradeExpectedSeek:Long?=null
+    private var upgradeSeekAt=0L
+
     private var primaryGain=1f
     private var deckGain=0f
     private val handler = Handler(Looper.getMainLooper())
@@ -134,12 +197,13 @@ internal class CrossfadeEngine(
         val next=seconds.coerceIn(0,MAX_CROSSFADE_SECONDS)*1000L
         if(next==requestedMs && adaptive==adaptiveMode)return
         requestedMs=next;adaptive=adaptiveMode
-        if(phase==DeckPhase.ARMING || phase==DeckPhase.READY)cancelFade("setting_changed",false)
+        if(upgrade==null && (phase==DeckPhase.ARMING || phase==DeckPhase.READY))cancelFade("setting_changed",false)
         blocked=null
     }
 
     fun release() {
         released=true
+        abortUpgrade("release")
         analysisScope.cancel()
         handler.removeCallbacks(tick)
         primary?.removeListener(listener)
@@ -191,6 +255,7 @@ internal class CrossfadeEngine(
     private fun step(now:Long,elapsed:Long) {
         val player=primary ?: return
         val current=deck
+        if(upgrade!=null)return
         if(isHandoff()) {
             handoffStep(player,current,elapsed,now)
             return
@@ -269,6 +334,276 @@ internal class CrossfadeEngine(
             val (out,incoming)=adaptiveFadeGains(progress,blendLinear)
             gains(out,incoming)
         }
+    }
+
+    /**
+     * Keep the original decoder audible while the same track is prepared on the spare deck.
+     * Once the new deck is verified and aligned, it covers the MediaSession player's reload.
+     */
+    fun upgradeCurrentSource(choice:`in`.nishantapps.vesper.playback.StreamChoice?=null,isVerified:(Player)->Boolean):Boolean {
+        val player=primary ?: return false
+        val item=player.currentMediaItem ?: return false
+        if(released || upgrade!=null || phase in listOf(DeckPhase.STARTING,DeckPhase.PLAYING,DeckPhase.HANDOFF,DeckPhase.BLENDING) ||
+            !SourceUpgradePlanner.eligible(player.isPlaying,player.duration-player.currentPosition,player.skipSilenceEnabled))return false
+        if(phase!=DeckPhase.IDLE)cancelFade("quality_upgrade",false)
+        val replacement=item.buildUpon().setTag(choice?.let{ `in`.nishantapps.vesper.playback.StreamChoiceTag(it) } ?: Any()).build()
+        val u=Upgrade(item,player.currentMediaItemIndex,replacement,player.playbackParameters)
+        upgrade=u
+        upgradeJob=analysisScope.launch {
+            try { performUpgrade(player,u,isVerified) }
+            catch(e:CancellationException){throw e}
+            catch(e:Exception){u.outcome="exception";ErrorReporter.report("playback","source_upgrade",e)}
+            finally { if(upgrade===u)finishUpgrade(u.outcome) }
+        }
+        return true
+    }
+
+    private fun sameUpgradeTarget(player:Player,u:Upgrade):Boolean =
+        upgrade===u && player.currentMediaItemIndex==u.index &&
+            player.currentMediaItem?.mediaId==u.original.mediaId &&
+            (u.committed || player.currentMediaItem==u.original) &&
+            player.currentMediaItem?.mediaMetadata?.extras?.getString("vesper.scope")==
+                u.original.mediaMetadata.extras?.getString("vesper.scope") &&
+            player.playWhenReady && player.playbackSuppressionReason==Player.PLAYBACK_SUPPRESSION_REASON_NONE
+
+    private fun publishBridge(u:Upgrade,current:ExoPlayer) {
+        if(!u.bridgeAudible)return
+        SourceUpgradeBridge.publish(if(current.isPlaying)
+            SourceUpgradePlayback(u.original.mediaId,current.currentPosition,current.duration) else null)
+        onSourceUpgradeAudio(current.takeIf { it.isPlaying })
+    }
+
+    private suspend fun performUpgrade(player:ExoPlayer,u:Upgrade,isVerified:(Player)->Boolean) {
+        val current=deck ?: deckFactory().also { deck=it;it.addListener(deckListener) }
+        current.playWhenReady=false
+        current.volume=0f;deckGain=0f
+        current.playbackParameters=player.playbackParameters
+        current.skipSilenceEnabled=player.skipSilenceEnabled
+        // Prime a future timestamp on the muted deck. Never repeatedly seek around
+        // the audible position while remote buffering alternates between fast and slow.
+        val startAt=SourceUpgradePlanner.primePosition(player.currentPosition,player.duration,u.normalParameters.speed)
+        val choice=(u.replacement.localConfiguration?.tag as? `in`.nishantapps.vesper.playback.StreamChoiceTag)?.choice
+        current.setMediaItems(listOf(u.replacement.buildUpon().setTag(choice?.let{
+            `in`.nishantapps.vesper.playback.StreamChoiceTag(it)
+        } ?: Any()).build()),0,startAt)
+        current.prepare()
+        debugPlayback("source_upgrade_preparing prime_ms=$startAt")
+        val prepareDeadline=clock()+SourceUpgradePlanner.PREPARE_TIMEOUT_MS
+        fun stillCurrent()=sameUpgradeTarget(player,u) && player.isPlaying && !player.skipSilenceEnabled
+        fun fail(reason:String) { u.outcome=reason }
+        while(current.playbackState!=Player.STATE_READY) {
+            if(!stillCurrent()){fail("primary_interrupted");return}
+            if(current.playerError!=null){fail("deck_error");return}
+            if(clock()>=prepareDeadline){fail("prepare_timeout");return}
+            delay(40)
+        }
+        if(!stillCurrent()){fail("primary_interrupted");return}
+        if(!isVerified(current)){fail("not_verified_flac");return}
+        if(!SourceUpgradePlanner.compatibleDuration(player.duration,current.duration)) {
+            debugPlayback("source_upgrade_duration_mismatch primary_ms="+player.duration+" flac_ms="+current.duration)
+            fail("duration_mismatch");return
+        }
+        debugPlayback("source_upgrade_deck_ready")
+        val initialLag=player.currentPosition-current.currentPosition
+        val retryLead=(SourceUpgradePlanner.PRIME_AHEAD_MS+
+            (initialLag/u.normalParameters.speed.coerceAtLeast(.25f)).toLong().coerceAtLeast(0L)).coerceAtMost(12_000L)
+        var aligned=false
+        for(attempt in 1..SourceUpgradePlanner.MAX_ALIGN_ATTEMPTS) {
+            if(!stillCurrent()){fail("primary_interrupted");return}
+            if(clock()>=prepareDeadline){fail("align_timeout");return}
+            if(player.duration-player.currentPosition<SourceUpgradePlanner.MIN_REMAINING_MS){fail("near_end");return}
+            current.pause()
+            current.playbackParameters=u.normalParameters
+            if(attempt>1 || player.currentPosition-current.currentPosition>2_500L) {
+                val target=SourceUpgradePlanner.primePosition(player.currentPosition,current.duration,u.normalParameters.speed,retryLead)
+                current.seekTo(target)
+                debugPlayback("source_upgrade_reprime attempt=$attempt target_ms=$target")
+            }
+            // A paused decoder can prebuffer without chasing the moving Opus clock.
+            while(current.playbackState!=Player.STATE_READY ||
+                !SourceUpgradePlanner.buffered(current.currentPosition,current.bufferedPosition,u.normalParameters.speed) ||
+                !SourceUpgradePlanner.startPrimed(player.currentPosition,current.currentPosition,u.normalParameters.speed)) {
+                if(!stillCurrent()){fail("primary_interrupted");return}
+                if(current.playerError!=null){fail("deck_error");return}
+                if(clock()>=prepareDeadline){fail("prime_timeout");return}
+                if(player.duration-player.currentPosition<SourceUpgradePlanner.MIN_REMAINING_MS){fail("near_end");return}
+                delay(30)
+            }
+            debugPlayback("source_upgrade_prime_ready attempt=$attempt drift_ms="+(current.currentPosition-player.currentPosition))
+            current.play()
+            val alignDeadline=minOf(prepareDeadline,clock()+SourceUpgradePlanner.MAX_SPEED_SYNC_MS)
+            aligned=alignMuted(player,current,u,alignDeadline,false) { stillCurrent() }
+            debugPlayback("source_upgrade_alignment attempt=$attempt drift_ms="+(current.currentPosition-player.currentPosition)+
+                " buffered_ms="+(current.bufferedPosition-current.currentPosition)+" ready=$aligned")
+            if(aligned)break
+        }
+        if(!aligned){fail("alignment_or_buffer");return}
+        if(!stillCurrent() || !isVerified(current)){fail("verification_changed");return}
+        if(current.duration-current.currentPosition<SourceUpgradePlanner.MIN_REMAINING_MS){fail("near_end");return}
+        debugPlayback(if(choice==null || choice==`in`.nishantapps.vesper.playback.StreamChoice.LOSSLESS)
+            "source_upgrade_blend_to_flac" else "source_upgrade_blend_to_stream")
+        val fadeStart=clock()
+        while(true) {
+            if(!sameUpgradeTarget(player,u) || !player.isPlaying || !current.isPlaying ||
+                !SourceUpgradePlanner.aligned(current.currentPosition,player.currentPosition)) {
+                u.outcome="blend_interrupted";return
+            }
+            val mix=((clock()-fadeStart).toFloat()/SourceUpgradePlanner.BLEND_MS).coerceIn(0f,1f)
+            gains(1f-mix,mix)
+            if(mix>=1f)break
+            delay(20)
+        }
+        // The FLAC deck is now audible. Do not stop the primary before this point.
+        u.bridgeAudible=true
+        publishBridge(u,current)
+        u.committed=true
+        upgradeMutation=true
+        try {
+            val at=SourceUpgradePlanner.primePosition(current.currentPosition,current.duration,u.normalParameters.speed,4_000L)
+            player.replaceMediaItem(u.index,u.replacement)
+            seekUpgradePrimary(player,u.index,at)
+            if(player.playbackState==Player.STATE_IDLE)player.prepare()
+        } finally { upgradeMutation=false }
+        debugPlayback("source_upgrade_primary_reload")
+        u.outcome="bridge_interrupted"
+        // The verified FLAC deck stays at the requested speed and audible. The
+        // muted session decoder converges without repeated network range seeks.
+        while(sameUpgradeTarget(player,u) && current.isPlaying) {
+            publishBridge(u,current)
+            val alignedMain=alignMuted(current,player,u,clock()+SourceUpgradePlanner.RETURN_TIMEOUT_MS,true) {
+                sameUpgradeTarget(player,u) && current.isPlaying
+            }
+            if(!sameUpgradeTarget(player,u) || !current.isPlaying)return
+            if(alignedMain) {
+                val start=clock()
+                while(sameUpgradeTarget(player,u) && current.isPlaying && player.isPlaying) {
+                    if(!SourceUpgradePlanner.aligned(player.currentPosition,current.currentPosition))break
+                    val mix=((clock()-start).toFloat()/SourceUpgradePlanner.BLEND_MS).coerceIn(0f,1f)
+                    gains(mix,1f-mix)
+                    if(mix>=1f){
+                        u.outcome=if(isVerified(player))"done" else "primary_fallback"
+                        debugPlayback("source_upgrade_"+u.outcome);return
+                    }
+                    delay(20)
+                }
+                gains(0f,1f)
+            } else {
+                debugPlayback("source_upgrade_primary_sync_wait drift_ms="+(player.currentPosition-current.currentPosition))
+            }
+            delay(40)
+        }
+    }
+
+    // Internal speed changes are restricted to a muted decoder; restore the
+    // exact user speed/pitch before the volume blend and on every exit.
+    private fun setMutedParameters(target:ExoPlayer,u:Upgrade,parameters:PlaybackParameters,isPrimary:Boolean) {
+        if(isPrimary)u.expectedPrimaryParameters=parameters
+        if(target.playbackParameters==parameters)return
+        val previous=upgradeMutation
+        if(isPrimary)upgradeMutation=true
+        try { target.playbackParameters=parameters } finally { upgradeMutation=previous }
+    }
+
+    private fun restorePrimaryParameters(u:Upgrade) {
+        val player=primary ?: return
+        val expected=u.expectedPrimaryParameters ?: return
+        // A real user speed change wins over the temporary correction.
+        if(player.playbackParameters==expected)setMutedParameters(player,u,u.normalParameters,true)
+    }
+
+    private suspend fun alignMuted(reference:ExoPlayer,muted:ExoPlayer,u:Upgrade,deadline:Long,
+        isPrimary:Boolean,valid:()->Boolean):Boolean {
+        var stableSince:Long?=null
+        var lastCorrection=0L
+        var lastPublish=0L
+        try {
+            while(valid() && clock()<deadline) {
+                if(upgrade!==u || muted.playerError!=null)return false
+                val now=clock()
+                if(isPrimary && now-lastPublish>=150L){publishBridge(u,reference);lastPublish=now}
+                if(!muted.isPlaying || !reference.isPlaying) {
+                    stableSince=null
+                    delay(30);continue
+                }
+                val drift=muted.currentPosition-reference.currentPosition
+                val normal=u.normalParameters
+                if(SourceUpgradePlanner.aligned(muted.currentPosition,reference.currentPosition)) {
+                    setMutedParameters(muted,u,normal,isPrimary)
+                    if(SourceUpgradePlanner.buffered(muted.currentPosition,muted.bufferedPosition,normal.speed)) {
+                        val since=stableSince ?: now.also { stableSince=it }
+                        if(now-since>=SourceUpgradePlanner.STABLE_MS)return true
+                    } else stableSince=null
+                } else {
+                    stableSince=null
+                    if(now-lastCorrection>=SourceUpgradePlanner.CORRECTION_INTERVAL_MS) {
+                        val speed=SourceUpgradePlanner.correctionSpeed(normal.speed,drift)
+                        setMutedParameters(muted,u,PlaybackParameters(speed,normal.pitch),isPrimary)
+                        debugPlayback("source_upgrade_clock_sync target="+(if(isPrimary)"primary" else "flac")+
+                            " drift_ms=$drift speed=$speed")
+                        lastCorrection=now
+                    }
+                }
+                delay(30)
+            }
+            return false
+        } finally {
+            // Do not overwrite an external speed change or touch a released deck.
+            if(upgrade===u) {
+                if(isPrimary)restorePrimaryParameters(u)
+                else setMutedParameters(muted,u,u.normalParameters,false)
+            }
+        }
+    }
+
+    fun recoverUpgradePrimary(replacement:MediaItem):Boolean {
+        val u=upgrade ?: return false
+        val player=primary ?: return false
+        val current=deck ?: return false
+        if(!u.committed || !u.bridgeAudible || !current.isPlaying || !sameUpgradeTarget(player,u))return false
+        upgradeMutation=true
+        try {
+            player.replaceMediaItem(u.index,replacement)
+            seekUpgradePrimary(player,u.index,current.currentPosition)
+            player.prepare()
+            player.playWhenReady=true
+        } finally { upgradeMutation=false }
+        debugPlayback("source_upgrade_recover_primary")
+        return true
+    }
+
+    private fun seekUpgradePrimary(player:Player,index:Int,position:Long) {
+        val at=position.coerceAtLeast(0L).let { if(player.duration>0)it.coerceAtMost(player.duration-1) else it }
+        upgradeExpectedSeek=at
+        upgradeSeekAt=clock()
+        val previous=upgradeMutation
+        upgradeMutation=true
+        try { player.seekTo(index,at) } finally { upgradeMutation=previous }
+    }
+
+    private fun finishUpgrade(reason:String) {
+        val completed=upgrade ?: return
+        restorePrimaryParameters(completed)
+        deck?.playbackParameters=completed.normalParameters
+        upgrade=null
+        upgradeJob=null
+        upgradeExpectedSeek=null
+        SourceUpgradeBridge.publish(null)
+        clearDeck()
+        onSourceUpgradeAudio(null)
+        debugPlayback("source_upgrade_end_"+reason)
+        onSourceUpgradeFinished(completed.original.mediaId,completed.index,reason)
+    }
+
+    private fun abortUpgrade(reason:String,alignPaused:Boolean=false) {
+        val u=upgrade ?: return
+        val player=primary
+        if(alignPaused && u.committed && player!=null && player.currentMediaItemIndex==u.index &&
+            player.currentMediaItem?.mediaId==u.original.mediaId) {
+            deck?.let { current -> seekUpgradePrimary(player,u.index,current.currentPosition) }
+        }
+        val job=upgradeJob
+        finishUpgrade(reason)
+        job?.cancel()
     }
 
     private fun arm(player:ExoPlayer,candidate:Target) {
@@ -402,6 +737,24 @@ internal class CrossfadeEngine(
 
     private val listener=object:Player.Listener {
         override fun onEvents(player:Player,events:Player.Events) {
+            val switching=upgrade
+            if(switching!=null) {
+                if(!upgradeMutation) {
+                    if(!player.playWhenReady || player.playbackSuppressionReason!=Player.PLAYBACK_SUPPRESSION_REASON_NONE ||
+                        (player.playbackState==Player.STATE_IDLE && player.playerError==null)) {
+                        deck?.pause()
+                        abortUpgrade("pause_or_focus",alignPaused=player.playbackState!=Player.STATE_IDLE)
+                    } else if(player.currentMediaItemIndex!=switching.index || player.currentMediaItem?.mediaId!=switching.original.mediaId ||
+                        (events.contains(Player.EVENT_PLAYBACK_PARAMETERS_CHANGED) &&
+                            player.playbackParameters!=(switching.expectedPrimaryParameters ?: switching.normalParameters)) ||
+                        primary?.skipSilenceEnabled==true ||
+                        (!switching.committed && events.contains(Player.EVENT_PLAYER_ERROR))) {
+                        abortUpgrade("primary_changed")
+                    }
+                }
+                publishGains()
+                return
+            }
             if(phase!=DeckPhase.IDLE) {
                 if(!intended(player)) {
                     if(isHandoff()){deck?.pause();publishGains()}
@@ -423,7 +776,20 @@ internal class CrossfadeEngine(
             publishGains()
         }
 
+        override fun onPlayWhenReadyChanged(playWhenReady:Boolean,reason:Int) {
+            if(!playWhenReady && upgrade!=null && !upgradeMutation) {
+                deck?.pause()
+                abortUpgrade("paused",alignPaused=true)
+            }
+        }
+
         override fun onMediaItemTransition(mediaItem:MediaItem?,reason:Int) {
+            val switching=upgrade
+            if(switching!=null) {
+                if(!upgradeMutation && (mediaItem?.mediaId!=switching.original.mediaId || reason==Player.MEDIA_ITEM_TRANSITION_REASON_AUTO ||
+                    reason==Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT))abortUpgrade("track_changed")
+                return
+            }
             blocked=null
             if(phase==DeckPhase.IDLE)return
             val current=deck
@@ -438,6 +804,18 @@ internal class CrossfadeEngine(
         }
 
         override fun onPositionDiscontinuity(oldPosition:Player.PositionInfo,newPosition:Player.PositionInfo,reason:Int) {
+            val switching=upgrade
+            if(switching!=null) {
+                val expected=upgradeExpectedSeek
+                if(upgradeMutation || (reason==Player.DISCONTINUITY_REASON_SEEK && expected!=null &&
+                    clock()-upgradeSeekAt<500L && abs(newPosition.positionMs-expected)<=SourceUpgradePlanner.ALIGN_MS))return
+                if(reason==Player.DISCONTINUITY_REASON_REMOVE && switching.committed &&
+                    newPosition.mediaItem?.mediaId==switching.original.mediaId &&
+                    newPosition.mediaItemIndex==switching.index && clock()-upgradeSeekAt<500L)return
+                if(reason!=Player.DISCONTINUITY_REASON_INTERNAL && reason!=Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT)
+                    abortUpgrade("user_discontinuity")
+                return
+            }
             if(reason==Player.DISCONTINUITY_REASON_AUTO_TRANSITION || reason==Player.DISCONTINUITY_REASON_INTERNAL)return
             val expected=expectedSeek
             if(isHandoff() && reason==Player.DISCONTINUITY_REASON_SEEK &&
@@ -457,7 +835,10 @@ internal class CrossfadeEngine(
             publishGains()
         }
         override fun onPlayerError(error:androidx.media3.common.PlaybackException) {
-            cancelFade("deck_error")
+            if(upgrade!=null) {
+                debugPlayback("source_upgrade_deck_error code="+error.errorCode)
+                abortUpgrade("deck_error")
+            } else cancelFade("deck_error")
         }
     }
 

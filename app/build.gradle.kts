@@ -9,11 +9,10 @@ android {
         applicationId = "in.nishantapps.vesper"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.1.2"
-        // Set -PvesperAuthorizedFlac=false to disable authorized Monochrome FLAC playback.
-        buildConfigField("boolean", "AUTHORIZED_FLAC_ENABLED",
-            (providers.gradleProperty("vesperAuthorizedFlac").orNull != "false").toString())
+        versionCode = 4
+        versionName = "0.2.0.0"
+        // Authorized FLAC playback is enabled in every build; runtime checks still apply.
+        buildConfigField("boolean", "AUTHORIZED_FLAC_ENABLED", "true")
     }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions {
@@ -24,6 +23,19 @@ android {
 }
 kotlin {
     compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) }
+}
+// Android Lint resolves its own tool classpath, independently of the root
+// buildscript. Keep its transitive libraries patched too (Dependabot #1, #2,
+// #5, #6, #7 and #9). Match only tooling, never the packaged Android runtime.
+configurations.matching { it.name == "androidLintTool" }.configureEach {
+    resolutionStrategy.force(
+        "com.google.guava:guava:33.7.2-jre",
+        "org.bouncycastle:bcprov-jdk18on:1.85",
+        "org.bouncycastle:bcpkix-jdk18on:1.85",
+        "org.bouncycastle:bcutil-jdk18on:1.85",
+        "org.apache.commons:commons-lang3:3.18.0",
+        "org.apache.httpcomponents:httpclient:4.5.14"
+    )
 }
 dependencies {
     constraints {

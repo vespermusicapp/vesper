@@ -452,6 +452,7 @@ internal class AudioDownloads(private val context:Context) {
         layout.coverPart(id).delete()
         layout.hlsState(id).delete()
         layout.meta(id).delete()
+        DownloadLyrics.removeSaved(context,id)
         return audio || partial
     }
 

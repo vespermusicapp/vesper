@@ -59,4 +59,9 @@ class ReleaseNotesTest {
                 .put("browser_download_url","https://github.com/npmnishantsharma/vesper/releases/download/v0.1.1/Vesper-v0.1.1.apk")))
         assertNull(parseGitHubRelease(json)?.apkUrl)
     }
+    @Test fun fourComponentReleaseNotesShowOnUpgrade() {
+        val updated=parseReleaseHistory("## [0.2.0.0] — 2026-12-14\n### New\n- Lossless playback.")
+        assertEquals(listOf("v0.2.0.0"),notesSince(updated,"0.1.2","0.2.0.0").map{it.tag})
+        assertTrue(shouldShowChangelog("0.1.2","0.2.0.0",true,false))
+    }
 }

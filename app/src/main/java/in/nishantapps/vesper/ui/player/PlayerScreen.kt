@@ -70,10 +70,12 @@ import kotlin.math.*
 
 /** Shared controls and lyrics transition; only artwork and seeking presentation vary. */
 @Composable
-internal fun PlayerScreen(m:RoomModel,chooseCover:(Record)->Unit,more:(String)->Unit,artHandoff:Modifier=Modifier,metadataHandoff:Modifier=Modifier) {
+internal fun PlayerScreen(m:RoomModel,chooseCover:(Record)->Unit,more:(String)->Unit,artHandoff:Modifier=Modifier,metadataHandoff:Modifier=Modifier,qualitySheetOpen:Boolean=false) {
     var lyricsMode by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val record=m.currentRecord ?: return
     val track=record.tracks.getOrNull(m.trackIndex) ?: return
+    val observed by ActiveAudioQuality.current.collectAsState()
+    val audio=observed?.takeIf { it.trackId==track.id && it.origin!=PlaybackOrigin.LOCAL }
     val r=record.forQueueTrack(track)
     val layout=m.playerLayout
     val vinyl=layout==PlayerLayout.VINYL
@@ -95,11 +97,12 @@ internal fun PlayerScreen(m:RoomModel,chooseCover:(Record)->Unit,more:(String)->
         else m.cancelWordLyricsLookup()
     }
     DisposableEffect(Unit) { onDispose { m.cancelWordLyricsLookup() } }
-    BackHandler(lyricsMode && m.screen==Screen.PLAYER) { lyricsMode=false }
+    BackHandler(lyricsMode && m.screen==Screen.PLAYER && !qualitySheetOpen) { lyricsMode=false }
     val transition=updateTransition(lyricsMode,label="artwork to lyrics")
     val progress by transition.animateFloat(transitionSpec={tween(460,easing=FastOutSlowInEasing)},label="player layout") { if(it)1f else 0f }
     val fraction=(m.position.toFloat()/m.duration.coerceAtLeast(1)).coerceIn(0f,1f)
-    val smooth by animateFloatAsState(fraction,tween(180,easing=LinearEasing),label="progress")
+    val smoothState=rememberSmoothProgress(track.id,m)
+    val openQuality:()->Unit={more("Playback quality")}
     val seek by rememberUpdatedState<(Float)->Unit>(m::seek)
     // Local scrub preview: no repeated network seeks while turning the record.
     var ringDraft by remember(track.id){mutableStateOf<Float?>(null)}
@@ -185,10 +188,10 @@ internal fun PlayerScreen(m:RoomModel,chooseCover:(Record)->Unit,more:(String)->
                         }
                     }
                     Column(Modifier.weight(1f).playerGestureSurface(track.id,gestures,swipeDirections,onGesture,onDragMotion=reportMotion).padding(horizontal=12.dp).then(metadataHandoff),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-                        TrackTextExchange(track.id,track.title,track.artist ?: r.artist,direction) { title,artist ->
+                        TrackTextExchange(track.id,track.title,track.artist ?: r.artist,direction) { frameId,title,artist ->
                             Column {
                                 Text(title,color=Ink,fontSize=23.sp,fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Ellipsis)
-                                Text(artist,color=Muted,fontSize=14.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+                                PlaybackArtistRow(artist,14.sp,audio?.takeIf { it.trackId==frameId },openQuality)
                             }
                         }
                     }
@@ -226,7 +229,7 @@ internal fun PlayerScreen(m:RoomModel,chooseCover:(Record)->Unit,more:(String)->
                 contentAlignment=Alignment.Center) {
                 TrackArtworkExchange(track.id,r,direction,vinyl,Modifier.fillMaxSize().then(artHandoff),motionX) { item ->
                 if(vinyl) {
-                    VinylSeekFace(item,m.playing && item.id==r.id,ringDraft ?: smooth,ringDraft!=null,
+                    VinylSeekFace(item,m.playing && item.id==r.id,ringDraft ?: smoothState.value,ringDraft!=null,
                         ringRotation,onSeek={ value -> previewRing(value);commitRing(value) },enabled=m.duration>0)
                 } else {
                     val corner=between(22.dp,12.dp)
@@ -243,12 +246,12 @@ internal fun PlayerScreen(m:RoomModel,chooseCover:(Record)->Unit,more:(String)->
                 .graphicsLayer { alpha=infoAlpha },
                 verticalAlignment=Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).playerGestureSurface(track.id,gestures,swipeDirections,onGesture,onDragMotion=reportMotion).padding(end=8.dp).then(metadataHandoff)) {
-                    TrackTextExchange(track.id,track.title,r.artist,direction) { title,artist ->
+                    TrackTextExchange(track.id,track.title,r.artist,direction) { frameId,title,artist ->
                         Column {
                             Text(title,color=Ink,fontSize=(36f-19f*progress).sp,
                                 fontWeight=if(lyricsMode)FontWeight.SemiBold else FontWeight.Light,
                                 letterSpacing=(-1.6f*(1f-progress)).sp,maxLines=1,overflow=TextOverflow.Ellipsis)
-                            Text(artist,color=Muted,fontSize=(17f-4f*progress).sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+                            PlaybackArtistRow(artist,(17f-4f*progress).sp,audio?.takeIf { it.trackId==frameId },openQuality)
                         }
                     }
                 }
@@ -259,16 +262,7 @@ internal fun PlayerScreen(m:RoomModel,chooseCover:(Record)->Unit,more:(String)->
         }
         // Keep the original circular seek wheel for Vinyl; other layouts use a linear seek bar.
         if(!vinyl) {
-            var dragging by remember(track.id){mutableStateOf(false)}
-            var draft by remember(track.id){mutableFloatStateOf(0f)}
-            LiquidGlassSeekBar(value=if(dragging)draft else smooth,onValueChange={dragging=true;draft=it},
-                onValueChangeFinished={if(dragging)seek(draft);dragging=false},
-                enabled=m.duration>0,modifier=Modifier.fillMaxWidth())
-            Row(Modifier.fillMaxWidth().height(22.dp),verticalAlignment=Alignment.CenterVertically,
-                horizontalArrangement=Arrangement.SpaceBetween) {
-                Text(time(if(dragging)(draft*m.duration).toLong() else m.position),fontSize=12.sp,color=Muted)
-                Text(time(m.duration),fontSize=12.sp,color=Muted)
-            }
+            SmoothPlayerSeek(track.id,m,smoothState,seek)
         } else Row(Modifier.fillMaxWidth().height(26.dp),verticalAlignment=Alignment.CenterVertically,
             horizontalArrangement=Arrangement.Center) {
             Text("${time(ringDraft?.let{(it*m.duration).toLong()} ?: m.position)}  /  ${time(m.duration)}",fontSize=12.sp,color=Accent)
@@ -288,7 +282,7 @@ internal fun PlayerScreen(m:RoomModel,chooseCover:(Record)->Unit,more:(String)->
                 GlassIcon(RecordIcons.Previous,"Previous",size=48,glyphSize=27,themed=true,onClick={changeSong(false,false)})
             }
             GlassIcon(if(m.playing||m.buffering)RecordIcons.Pause else RecordIcons.Play,
-                if(m.playing||m.buffering)"Pause" else "Play",size=64,selected=m.playing||m.buffering,themed=!vinyl,onClick=m::toggle)
+                if(m.playing||m.buffering)"Pause" else "Play",size=64,selected=m.playing||m.buffering,themed=!vinyl,animateGlyph=true,onClick=m::toggle)
             if(vinyl) {
                 IconButton(onClick={changeSong(true)}){Icon(RecordIcons.Next,"Next",Modifier.size(29.dp),tint=Ink)}
                 IconButton(onClick=m::toggleRepeat){Icon(if(m.repeatOne)RecordIcons.RepeatOne else RecordIcons.Repeat,
@@ -297,7 +291,7 @@ internal fun PlayerScreen(m:RoomModel,chooseCover:(Record)->Unit,more:(String)->
                 GlassIcon(RecordIcons.Next,"Next",size=48,glyphSize=27,themed=true,onClick={changeSong(true)})
                 GlassIcon(if(m.repeatOne)RecordIcons.RepeatOne else RecordIcons.Repeat,
                     if(m.repeatOne)"Repeat one" else if(m.repeat)"Repeat all" else "Repeat off",size=42,
-                    selected=m.repeat,themed=true,onClick=m::toggleRepeat)
+                    selected=m.repeat,themed=true,animateGlyph=true,onClick=m::toggleRepeat)
             }
         }
         Row(Modifier.fillMaxWidth().height(56.dp),verticalAlignment=Alignment.CenterVertically,

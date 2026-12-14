@@ -320,15 +320,28 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         val seconds=lyricDurationSeconds(duration,track.seconds)
         if(seconds !in 1..3600)return
         val key=LyricLineKey(playbackScope(app),trackId,seconds)
+        val savedId=savedCopyIdFor(track)
         viewModelScope.launch {
-            val saved=withContext(Dispatchers.IO){offlineLyrics.save(key,result)}
+            val saved=withContext(Dispatchers.IO){
+                if(savedId!=null)DownloadLyrics.save(app,key.scope,savedId,seconds,result)
+                else offlineLyrics.save(key,result)
+            }
+            DownloadQueue.refreshStorage(app)
             message=if(saved)"Lyrics saved offline" else "Could not save lyrics"
         }
     }
     internal fun removeOfflineLyrics(trackId:String) {
         val track=currentRecord?.tracks?.getOrNull(trackIndex)?.takeIf{it.id==trackId} ?: return
         val key=LyricLineKey(playbackScope(app),trackId,lyricDurationSeconds(duration,track.seconds))
-        viewModelScope.launch {withContext(Dispatchers.IO){offlineLyrics.remove(key)};message="Offline lyrics removed"}
+        val savedId=savedCopyIdFor(track)
+        viewModelScope.launch {
+            withContext(Dispatchers.IO){
+                offlineLyrics.remove(key)
+                if(savedId!=null)DownloadLyrics.removeSaved(app,savedId)
+            }
+            DownloadQueue.refreshStorage(app)
+            message="Offline lyrics removed"
+        }
     }
     internal fun wordLyricsFor(trackId:String)=richLyrics.takeIf { richLyricsTrackId==trackId }
     internal fun wordLyricsLoadingFor(trackId:String)=richLyricsTrackId==trackId && richLyricsLoading
@@ -354,6 +367,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         val origin=track.queueOrigin(record)
         val query=LyricQuery(track.id.removePrefix("yt-track-").takeIf { track.isRemoteTrack },
             track.title,track.artist ?: origin.artist,origin.title.takeUnless { it==track.title }.orEmpty(),seconds)
+        val savedId=savedCopyIdFor(track)
         richLyricsJob=viewModelScope.launch {
             val results=mutableMapOf<LyricsSource,RichLyrics>()
             fun receive(source:LyricsSource,result:RichLyrics?) {
@@ -367,8 +381,15 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
                 }
             }
             try {
-                if(!force) {
-                    val key=LyricLineKey(playbackScope(app),track.id,seconds)
+                val key=LyricLineKey(playbackScope(app),track.id,seconds)
+                val downloaded=withContext(Dispatchers.IO){
+                    savedId?.let{DownloadLyrics.read(app,key.scope,it,seconds)}
+                }
+                if(downloaded!=null && stillCurrent()) {
+                    receive(downloaded.provider,downloaded)
+                    if(!force)return@launch
+                }
+                if(!force && downloaded==null) {
                     val saved=withContext(Dispatchers.IO){offlineLyrics.read(key)}
                     if(saved!=null && stillCurrent())receive(saved.provider,saved)
                     if(saved?.hasWordTiming==true && stillCurrent())return@launch
@@ -408,6 +429,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     var remoteLyrics by mutableStateOf<String?>(null); private set
     private var nativeTimedLyrics by mutableStateOf<List<YouTubeTranscriptCue>>(emptyList())
     private var syncedLyrics by mutableStateOf<List<YouTubeTranscriptCue>>(emptyList())
+    private var syncedLyricsSource by mutableStateOf("LRCLIB")
     private var syncedTrackId by mutableStateOf<String?>(null)
     private var syncedJob: Job? = null
     private var syncedLoading by mutableStateOf(false)
@@ -779,7 +801,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
             ?: remoteTranscript.takeIf { transcriptTrackId == trackId }.orEmpty()
     fun timingSource(trackId:String): String = when {
         playbackExtrasTrackId==trackId && nativeTimedLyrics.isNotEmpty() -> "YouTube Music"
-        syncedTrackId==trackId && syncedLyrics.isNotEmpty() -> "LRCLIB"
+        syncedTrackId==trackId && syncedLyrics.isNotEmpty() -> syncedLyricsSource
         else -> "YouTube captions"
     }
     fun syncedLoadingFor(trackId:String)=syncedTrackId==trackId && syncedLoading
@@ -888,10 +910,25 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         val revision=youtubeAccountRevision
         fun stillCurrent()=revision==youtubeAccountRevision && syncedTrackId==track.id &&
             currentRecord?.tracks?.getOrNull(trackIndex)?.id==track.id
+        val savedId=savedCopyIdFor(track)
         syncedJob=viewModelScope.launch {
             try {
+                if(!force && savedId!=null) {
+                    val saved=withContext(Dispatchers.IO){
+                        DownloadLyrics.read(app,playbackScope(app),savedId,seconds)
+                    }
+                    if(saved!=null) {
+                        if(stillCurrent()) {
+                            val lines=richLyricLines(saved)
+                            syncedLyrics=lines.cues
+                            syncedLyricsSource=lines.source
+                            shareTimedLyrics(track.id,lines.cues,lines.source,lines.priority)
+                        }
+                        return@launch
+                    }
+                }
                 val result=lookupSyncedLyrics(track.title,track.artist ?: track.queueOrigin(record).artist,seconds)
-                if(stillCurrent()) { syncedLyrics=result;shareTimedLyrics(track.id,result,"LRCLIB",25) }
+                if(stillCurrent()) { syncedLyrics=result;syncedLyricsSource="LRCLIB";shareTimedLyrics(track.id,result,"LRCLIB",25) }
             } catch(cancel:kotlinx.coroutines.CancellationException) { throw cancel }
             catch(error:Exception) { ErrorReporter.report("playback","synced_lyrics",error) }
             finally { if(stillCurrent()) syncedLoading=false }
@@ -2117,6 +2154,11 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         if(!deviceEqStore.saveSettings(next,deviceEqSnapshot))message="Device EQ profile limit reached."
         reloadSoundSettings()
     }
+    internal fun selectStreamingQuality(option:StreamOption) {
+        val item=controller?.currentMediaItem ?: return
+        if(ActiveAudioQuality.current.value?.trackId!=item.mediaId)return
+        PlaybackQualitySelection.choose(item.mediaId,option)
+    }
     var playbackSpeed by mutableFloatStateOf(prefs.getFloat("audio_speed",1f).coerceIn(.5f,2f)); private set
     var playbackPitch by mutableFloatStateOf(prefs.getFloat("audio_pitch",1f).coerceIn(.75f,1.25f)); private set
     var sleepSeconds by mutableIntStateOf(0); private set
@@ -2266,7 +2308,16 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
                 }
                 sync()
             }.onFailure { ErrorReporter.report("playback", "service_start", it); message = "Audio service could not start." }
-        },app.mainExecutor)
+        },androidx.core.content.ContextCompat.getMainExecutor(app))
+        viewModelScope.launch {
+            SourceUpgradeBridge.current.collect { bridge ->
+                val c=controller
+                if(bridge!=null && c?.currentMediaItem?.mediaId==bridge.trackId && c.playWhenReady) {
+                    playing=true;buffering=false
+                    position=bridge.positionMs.coerceAtLeast(0)
+                } else if(bridge==null)sync()
+            }
+        }
         viewModelScope.launch {
             while(true) {
                 // Controller events handle paused state, queue and errors.
@@ -2274,7 +2325,10 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
                 snapshotFlow { uiVisible && (playing || buffering) }.first { it }
                 delay(180)
                 if(uiVisible && (playing || buffering)) {
-                    controller?.let { position=it.currentPosition.coerceAtLeast(0) }
+                    controller?.let {
+                        val bridge=SourceUpgradeBridge.current.value?.takeIf { b -> b.trackId==it.currentMediaItem?.mediaId && it.playWhenReady }
+                        position=(bridge?.positionMs ?: it.currentPosition).coerceAtLeast(0)
+                    }
                 }
             }
         }
@@ -2309,9 +2363,10 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
                 trackIndex=i
             }
         }
-        playing=c.isPlaying
-        buffering=c.playWhenReady && c.playbackState==Player.STATE_BUFFERING
-        position=c.currentPosition.coerceAtLeast(0)
+        val bridge=SourceUpgradeBridge.current.value?.takeIf { it.trackId==id && c.playWhenReady }
+        playing=c.isPlaying || bridge!=null
+        buffering=bridge==null && c.playWhenReady && c.playbackState==Player.STATE_BUFFERING
+        position=(bridge?.positionMs ?: c.currentPosition).coerceAtLeast(0)
         duration=if(c.duration>0) c.duration else (currentRecord?.tracks?.getOrNull(trackIndex)?.seconds ?: 0)*1000L
         if(c.shuffleModeEnabled || c.mediaItemCount==0)smartShuffle=false
         shuffle=c.shuffleModeEnabled; repeat=c.repeatMode!=Player.REPEAT_MODE_OFF; repeatOne=c.repeatMode==Player.REPEAT_MODE_ONE
@@ -2539,7 +2594,9 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     fun showPlayer() { if(currentRecord!=null && screen!=Screen.PLAYER) { playerOrigin=screen; screen=Screen.PLAYER } }
     fun toggle() {
         controller?.let { c ->
-            if(c.playWhenReady && (c.isPlaying || c.playbackState==Player.STATE_BUFFERING)) c.pause()
+            val bridge=SourceUpgradeBridge.current.value?.trackId==c.currentMediaItem?.mediaId &&
+                SourceUpgradeBridge.current.value!=null
+            if(c.playWhenReady && (bridge || c.isPlaying || c.playbackState==Player.STATE_BUFFERING)) c.pause()
             else {
                 if(c.playbackState==Player.STATE_ENDED) c.seekTo(0)
                 if(c.playbackState==Player.STATE_IDLE) c.prepare()
@@ -2559,7 +2616,10 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         }; sync()
     }
     fun previous() {
-        controller?.let { if(it.currentPosition>3000) it.seekTo(0) else if(it.hasPreviousMediaItem()) it.seekToPreviousMediaItem() else it.seekTo(0) }; sync()
+        controller?.let {
+            val at=SourceUpgradeBridge.current.value?.takeIf { b -> b.trackId==it.currentMediaItem?.mediaId }?.positionMs ?: it.currentPosition
+            if(at>3000)it.seekTo(0) else if(it.hasPreviousMediaItem())it.seekToPreviousMediaItem() else it.seekTo(0)
+        };sync()
     }
     internal fun previousSong() {
         controller?.let { if(it.hasPreviousMediaItem())it.seekToPreviousMediaItem() else it.seekTo(0) }

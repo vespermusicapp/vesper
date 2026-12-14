@@ -40,6 +40,14 @@ class ReleaseNotesTest(unittest.TestCase):
                          'versionCode = 3\nversionName = "0.2.0-beta.1"'),
                          ("0.2.0-beta.1", 3, "Beta notes.\n"))
 
+    def test_four_component_release(self):
+        self.assertEqual(release_notes("v0.2.0.0", "## [0.2.0.0]\nNew release.",
+                         'versionCode = 4\nversionName = "0.2.0.0"'),
+                         ("0.2.0.0", 4, "New release.\n"))
+        for invalid in ("v0.2.0.00", "v0.2.0.0.1", "v0.2.0."):
+            with self.assertRaises(ValueError):
+                release_notes(invalid, CHANGELOG, GRADLE)
+
     def test_invalid_tag(self):
         with self.assertRaises(ValueError):
             release_notes("v0.1.1;anything", CHANGELOG, GRADLE)

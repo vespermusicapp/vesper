@@ -46,6 +46,7 @@ class DownloadService:Service() {
     /** Every in-flight transfer, by task id: the notification and the commands read this. */
     private val running=java.util.concurrent.ConcurrentHashMap<String,Job>()
     private var completedCount=0
+    private val finalizingLyrics=mutableSetOf<String>()
     private var lastPersist=0L
     private var lastSampleAt=0L
     private var lastSampleBytes=0L
@@ -184,18 +185,19 @@ class DownloadService:Service() {
                 break
             }
             val ready=DownloadQueue.tasks.value.filter{it.ready}
-            if(ready.isEmpty())break
+            if(ready.isEmpty() && running.isEmpty())break
             // Fill the free slots with tasks that are not already moving.
             val free=(MAX_PARALLEL_DOWNLOADS-running.size).coerceAtLeast(0)
             if(free>0) {
                 val starts=ready.filterNot{running.containsKey(it.id)}.take(free)
-                if(starts.isEmpty())break
-                expectedTotal=DownloadQueue.tasks.value.count{it.ready}
-                lastSampleAt=SystemClock.elapsedRealtime()
-                lastSampleBytes=0L
-                starts.forEach(::startTask)
-                if(running.size>1)
-                    DownloadLog.info("parallel_started","active="+running.size+" slots="+MAX_PARALLEL_DOWNLOADS)
+                if(starts.isNotEmpty()) {
+                    expectedTotal=DownloadQueue.tasks.value.count{it.ready}
+                    lastSampleAt=SystemClock.elapsedRealtime()
+                    lastSampleBytes=0L
+                    starts.forEach(::startTask)
+                    if(running.size>1)
+                        DownloadLog.info("parallel_started","active="+running.size+" slots="+MAX_PARALLEL_DOWNLOADS)
+                }
             }
             if(running.isEmpty())break
             // Wake as soon as any single transfer ends, so a freed slot is refilled immediately.
@@ -294,7 +296,29 @@ class DownloadService:Service() {
             if(task.scope!=null && task.scope!=playbackScope(this))
                 throw SavedCopyException("Account changed during download.")
             if(DownloadQueue.tasks.value.none{it.id==task.id})return
+            // Keep the foreground task alive until the bounded lyric lookup finishes.
+            // An optional lyric failure must never discard otherwise valid audio.
+            val lyricScope=task.scope ?: playbackScope(this)
+            val lyricSeconds=result.saved.seconds.takeIf{it in 1..3600} ?: task.seconds
+            val lyricTrack=if(task.scope!=null)trackIdFor(task) else result.saved.id
+            DownloadLog.info("lyrics_started",tag)
+            finalizingLyrics.add(task.id)
+            updateNotification(null)
+            val lyrics=try {
+                DownloadLyrics.capture(this,lyricScope,lyricTrack,task.remoteVideoId,
+                    task.title.takeIf{task.scope!=null && it.isNotBlank()} ?: result.saved.title,
+                    task.artist.takeIf{task.scope!=null && it.isNotBlank()} ?: result.saved.artist,
+                    task.collectionTitle.orEmpty(),lyricSeconds)
+            } catch(cancel:CancellationException){throw cancel}
+            catch(_:Exception){null}
+            finally {finalizingLyrics.remove(task.id)}
+            currentCoroutineContext().ensureActive()
+            if(task.scope!=null && task.scope!=playbackScope(this))
+                throw SavedCopyException("Account changed during download.")
+            if(DownloadQueue.tasks.value.none{it.id==task.id})return
             DownloadQueue.register(this,task,result.saved,result.integrity)
+            val lyricsSaved=lyrics!=null && DownloadLyrics.save(this,lyricScope,result.saved.id,lyricSeconds,lyrics)
+            DownloadLog.info(if(lyricsSaved)"lyrics_saved" else "lyrics_unavailable",tag)
             DownloadQueue.update(this,DownloadQueue.tasks.value.filterNot{it.id==task.id})
             completedCount++
             DownloadLog.info("completed","$tag bytes="+result.integrity.bytes+" bitrate_kbps="+result.integrity.bitrateKbps+" quality="+result.integrity.quality.name+" resumed_bytes="+result.resumedFrom)
@@ -302,17 +326,12 @@ class DownloadService:Service() {
             if(result.resumedFrom>0L)
                 DownloadQueue.notice.value="Saved "+result.saved.title+" ("+formatBytes(result.resumedFrom)+" resumed)"
             DownloadQueue.refreshStorage(this)
-            // Lyrics are fetched in parallel with the next transfer; failure never blocks the queue.
-            task.scope?.let { accountScope ->
-                val trackId=task.trackId ?: trackIdFor(task)
-                scope.launch {
-                    runCatching {
-                        DownloadLyrics.capture(this@DownloadService,accountScope,trackId,task.remoteVideoId,
-                            task.title,task.artist,task.collectionTitle.orEmpty(),result.saved.seconds)
-                    }
-                }
-            }
+
         } catch(cancel:CancellationException) {
+            if(DownloadQueue.tasks.value.none{it.id==task.id} &&
+                savedId !in DownloadQueue.settings(this).getStringSet("downloaded_audio",emptySet()).orEmpty()) {
+                store.delete(savedId)
+            }
             DownloadLog.info("transfer_interrupted","$tag partial_bytes="+store.partialBytes(savedId))
             throw cancel
         } catch(error:Exception) {
@@ -481,6 +500,7 @@ class DownloadService:Service() {
             val percent=total?.takeIf{it>0}?.let{((bytes*100)/it).toInt()}
             val speed=inFlight.sumOf{it.bytesPerSecond}
             val parts=mutableListOf(running.size.toString()+" tracks")
+            if(finalizingLyrics.isNotEmpty())parts+="Saving lyrics"
             if(speed>0)parts+=formatBytes(speed)+"/s"
             if(bytes>0)parts+=formatBytes(bytes)+(total?.let{" / "+formatBytes(it)} ?: "")
             builder.setContentTitle("Downloading "+running.size+" tracks")
@@ -497,6 +517,7 @@ class DownloadService:Service() {
             val percent=progress?.fraction?.let{(it*100).toInt()}
             builder.setContentTitle(if(task.paused)task.title+" · Paused" else task.title)
             val parts=mutableListOf<String>()
+            if(task.id in finalizingLyrics)parts+="Saving lyrics"
             task.collectionTitle?.takeIf{it.isNotBlank()}?.let{parts+=it}
             progress?.let { value ->
                 value.speedLabel().takeIf{it.isNotBlank()}?.let{parts+=it}

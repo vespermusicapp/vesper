@@ -56,10 +56,10 @@ internal fun TrackArtworkExchange(id:String,record:Record,direction:Int,vinyl:Bo
 }
 
 @Composable
-internal fun TrackTextExchange(id:String,title:String,artist:String,direction:Int,content:@Composable (String,String)->Unit) {
+internal fun TrackTextExchange(id:String,title:String,artist:String,direction:Int,content:@Composable (String,String,String)->Unit) {
     AnimatedContent(targetState=TextFrame(id,title,artist),contentKey={it.id},modifier=Modifier.fillMaxWidth(),
         transitionSpec={
             (slideInHorizontally(tween(350,easing=FastOutSlowInEasing)){it*direction/3}+fadeIn(tween(260))) togetherWith
                 (slideOutHorizontally(tween(250)){ -it*direction/3 }+fadeOut(tween(180))) using SizeTransform(clip=true)
-        },label="track details exchange") { frame -> content(frame.title,frame.artist) }
+        },label="track details exchange") { frame -> content(frame.id,frame.title,frame.artist) }
 }

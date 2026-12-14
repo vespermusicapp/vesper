@@ -12,6 +12,7 @@ import `in`.nishantapps.vesper.playback.audio.*
 import `in`.nishantapps.vesper.playback.insights.PlaybackInsights
 import `in`.nishantapps.vesper.widget.WidgetUpdates
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.collectLatest
 
 import android.app.PendingIntent
 import android.content.Context
@@ -150,9 +151,21 @@ class PlaybackService : MediaSessionService() {
     private val catalogLogScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate)
     private var catalogLogJob: kotlinx.coroutines.Job? = null
     private var catalogLogItem: Pair<String,Int>? = null
-    private var lastMatchedRefresh: Pair<String,String>? = null
+    private var upgradeKey:Pair<String,Int>?=null
+    private var upgradeAttempts=0
+    private var upgradeRetryAt=0L
+    private var upgradeTerminal=false
+    private var manualQualityKey:Pair<String,Int>?=null
+    private var manualChange:StreamChangeRequest?=null
+    private fun resetUpgradeBudget(key:Pair<String,Int>?) {
+        if(key==upgradeKey)return
+        upgradeKey=key;upgradeAttempts=0;upgradeRetryAt=0L;upgradeTerminal=false
+        manualQualityKey=null
+        PlaybackQualitySelection.report(null)
+    }
     private var debugHapticJob: kotlinx.coroutines.Job? = null
     private var audioProvider: DirectAudioProvider? = null
+    private var qualitySources:RemoteMediaSourceFactory?=null
     private lateinit var lastPlayback: LastPlaybackStore
     private lateinit var insights:PlaybackInsights
     private lateinit var audioPrefs:android.content.SharedPreferences
@@ -163,7 +176,11 @@ class PlaybackService : MediaSessionService() {
     private val checkpointHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val checkpoint = object : Runnable {
         override fun run() {
-            session?.player?.let { if(it.isPlaying)deviceEqMonitor?.refresh();insights.sample(it);lastPlayback.save(it);WidgetUpdates.publish(applicationContext,it);ensureWidgetTick() }
+            session?.player?.let {
+                publishActiveAudioQuality(it)
+                if(it.isPlaying)it.currentMediaItem?.mediaId?.let(::refreshMatchedCurrentTrack)
+                if(it.isPlaying)deviceEqMonitor?.refresh();insights.sample(it);lastPlayback.save(it);WidgetUpdates.publish(applicationContext,it);ensureWidgetTick()
+            }
             checkpointHandler.postDelayed(this, 5000L)
         }
     }
@@ -188,7 +205,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun logCatalogPlayback(player: androidx.media3.common.Player) {
-        if (!BuildConfig.DEBUG) return
+        if (!BuildConfig.AUTHORIZED_FLAC_ENABLED) return
         val item = player.currentMediaItem
         MonochromeMatchLog.onPlayback(item?.mediaId,player.currentMediaItemIndex,player.isPlaying)
         val key = item?.let { it.mediaId to player.currentMediaItemIndex }
@@ -201,7 +218,7 @@ class PlaybackService : MediaSessionService() {
         catalogLogItem = key
         if (MonochromeMatchLog.hasMatch(item.mediaId)) return
         if (!item.mediaId.startsWith("yt-track-")) {
-            android.util.Log.d("VesperMonochrome","catalog_lookup_skipped non_remote_track")
+            if(BuildConfig.DEBUG)android.util.Log.d("VesperMonochrome","catalog_lookup_skipped non_remote_track")
             return
         }
         val title = item.mediaMetadata.title?.toString().orEmpty()
@@ -210,22 +227,30 @@ class PlaybackService : MediaSessionService() {
         val seconds = player.duration.takeIf { it in 1000L..86_400_000L }?.let { ((it + 500L) / 1000L).toInt() }
             ?: metadataSeconds
         if (title.isBlank() || artist.isBlank()) {
-            android.util.Log.d("VesperMonochrome","catalog_lookup_skipped missing_metadata")
+            if(BuildConfig.DEBUG)android.util.Log.d("VesperMonochrome","catalog_lookup_skipped missing_metadata")
             return
         }
-        android.util.Log.d("VesperMonochrome","catalog_lookup_started on_playback title=" +
+        if(BuildConfig.DEBUG)android.util.Log.d("VesperMonochrome","catalog_lookup_started on_playback title=" +
             LosslessCatalog.describe(title) + " artist=" + LosslessCatalog.describe(artist) + " duration=" + seconds)
         catalogLogJob = catalogLogScope.launch {
             try {
                 val collected = linkedMapOf<String,LosslessCatalog.Candidate>()
-                for (query in LosslessCatalog.lookupQueries(title,artist)) {
-                    if (MonochromeMatchLog.hasMatch(item.mediaId)) return@launch
-                    val candidates = LosslessCatalog.search(query,YouTubeKind.SONG)
-                    candidates.forEach { collected[it.id] = it }
-                    val match = LosslessCatalog.bestMatch(YouTubeKind.SONG,title,artist,seconds,collected.values.toList())
-                    if (match != null) {
-                        MonochromeMatchLog.remember(mapOf(item.mediaId to LosslessTag(match.id,YouTubeKind.SONG)))
-                        return@launch
+                val queries=LosslessCatalog.lookupQueries(title,artist)
+                // Preserve fast single-result lookups; only broaden the playback lookup
+                // when none of those results confidently matches the recording.
+                for(limit in listOf(1,5)) {
+                    if(limit==5)debugPlayback("source_upgrade_catalog_expand")
+                    for(query in queries) {
+                        if(MonochromeMatchLog.hasMatch(item.mediaId))return@launch
+                        val candidates=try { LosslessCatalog.search(query,YouTubeKind.SONG,limit) }
+                            catch(e:kotlinx.coroutines.CancellationException){throw e}
+                            catch(e:Exception){debugPlayback("source_upgrade_catalog_query_failed limit=$limit");continue}
+                        candidates.forEach { collected[it.id]=it }
+                        val match=LosslessCatalog.bestMatch(YouTubeKind.SONG,title,artist,seconds,collected.values.toList())
+                        if(match!=null) {
+                            MonochromeMatchLog.remember(mapOf(item.mediaId to LosslessTag(match.id,YouTubeKind.SONG)))
+                            return@launch
+                        }
                     }
                 }
 
@@ -238,24 +263,92 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun refreshMatchedCurrentTrack(trackId: String) {
-        val player = session?.player ?: return
-        val active = player.currentMediaItem ?: return
-        if (active.mediaId != trackId || !trackId.startsWith("yt-track-") ||
-            active.mediaMetadata.extras?.getString("vesper.scope") != playbackScope(applicationContext)) return
-        val key = Pair<String, String>(trackId, active.uid)
-        if (lastMatchedRefresh == key) return
-        lastMatchedRefresh = key
-        val index = player.currentMediaItemIndex
-        val position = player.currentPosition
-        val shouldPlay = player.playWhenReady
-        android.os.Handler(player.applicationLooper).post {
-            if (player.currentMediaItem != active || player.currentMediaItemIndex != index) return@post
-            player.stop()
-            player.replaceMediaItem(index,active.buildUpon().setTag("vesper-match-refresh").build())
-            player.seekTo(index,position)
-            player.prepare()
-            player.playWhenReady=shouldPlay
+        val player=session?.player ?: return
+        val active=player.currentMediaItem ?: return
+        if(!BuildConfig.AUTHORIZED_FLAC_ENABLED || !player.isPlaying || active.mediaId!=trackId ||
+            !trackId.startsWith("yt-track-") || !MonochromeMatchLog.hasMatch(trackId) ||
+            active.mediaMetadata.extras?.getString("vesper.scope")!=playbackScope(applicationContext))return
+        val sources=qualitySources ?: return
+        if(sources.preparedSource(active)?.origin!=PlaybackOrigin.YOUTUBE || !sources.canUpgradeToFlac(trackId))return
+        val key=trackId to player.currentMediaItemIndex
+        resetUpgradeBudget(key)
+        if(manualQualityKey==key || (active.localConfiguration?.tag as? StreamChoiceTag)?.choice?.quality!=null)return
+        if(crossfade.sourceUpgradeActive || !SourceUpgradePlanner.canRetry(upgradeAttempts,
+                android.os.SystemClock.elapsedRealtime(),upgradeRetryAt,upgradeTerminal))return
+        if(!SourceUpgradePlanner.eligible(player.isPlaying,player.duration-player.currentPosition,
+                (player as? ExoPlayer)?.skipSilenceEnabled==true))return
+        // Reserve the attempt before starting: the deck can report a synchronous failure.
+        upgradeAttempts++
+        debugPlayback("source_upgrade_attempt number=$upgradeAttempts")
+        PlaybackQualitySelection.setBusy(true)
+        if(!crossfade.upgradeCurrentSource { candidate ->
+            observedAudioFormat(candidate,candidate.currentMediaItem?.let(sources::preparedSource))
+                ?.let { it.origin==PlaybackOrigin.MONOCHROME && it.codec=="FLAC" }==true
+        }) {
+            PlaybackQualitySelection.setBusy(false)
+            upgradeAttempts--
+            upgradeRetryAt=android.os.SystemClock.elapsedRealtime()+SourceUpgradePlanner.RETRY_DELAY_MS
         }
+    }
+
+    private fun losslessOptionAvailable(trackId:String):Boolean =
+        BuildConfig.AUTHORIZED_FLAC_ENABLED && MonochromeMatchLog.hasMatch(trackId) &&
+            qualitySources?.canUpgradeToFlac(trackId)==true
+
+    private fun refreshLosslessOption() {
+        val previous=PlaybackQualitySelection.options.value
+        val id=previous.trackId ?: return
+        PlaybackQualitySelection.publishOptions(previous.copy(losslessAvailable=losslessOptionAvailable(id)))
+    }
+
+    private fun changeStream(request:StreamChangeRequest) {
+        val player=session?.player ?: return
+        val item=player.currentMediaItem ?: return
+        val sources=qualitySources ?: return
+        val active=ActiveAudioQuality.current.value
+        if(item.mediaId!=request.trackId || active?.trackId!=request.trackId || active.origin==PlaybackOrigin.LOCAL ||
+            item.mediaMetadata.extras?.getString("vesper.scope")!=playbackScope(applicationContext))return
+        val option=request.option
+        val key=item.mediaId to player.currentMediaItemIndex
+        val available=PlaybackQualitySelection.options.value
+        if(option.choice==StreamChoice.LOSSLESS) {
+            if(!losslessOptionAvailable(item.mediaId) && !option.matches(active)) {
+                PlaybackQualitySelection.report("Lossless is unavailable for this song.");return
+            }
+        } else if(!option.matches(active) && (available.trackId!=item.mediaId || option !in available.options))return
+        if(crossfade.sourceUpgradeActive) {
+            PlaybackQualitySelection.report("Another quality change is in progress.");return
+        }
+        if(option.matches(active)) {
+            manualQualityKey=key
+            PlaybackQualitySelection.report(null)
+            return
+        }
+        if(!player.isPlaying) {
+            PlaybackQualitySelection.report("Resume playback to switch quality without a restart.");return
+        }
+        if(!SourceUpgradePlanner.eligible(player.isPlaying,player.duration-player.currentPosition,
+                (player as? ExoPlayer)?.skipSilenceEnabled==true)) {
+            PlaybackQualitySelection.report("Quality switching needs enough playback time and skip silence turned off.");return
+        }
+        manualQualityKey=key
+        manualChange=request
+        PlaybackQualitySelection.setBusy(true)
+        PlaybackQualitySelection.report("Preparing "+option.label+"…")
+        val started=crossfade.upgradeCurrentSource(option.choice) { candidate ->
+            observedAudioFormat(candidate,candidate.currentMediaItem?.let(sources::preparedSource))?.let(option::matches)==true
+        }
+        if(!started) {
+            manualChange=null
+            PlaybackQualitySelection.setBusy(false)
+            PlaybackQualitySelection.report("Could not switch right now. Current audio continues.")
+        }
+    }
+
+    private fun publishActiveAudioQuality(player:androidx.media3.common.Player) {
+        val audible=if(::crossfade.isInitialized)crossfade.sourceUpgradeAudiblePlayer ?: player else player
+        val source=audible.currentMediaItem?.let { qualitySources?.preparedSource(it) }
+        ActiveAudioQuality.publish(observedAudioFormat(audible,source))
     }
 
     override fun onCreate() {
@@ -286,6 +379,7 @@ class PlaybackService : MediaSessionService() {
         val sources = RemoteMediaSourceFactory(
             applicationContext, provider, DefaultMediaSourceFactory(DefaultDataSource.Factory(this, http)), http
         )
+        qualitySources=sources
         val player = ExoPlayer.Builder(this, renderers(false))
             .setMediaSourceFactory(sources.setLoadErrorHandlingPolicy(
                 object : DefaultLoadErrorHandlingPolicy() {
@@ -324,7 +418,26 @@ class PlaybackService : MediaSessionService() {
                 .setHandleAudioBecomingNoisy(false)
                 .build()
         },onAudibleGains=pulses::gains,analyze=AdaptiveAudioAnalysis(applicationContext)::plan,
-            downloadedEdge={from,to->adaptiveCrossfadeReady(applicationContext,from,to)})
+            downloadedEdge={from,to->adaptiveCrossfadeReady(applicationContext,from,to)},
+            onSourceUpgradeAudio={ bridge ->
+                val audible=bridge ?: session?.player
+                if(audible!=null)publishActiveAudioQuality(audible)
+            },onSourceUpgradeFinished={ id,index,reason ->
+                PlaybackQualitySelection.setBusy(false)
+                val manual=manualChange
+                manualChange=null
+                if(manual!=null && manual.trackId==id) {
+                    val now=ActiveAudioQuality.current.value
+                    PlaybackQualitySelection.report(if(reason=="done" && now?.let(manual.option::matches)==true)
+                        null else "Quality switch not completed. Check the active format.")
+                }
+                if(upgradeKey==(id to index)) {
+                    upgradeRetryAt=android.os.SystemClock.elapsedRealtime()+SourceUpgradePlanner.RETRY_DELAY_MS
+                    upgradeTerminal=reason=="done" || SourceUpgradePlanner.terminalFailure(reason)
+                    if(!upgradeTerminal && upgradeAttempts<SourceUpgradePlanner.MAX_ATTEMPTS)
+                        debugPlayback("source_upgrade_retry_scheduled reason=$reason attempts=$upgradeAttempts")
+                }
+            })
         fun applyAudioPreferences() {
             val settings=eqStore.effective(eqMonitor.snapshot)
             toneProcessors.forEach { it.preferences=settings }
@@ -353,10 +466,22 @@ class PlaybackService : MediaSessionService() {
             private var recordedItem: androidx.media3.common.MediaItem? = null
             private var recordedIndex = -1
             override fun onEvents(player: androidx.media3.common.Player, events: androidx.media3.common.Player.Events) {
+                publishActiveAudioQuality(player)
+                val id=player.currentMediaItem?.mediaId
+                resetUpgradeBudget(id?.let { it to player.currentMediaItemIndex })
+                if(id!=null && player.isPlaying && MonochromeMatchLog.hasMatch(id) &&
+                    manualQualityKey!=(id to player.currentMediaItemIndex) &&
+                    (player.currentMediaItem?.localConfiguration?.tag as? StreamChoiceTag)?.choice?.quality==null &&
+                    SourceUpgradePlanner.canRetry(upgradeAttempts,android.os.SystemClock.elapsedRealtime(),upgradeRetryAt,upgradeTerminal) &&
+                    !crossfade.sourceUpgradeActive && player.currentMediaItem?.let(sources::preparedSource)?.origin==PlaybackOrigin.YOUTUBE) {
+                    checkpointHandler.post { refreshMatchedCurrentTrack(id) }
+                }
                 logCatalogPlayback(player)
                 if(player.isPlaying)eqMonitor.refresh()
                 insights.sample(player,events.contains(androidx.media3.common.Player.EVENT_MEDIA_ITEM_TRANSITION))
-                if(player.currentMediaItem!=recordedItem || player.currentMediaItemIndex!=recordedIndex) {
+                if((player.currentMediaItem!=recordedItem &&
+                    !(crossfade.sourceUpgradeActive && player.currentMediaItem?.mediaId==recordedItem?.mediaId)) ||
+                    player.currentMediaItemIndex!=recordedIndex) {
                     recordedItem=null
                     recordedIndex=-1
                 }
@@ -364,6 +489,8 @@ class PlaybackService : MediaSessionService() {
                     history.record(player)
                     recordedItem=player.currentMediaItem
                     recordedIndex=player.currentMediaItemIndex
+                } else if(crossfade.sourceUpgradeActive && player.currentMediaItem?.mediaId==recordedItem?.mediaId) {
+                    recordedItem=player.currentMediaItem
                 }
                 if (events.contains(androidx.media3.common.Player.EVENT_MEDIA_ITEM_TRANSITION) ||
                     events.contains(androidx.media3.common.Player.EVENT_POSITION_DISCONTINUITY) ||
@@ -402,17 +529,22 @@ class PlaybackService : MediaSessionService() {
                 debugPlayback("is_playing_" + isPlaying)
             }
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                publishActiveAudioQuality(player)
                 val active = player.currentMediaItem
-                if (active != null && sources.fallbackFromFlac(active.mediaId)) {
+                if (active != null && sources.preparedSource(active)?.origin==PlaybackOrigin.MONOCHROME &&
+                    sources.fallbackFromFlac(active.mediaId)) {
+                    refreshLosslessOption()
                     val index=player.currentMediaItemIndex
                     val position=player.currentPosition
                     val shouldPlay=player.playWhenReady
                     debugPlayback("authorized_flac_fallback playback_error_" + error.errorCode)
                     android.os.Handler(player.applicationLooper).post {
                         if(player.currentMediaItem != active || player.currentMediaItemIndex != index || player.playerError !== error) return@post
+                        val fallback=active.buildUpon().setTag("vesper-flac-fallback").build()
+                        if(crossfade.recoverUpgradePrimary(fallback))return@post
                         player.stop()
                         // Replace the failed source, retaining its stable ID, queue and position.
-                        player.replaceMediaItem(index,active.buildUpon().setTag("vesper-flac-fallback").build())
+                        player.replaceMediaItem(index,fallback)
                         player.seekTo(index,position)
                         player.prepare()
                         player.playWhenReady=shouldPlay
@@ -447,7 +579,35 @@ class PlaybackService : MediaSessionService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         session = MediaSession.Builder(this, player).setSessionActivity(activity).build()
         catalogLogScope.launch {
-            MonochromeMatchLog.newMatches.collect(::refreshMatchedCurrentTrack)
+            MonochromeMatchLog.newMatches.collect { id ->
+                refreshLosslessOption()
+                refreshMatchedCurrentTrack(id)
+            }
+        }
+        catalogLogScope.launch {
+            PlaybackQualitySelection.requestedTrack.collectLatest { id ->
+                if(id==null) {
+                    PlaybackQualitySelection.publishOptions(StreamOptionsState())
+                    return@collectLatest
+                }
+                val item=session?.player?.currentMediaItem
+                if(item?.mediaId!=id || item.mediaMetadata.extras?.getString("vesper.scope")!=playbackScope(applicationContext)) {
+                    PlaybackQualitySelection.publishOptions(StreamOptionsState())
+                    return@collectLatest
+                }
+                PlaybackQualitySelection.publishOptions(StreamOptionsState(id,loading=true,losslessAvailable=losslessOptionAvailable(id)))
+                val options=sources.streamOptions(id)
+                if(session?.player?.currentMediaItem?.mediaId==id && PlaybackQualitySelection.requestedTrack.value==id)
+                    PlaybackQualitySelection.publishOptions(StreamOptionsState(id,options,false,losslessOptionAvailable(id)))
+            }
+        }
+        catalogLogScope.launch {
+            PlaybackQualitySelection.request.collect { request ->
+                if(request!=null) {
+                    PlaybackQualitySelection.consume(request)
+                    changeStream(request)
+                }
+            }
         }
         if (BuildConfig.DEBUG) {
             debugHaptics = DebugHapticPlayback(this, player)
@@ -477,6 +637,11 @@ class PlaybackService : MediaSessionService() {
         crossfade.release()
         session?.let { insights.sample(it.player);lastPlayback.save(it.player); WidgetUpdates.publish(applicationContext,it.player,stopped=true); it.player.release(); it.release() }
         session = null
+        ActiveAudioQuality.publish(null)
+        PlaybackQualitySelection.setBusy(false)
+        PlaybackQualitySelection.publishOptions(StreamOptionsState())
+        PlaybackQualitySelection.report(null)
+        qualitySources=null
         WidgetUpdates.detach()
         audioProvider?.close()
         audioProvider = null

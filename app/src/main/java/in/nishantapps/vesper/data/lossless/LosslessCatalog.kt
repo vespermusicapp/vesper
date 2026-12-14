@@ -57,7 +57,7 @@ internal object LosslessCatalog {
         val kind: YouTubeKind = YouTubeKind.SONG, val isrc: String? = null
     )
 
-    internal fun searchUrl(query: String, kind: YouTubeKind?): String {
+    internal fun searchUrl(query: String, kind: YouTubeKind?,limit:Int=1): String {
         val path = when (kind) {
             YouTubeKind.SONG -> "/tracks"
             YouTubeKind.ALBUM -> "/releases"
@@ -65,12 +65,12 @@ internal object LosslessCatalog {
             else -> ""
         }
         return ROOT + "/catalog/search" + path + "?q=" + URLEncoder.encode(query.trim(), "UTF-8") +
-            "&limit=1"
+            "&limit="+limit.coerceIn(1,5)
     }
 
-    suspend fun search(query: String, kind: YouTubeKind?): List<Candidate> = withContext(Dispatchers.IO) {
+    suspend fun search(query: String, kind: YouTubeKind?,limit:Int=1): List<Candidate> = withContext(Dispatchers.IO) {
         if (query.isBlank() || kind == YouTubeKind.PLAYLIST) return@withContext emptyList()
-        val response = http.get(searchUrl(query, kind)) { header("Accept", "application/json") }
+        val response = http.get(searchUrl(query, kind,limit)) { header("Accept", "application/json") }
         if (BuildConfig.DEBUG) Log.d("VesperMonochrome", "catalog_http=" + response.status.value + " kind=" + (kind?.name ?: "ALL"))
         if (!response.status.isSuccess()) throw java.io.IOException("Catalog HTTP " + response.status.value)
         parseSearch(JSONObject(response.bodyAsText())).also { if (BuildConfig.DEBUG) Log.d("VesperMonochrome", "catalog_candidates=" + it.size) }

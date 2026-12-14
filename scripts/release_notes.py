@@ -6,8 +6,8 @@ from pathlib import Path
 
 
 def release_notes(tag: str, changelog: str, gradle: str) -> tuple[str, int, str]:
-    if not re.fullmatch(r"v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?", tag):
-        raise ValueError("Use a version tag such as v0.1.0 or v0.2.0-beta.1.")
+    if not re.fullmatch(r"v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*))?(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?", tag):
+        raise ValueError("Use a version tag such as v0.1.0, v0.2.0.0 or v0.2.0-beta.1.")
     version = tag[1:]
     names = re.findall(r'^\s*versionName\s*=\s*"([^"]+)"\s*$', gradle, re.M)
     codes = re.findall(r'^\s*versionCode\s*=\s*(\d+)\s*$', gradle, re.M)

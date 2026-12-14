@@ -61,7 +61,7 @@ internal class OfflineLyrics(private val directory:File) {
         if(!directory.isDirectory && !directory.mkdirs())return false
         val f=android.util.AtomicFile(file(key));val out=f.startWrite()
         try {out.write(text.toByteArray());f.finishWrite(out)}catch(e:Exception){f.failWrite(out);throw e}
-        directory.listFiles()?.filter{it.name.endsWith(".json")}?.sortedByDescending{it.lastModified()}?.drop(32)?.forEach{it.delete()}
+        directory.listFiles()?.filter{it.name.matches(Regex("[a-f0-9]{64}\\.json"))}?.sortedByDescending{it.lastModified()}?.drop(32)?.forEach{it.delete()}
         true
     }.getOrDefault(false)
     @Synchronized fun remove(key:LyricLineKey){file(key).delete()}

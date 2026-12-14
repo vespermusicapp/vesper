@@ -1,6 +1,6 @@
 # Security policy
 
-Vesper is preparing its first public release. The current candidate is v0.1.0. No ongoing support or response-time guarantee has been established.
+Vesper is an independent open-source project. Report issues against the latest release or current development branch. No response-time guarantee is established.
 
 ## Reporting a vulnerability
 

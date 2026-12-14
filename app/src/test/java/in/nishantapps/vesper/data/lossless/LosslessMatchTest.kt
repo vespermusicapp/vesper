@@ -147,4 +147,14 @@ class LosslessMatchTest {
         assertTrue(missing.contains("vesper_session=missing"))
         assertTrue(missing.contains("sha256_prefix=none"))
     }
+    @Test fun expandedLookupCanFindCorrectCandidateWithoutChangingDefaultLimit() {
+        val kind=`in`.nishantapps.vesper.data.catalog.YouTubeKind.SONG
+        assertTrue(LosslessCatalog.searchUrl("Song",kind).endsWith("&limit=1"))
+        assertTrue(LosslessCatalog.searchUrl("Song",kind,5).endsWith("&limit=5"))
+        assertTrue(LosslessCatalog.searchUrl("Song",kind,100).endsWith("&limit=5"))
+        val wrong=LosslessCatalog.Candidate("wrong","Song",listOf("Other artist"),180)
+        val correct=LosslessCatalog.Candidate("right","Song",listOf("Artist"),180)
+        assertEquals(null,LosslessCatalog.bestMatch(kind,"Song","Artist",180,listOf(wrong)))
+        assertEquals(correct,LosslessCatalog.bestMatch(kind,"Song","Artist",180,listOf(wrong,correct)))
+    }
 }
