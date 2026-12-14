@@ -4,6 +4,10 @@ Notable user-facing changes to Vesper are recorded here. Versions follow the app
 
 ## [Unreleased]
 
+### Security · Dependency maintenance
+- Updated Ktor to 3.6.2, including upstream client cookie and redirect security fixes.
+- Updated and pinned release workflow actions to immutable commit hashes.
+
 ## [0.1.2] — 2026-12-12
 
 ### Security · Dependency maintenance
