@@ -9,7 +9,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 internal enum class PlaybackOrigin { MONOCHROME, YOUTUBE, LOCAL }
-internal data class PreparedAudioSource(val origin: PlaybackOrigin, val bitrateKbps: Int? = null, val flacMetadata:FlacMetadata?=null, val selection:AudioQuality?=null, val itag:Int?=null)
+internal data class PreparedAudioSource(val origin: PlaybackOrigin, val bitrateKbps: Int? = null, val flacMetadata:FlacMetadata?=null, val selection:AudioQuality?=null, val itag:Int?=null, val sampleRateHz:Int?=null, val channels:Int?=null)
 internal data class ActiveAudioFormat(
     val trackId: String, val origin: PlaybackOrigin, val codec: String,
     val bitrateKbps: Int?, val sampleRateHz: Int?,
@@ -57,7 +57,7 @@ internal fun observedAudioFormat(player: Player, source: PreparedAudioSource?): 
         .firstOrNull() ?: return null
     val header=if(format.sampleMimeType==MimeTypes.AUDIO_FLAC || format.sampleMimeType=="audio/x-flac")
         format.initializationData.firstNotNullOfOrNull(::parseFlacStreamInfo) else null
-    return activeAudioFormat(item.mediaId, source, format.sampleMimeType, format.averageBitrate.takeIf { it>0 } ?: format.peakBitrate,
+    return activeAudioFormat(item.mediaId, source, format.sampleMimeType, format.averageBitrate,
         format.sampleRate,format.channelCount,player.duration,header)
 }
 
@@ -66,8 +66,8 @@ internal fun activeAudioFormat(id:String, source:PreparedAudioSource, mime:Strin
     if (source.origin == PlaybackOrigin.MONOCHROME && codec != "FLAC") return null
     val snapshot=source.flacMetadata?.snapshot
     val info=if(codec=="FLAC") header ?: snapshot?.info else null
-    val rate=sampleRate.takeIf { it>0 } ?: info?.sampleRateHz
-    val channels=channelCount.takeIf { it>0 } ?: info?.channels
+    val rate=sampleRate.takeIf { it>0 } ?: info?.sampleRateHz ?: source.sampleRateHz?.takeIf{it>0}
+    val channels=channelCount.takeIf { it>0 } ?: info?.channels ?: source.channels?.takeIf{it>0}
     val depth=info?.bitDepth
     val pcm=if(codec=="FLAC" && rate!=null && channels!=null && depth!=null)
         kotlin.math.round(rate.toDouble()*channels*depth/1000).toInt() else null

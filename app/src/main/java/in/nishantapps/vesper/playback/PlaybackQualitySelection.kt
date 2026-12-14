@@ -6,25 +6,30 @@ import kotlinx.coroutines.flow.asStateFlow
 import `in`.nishantapps.vesper.data.downloads.codecLabel
 
 internal enum class StreamChoice(val quality:AudioQuality?) {
-    SMALL(AudioQuality.LOW), LARGE(AudioQuality.HIGH), LOSSLESS(null)
+    SMALL(AudioQuality.LOW), LARGE(AudioQuality.HIGH), AAC(AudioQuality.MP4), LOSSLESS(null)
 }
 /** Unique per decoder, while keeping the explicitly requested source immutable. */
 internal class StreamChoiceTag(val choice:StreamChoice)
-internal data class StreamOption(val choice:StreamChoice,val codec:String,val kbps:Int?=null,val itag:Int?=null) {
+internal data class StreamOption(val choice:StreamChoice,val codec:String,val kbps:Int?=null,val itag:Int?=null,val sampleRateHz:Int?=null,val channels:Int?=null) {
     val label get()=listOfNotNull(codec,kbps?.let{"$it kbps"}).joinToString(" · ")
+    val sampleRateLabel get()=sampleRateHz?.takeIf{it>0}?.let {
+        val fraction=(it%1000).toString().padStart(3,'0').trimEnd('0')
+        "${it/1000}"+(if(fraction.isEmpty())"" else ".$fraction")+" kHz"
+    }
     fun matches(active:ActiveAudioFormat):Boolean =
         if(choice==StreamChoice.LOSSLESS)active.origin==PlaybackOrigin.MONOCHROME && active.codec=="FLAC"
         else active.origin==PlaybackOrigin.YOUTUBE && active.codec==codec &&
-            (itag?.let{it==active.itag} ?: (active.selection==choice.quality))
+            (itag?.let{it==active.itag} ?: (active.selection==choice.quality &&
+                (kbps==null || active.bitrateKbps==kbps)))
 }
 internal fun streamOption(choice:StreamChoice,stream:RemoteAudioStream):StreamOption? {
     if(choice==StreamChoice.LOSSLESS || stream.transport==AudioTransport.HLS)return null
-    val codec=codecLabel(stream.mimeType.orEmpty())
+    val codec=codecLabel((stream.reportedAudioMime ?: stream.mimeType).orEmpty())
     if(codec !in setOf("Opus","AAC","Vorbis","MP3") || stream.bitrateKbps<=0)return null
-    return StreamOption(choice,codec,stream.bitrateKbps,stream.itag)
+    return StreamOption(choice,codec,stream.bitrateKbps,stream.itag,stream.sampleRateHz,stream.channelCount)
 }
 internal fun distinctStreamOptions(options:List<StreamOption>):List<StreamOption> =
-    options.distinctBy{Triple(it.codec,it.kbps,it.itag)}.sortedByDescending{it.kbps ?: 0}
+    options.distinctBy{it.codec to (it.itag?.let{tag->"itag:$tag"} ?: "bitrate:${it.kbps}")}.sortedByDescending{it.kbps ?: 0}
 
 internal data class StreamOptionsState(val trackId:String?=null,val options:List<StreamOption> = emptyList(),
     val loading:Boolean=false,val losslessAvailable:Boolean=false)

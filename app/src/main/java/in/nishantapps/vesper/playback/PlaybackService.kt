@@ -470,6 +470,8 @@ class PlaybackService : MediaSessionService() {
                 val id=player.currentMediaItem?.mediaId
                 resetUpgradeBudget(id?.let { it to player.currentMediaItemIndex })
                 if(id!=null && player.isPlaying && MonochromeMatchLog.hasMatch(id) &&
+                    manualQualityKey!=(id to player.currentMediaItemIndex) &&
+                    (player.currentMediaItem?.localConfiguration?.tag as? StreamChoiceTag)?.choice?.quality==null &&
                     SourceUpgradePlanner.canRetry(upgradeAttempts,android.os.SystemClock.elapsedRealtime(),upgradeRetryAt,upgradeTerminal) &&
                     !crossfade.sourceUpgradeActive && player.currentMediaItem?.let(sources::preparedSource)?.origin==PlaybackOrigin.YOUTUBE) {
                     checkpointHandler.post { refreshMatchedCurrentTrack(id) }
@@ -529,7 +531,9 @@ class PlaybackService : MediaSessionService() {
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                 publishActiveAudioQuality(player)
                 val active = player.currentMediaItem
-                if (active != null && sources.fallbackFromFlac(active.mediaId)) {
+                if (active != null && sources.preparedSource(active)?.origin==PlaybackOrigin.MONOCHROME &&
+                    sources.fallbackFromFlac(active.mediaId)) {
+                    refreshLosslessOption()
                     val index=player.currentMediaItemIndex
                     val position=player.currentPosition
                     val shouldPlay=player.playWhenReady

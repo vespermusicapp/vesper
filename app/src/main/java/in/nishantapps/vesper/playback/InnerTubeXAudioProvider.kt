@@ -204,7 +204,10 @@ internal fun nativeAudioStreamFromPlayer(
         contentLength = chosen.contentLength,
         itag = chosen.itag.takeIf { it > 0 },
         mimeType = if (isMuxed) chosenMimeType else null,
-        bitrateKbps = (chosen.bitrate / 1000L).toInt()
+        bitrateKbps = if(isMuxed)0 else ((chosen.averageBitrate?.takeIf{it>0} ?: chosen.bitrate)/1000L).toInt(),
+        reportedAudioMime=chosenMimeType.takeUnless{isMuxed},
+        sampleRateHz=chosen.audioSampleRate,
+        channelCount=chosen.audioChannels
     ).takeIf(::isSupportedStream)
 }
 
@@ -255,7 +258,12 @@ internal fun extractedToRemoteAudioStream(stream: ExtractedStream): RemoteAudioS
         rangeChunkSize = stream.rangeChunkSizeBytes,
         sabr = stream.sabrBootstrap,
         itag = stream.itag.takeIf { it > 0 },
-        mimeType = if (isMuxedProgressive) mime else null
+        mimeType = if (isMuxedProgressive) mime else null,
+        bitrateKbps=if(isMuxedProgressive || transport==AudioTransport.HLS)0 else
+            ((stream.bitrate ?: 0)/1000L).toInt(),
+        reportedAudioMime=if(isMuxedProgressive || transport==AudioTransport.HLS)null else
+            if(mime.contains("codecs=") || stream.codecs.isNullOrBlank())mime else mime+"; codecs="+stream.codecs,
+        sampleRateHz=stream.sampleRate
     ).takeIf(::isSupportedStream)
 }
 

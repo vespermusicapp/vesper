@@ -52,8 +52,8 @@ internal fun PlaybackQualityContent(audio:ActiveAudioFormat,
     val message by PlaybackQualitySelection.message.collectAsState()
     val listing=options.takeIf{it.trackId==audio.trackId}
     val currentOption=if(audio.origin==PlaybackOrigin.YOUTUBE && audio.selection!=null)
-        StreamOption(if(audio.selection==com.metrolist.innertubex.extraction.AudioQuality.LOW)
-            StreamChoice.SMALL else StreamChoice.LARGE,audio.codec,audio.bitrateKbps,audio.itag) else null
+        StreamOption(StreamChoice.entries.firstOrNull{it.quality==audio.selection} ?: StreamChoice.LARGE,
+            audio.codec,audio.bitrateKbps,audio.itag,audio.sampleRateHz,audio.channels) else null
     val lossyOptions=distinctStreamOptions(listing?.options.orEmpty()+listOfNotNull(currentOption)
         .filterNot { actual -> listing?.options.orEmpty().any { it.matches(audio) } })
     val lossless=if(audio.origin==PlaybackOrigin.MONOCHROME || listing?.losslessAvailable==true)
@@ -94,12 +94,15 @@ internal fun PlaybackQualityContent(audio:ActiveAudioFormat,
                     QualityMetric(if(audio.compressedFileAverage)"Compressed file average" else "Compressed bitrate",
                         audio.bitrateKbps?.let { "$it kbps" } ?: "Not reported",Modifier.weight(1f))
                 }
-            } else if(audio.channels!=null) {
-                QualityMetric("Channels",channelLabel(audio.channels))
+            } else {
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                    QualityMetric("Channels",channelLabel(audio.channels),Modifier.weight(1f))
+                    QualityMetric("Bit depth","Not applicable",Modifier.weight(1f))
+                }
             }
         }
         Text("Available formats",color=Ink,fontSize=16.sp,fontWeight=FontWeight.Medium)
-        rows.forEach { option ->
+        rows.forEach { option -> key(option.choice,option.itag) {
             val active=option.matches(audio)
             val strength by animateFloatAsState(if(active)1.35f else .7f,label="quality glass")
             val tint by animateFloatAsState(if(active).12f else .015f,label="quality tint")
@@ -114,11 +117,14 @@ internal fun PlaybackQualityContent(audio:ActiveAudioFormat,
                         if(active)listOfNotNull("Lossless",audio.bitDepth?.let{"$it-bit"},audio.sampleRateLabel).joinToString(" · ")
                         else "Lossless · verified when prepared"
                     } else if(active)listOfNotNull("Lossy",audio.sampleRateLabel,channelLabel(audio.channels)).joinToString(" · ")
-                    else "Lossy",color=Muted,fontSize=12.sp)
+                    else listOfNotNull("Lossy",option.sampleRateLabel,
+                        option.channels?.let(::channelLabel)).joinToString(" · "),color=Muted,fontSize=12.sp)
                 }
-                if(active)Icon(RecordIcons.Done,"Playing",Modifier.size(22.dp),tint=Accent)
+                AnimatedVisibility(active,enter=fadeIn(),exit=fadeOut()) {
+                    Icon(RecordIcons.Done,"Playing",Modifier.size(22.dp),tint=Accent)
+                }
             }
-        }
+        } }
         if(listing==null || listing.loading) {
             Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
                 CircularProgressIndicator(Modifier.size(16.dp),color=Accent,strokeWidth=2.dp)

@@ -88,7 +88,7 @@ internal class RemoteMediaSourceFactory(
     suspend fun streamOptions(trackId:String):List<StreamOption> {
         val id=trackId.removePrefix("yt-track-")
         val result=mutableListOf<StreamOption>()
-        for(choice in listOf(StreamChoice.SMALL,StreamChoice.LARGE)) {
+        for(choice in listOf(StreamChoice.SMALL,StreamChoice.LARGE,StreamChoice.AAC)) {
             try {
                 val stream=runInterruptible(Dispatchers.IO){cache.resolve(id,requireNotNull(choice.quality))}
                 streamOption(choice,stream)?.let(result::add)
@@ -169,6 +169,7 @@ private class RemoteMediaSource(
                 MonochromeMatchLog.catalogIdFor(item.mediaId) else null
             if (catalogId == null) {
                 val reason = when {
+                    choice?.quality!=null -> "manual_format"
                     !BuildConfig.AUTHORIZED_FLAC_ENABLED -> "disabled"
                     !mayTryFlac() -> "previous_failure"
                     item.mediaMetadata.extras?.getString("vesper.scope")!=playbackScope(context) -> "account_changed"
@@ -234,7 +235,7 @@ private class RemoteMediaSource(
                     val source = buildChild(stream)
                     child = source
                     reportSource(PreparedAudioSource(PlaybackOrigin.YOUTUBE, stream.bitrateKbps.takeIf { stream.transport != AudioTransport.HLS && it > 0 },
-                        selection=quality,itag=stream.itag))
+                        selection=quality,itag=stream.itag,sampleRateHz=stream.sampleRateHz,channels=stream.channelCount))
                     prepareChildSource(0, source)
                     debugPlayback("transport_prepared_" + stream.transport.name.lowercase())
                 } catch (e: Exception) {

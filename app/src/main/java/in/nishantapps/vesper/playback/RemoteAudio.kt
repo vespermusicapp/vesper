@@ -23,7 +23,10 @@ internal data class RemoteAudioStream(
     val sabr: SabrBootstrap? = null,
     val itag: Int? = null,
     val mimeType: String? = null,
-    val bitrateKbps: Int = 0
+    val bitrateKbps: Int = 0,
+    val reportedAudioMime:String?=null,
+    val sampleRateHz:Int?=null,
+    val channelCount:Int?=null
 ) {
     override fun toString(): String = "RemoteAudioStream(ttlSeconds=$ttlSeconds)"
 }
