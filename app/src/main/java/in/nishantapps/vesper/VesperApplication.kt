@@ -7,6 +7,7 @@ import android.app.Application
 class VesperApplication : Application() {
     override fun onCreate() {
         super.onCreate()
+        StartupTiming.mark("application_create")
         ErrorReporter.install(this)
         `in`.nishantapps.vesper.data.session.VesperSession.install(this)
         `in`.nishantapps.vesper.widget.WidgetUpdates.initialize(this)
@@ -19,6 +20,7 @@ class VesperApplication : Application() {
             retired.forEach { runCatching { it.deleteRecursively() } }
         },"lyrics-storage-cleanup").start()
         deleteSharedPreferences("lyric_sync")
+        StartupTiming.mark("application_ready")
     }
 }
 

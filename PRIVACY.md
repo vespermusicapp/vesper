@@ -2,7 +2,7 @@
 
 **Last updated:** 14 December 2026
 
-This policy describes the data handling implemented in Vesper 0.2.0.0. It covers the Android application, not the independent services it connects to.
+This policy describes the data handling implemented in Vesper 0.2.5.0. It covers the Android application, not the independent services it connects to.
 
 ## Data stored on your device
 
@@ -18,7 +18,7 @@ If you optionally connect a YouTube Music account, Google's sign-in page runs in
 
 When lyrics are requested, Vesper may send song title, artist, album, duration, track or video identifier and relevant catalog identifiers to YouTube Music/captions and community lyric services, including LRCLIB, Better Lyrics, Unison, SimpMusic, Paxsenix, iTunes search and LyricsPlus mirrors. QQ Music and KuGou results may be accessed through Better Lyrics. Each provider receives the information needed for its lookup; network requests also disclose ordinary connection information such as IP address. Account cookies are not forwarded to these external lyric services. Widget lyrics may trigger lookups independently of the full player.
 
-Lossless catalogue matching may send track titles, artist names, and relevant identifiers to Monochrome. Authorized playback may use a short-lived verification session and requests to media hosts. Session verification uses an embedded WebView and the service’s challenge provider; session credentials are stored using Android Keystore-backed encryption in app-private storage. Vesper does not treat a catalogue match as proof of access.
+Playback-time lossless catalogue matching may send track titles, artist names, and relevant identifiers to Monochrome. Authorized playback may use a short-lived verification session and requests to media hosts. Session verification uses an embedded WebView and the service’s challenge provider; session credentials are stored using Android Keystore-backed encryption in app-private storage. Vesper does not treat a catalogue match as proof of access.
 
 New audio downloads may automatically request available lyrics and store them, including timing and translations where provided, with the saved audio copy in private application storage.
 

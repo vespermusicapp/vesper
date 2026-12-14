@@ -59,6 +59,21 @@ class AudioDspTest {
         }
     }
 
+    @Test fun neutralFastPathOnlyAfterBalanceRamp() {
+        val dsp=PcmToneEngine(48000,2,AudioPreferences())
+        assertTrue(dsp.canBypass)
+        dsp.setBalance(100)
+        assertFalse(dsp.canBypass)
+        repeat(720){dsp.sample(10000);dsp.sample(10000)}
+        assertFalse(dsp.canBypass)
+        dsp.setBalance(0)
+        assertFalse(dsp.canBypass)
+        repeat(720){dsp.sample(10000);dsp.sample(10000)}
+        assertTrue(dsp.canBypass)
+        assertFalse(PcmToneEngine(48000,2,AudioPreferences(normalization=true)).canBypass)
+        assertFalse(PcmToneEngine(48000,2,AudioPreferences(equalizer=true,bands=listOf(3,0,0,0,0))).canBypass)
+    }
+
     @Test fun balanceUpdatesRampAndReturnToCenter() {
         val dsp=PcmToneEngine(48000,2,AudioPreferences())
         dsp.setBalance(100)

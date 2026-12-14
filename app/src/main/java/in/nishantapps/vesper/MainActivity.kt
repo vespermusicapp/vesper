@@ -37,6 +37,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.lifecycle.lifecycleScope
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -88,12 +89,24 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlin.math.*
 
 class MainActivity : ComponentActivity() {
     private val room by viewModels<RoomModel>()
     private val updates by viewModels<UpdateController>()
     private var widgetOpen by mutableStateOf(false)
+    private var firstUiFrame=false
+    private var renewalJob:kotlinx.coroutines.Job?=null
+
+    private fun scheduleSessionRenewal() {
+        renewalJob?.cancel()
+        renewalJob=lifecycleScope.launch {
+            delay(750)
+            if(lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED))
+                `in`.nishantapps.vesper.data.monochrome.MonochromeSessions.of(this@MainActivity).renewIfStale()
+        }
+    }
     private fun handleWidgetIntent(intent:Intent?) {
         widgetOpen=intent?.action==`in`.nishantapps.vesper.widget.WidgetActionReceiver.OPEN
     }
@@ -103,18 +116,61 @@ class MainActivity : ComponentActivity() {
         handleWidgetIntent(intent)
     }
     override fun onCreate(savedInstanceState: Bundle?) {
+        setTheme(R.style.Theme_Vesper)
         super.onCreate(savedInstanceState)
+        StartupTiming.mark("activity_create")
         enableEdgeToEdge()
         hideStatusBar()
         handleWidgetIntent(intent)
-        updates.start()
         setContent {
-            LaunchedEffect(widgetOpen,room.currentRecord) {
-                if(widgetOpen){room.showPlayer();widgetOpen=false}
+            // Draw the lightweight logo first; compose Home behind it on the next frame.
+            var showLogo by remember { mutableStateOf(savedInstanceState==null) }
+            var mountHome by remember { mutableStateOf(savedInstanceState!=null) }
+            var reveal by remember { mutableStateOf(false) }
+            LaunchedEffect(Unit) {
+                withFrameNanos { }
+                withFrameNanos { }
+                mountHome=true
+                StartupTiming.mark("startup_logo_ready")
             }
-            Box(Modifier.fillMaxSize()) {
-                RecordRoom(room,updates)
-                SessionChallengeLayer()
+            if(mountHome) {
+                LaunchedEffect(Unit) {
+                    withFrameNanos { }
+                    withFrameNanos { }
+                    firstUiFrame=true
+                    StartupTiming.mark("initial_frames")
+                    room.connectPlayback()
+                    scheduleSessionRenewal()
+                    delay(350)
+                    room.startSecondaryInitialization()
+                    StartupTiming.mark("secondary_initialized")
+                    delay(500)
+                    updates.start()
+                }
+                LaunchedEffect(widgetOpen,room.currentRecord) {
+                    if(widgetOpen){room.showPlayer();widgetOpen=false}
+                }
+            }
+            LaunchedEffect(mountHome,showLogo) {
+                if(!mountHome || !showLogo)return@LaunchedEffect
+                // Never trap an offline user behind a splash. A real loading/error state is
+                // revealed if Home is slow, and widget launches may reveal their player.
+                kotlinx.coroutines.withTimeoutOrNull(STARTUP_MAX_WAIT_MS) {
+                    snapshotFlow { room.startupHomeDrawn || room.screen!=Screen.HOME }.first { it }
+                }
+                withFrameNanos { }
+                reveal=true
+                StartupTiming.mark("startup_reveal")
+            }
+            Box(Modifier.fillMaxSize().background(Color.Black)) {
+                if(mountHome) {
+                    RecordRoom(room,updates)
+                    SessionChallengeLayer()
+                }
+                if(showLogo)StartupLogo(reveal) {
+                    showLogo=false
+                    StartupTiming.mark("startup_reveal_complete")
+                }
             }
         }
     }
@@ -122,11 +178,20 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         room.setUiVisible(true)
-        // Renews a stored Monochrome playback session before it expires; a no-op when no
-        // session exists, so it never prompts anyone who is not using that gate.
-        `in`.nishantapps.vesper.data.monochrome.MonochromeSessions.of(this).renewIfStale()
+        if(firstUiFrame)scheduleSessionRenewal()
     }
+    override fun onResume() {
+        super.onResume()
+        AudioPulse.visualsVisible=true
+    }
+
+    override fun onPause() {
+        AudioPulse.visualsVisible=false
+        super.onPause()
+    }
+
     override fun onStop() {
+        renewalJob?.cancel();renewalJob=null
         room.setUiVisible(false)
         super.onStop()
     }
@@ -414,6 +479,7 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
     modalVisibility.targetState=activePopup!=null
     val modalLens=modalVisibility.currentState || modalVisibility.targetState
     val shownPopup=activePopup ?: lastPopup
+    LaunchedEffect(modalLens) { if(!modalLens)modalBounds=null }
     val modalFocus=androidx.compose.ui.platform.LocalFocusManager.current
     LaunchedEffect(activePopup) {
         if(activePopup!=null) modalFocus.clearFocus(force=true)
@@ -445,6 +511,8 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
     val dragInset = with(density) { HomeEditFrameInset.toPx() }
     val dragRect = dragOverlay?.bounds?.let { Rect(it.left+dragInset,it.top,it.right-dragInset,it.bottom) }
     val fullRefraction=m.backgroundPreferences.fullRefraction
+    var sheetBackdropOrigin by remember { mutableStateOf(Offset.Zero) }
+    val sheetBackdrop=rememberSheetBackdrop(modalBounds?.translate(-sheetBackdropOrigin),modalLens)
     val lensEffect = rememberGlassRefraction(
         navBounds?.takeIf { navLens }?.translate(-feedOrigin),
         miniBounds?.takeIf { miniLens }?.translate(-feedOrigin),
@@ -452,8 +520,8 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
         dragRect?.translate(-feedOrigin),
         addWidgetBounds?.takeIf { editLens }?.translate(-feedOrigin),
         doneBounds?.takeIf { editLens }?.translate(-feedOrigin),
-        modalBounds?.takeIf { modalLens }?.translate(-feedOrigin),
-        fullRefraction && (headerLens || navLens || miniLens || editLens || modalLens || dragRect != null),
+        null,
+        fullRefraction && (headerLens || navLens || miniLens || editLens || dragRect != null),
         miniCornerRadius=effectiveMiniStyle.radius.dp
     )
     Box(Modifier.fillMaxSize()) {
@@ -478,6 +546,10 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
                 }
             } finally { interacting = false }
         }) {
+        // A separate layer captures feed AND floating chrome. The sheet and its
+        // scrim are siblings, so neither labels nor touch targets are blurred.
+        Box(Modifier.fillMaxSize().onGloballyPositioned { sheetBackdropOrigin=it.positionInRoot() }
+            .then(if(sheetBackdrop!=null)Modifier.graphicsLayer { renderEffect=sheetBackdrop } else Modifier)) {
         SharedTransitionLayout(Modifier.fillMaxSize().then(if(modalLens) Modifier.clearAndSetSemantics {} else Modifier)
             .onGloballyPositioned { if(fullRefraction)feedOrigin = it.positionInRoot() }
             .then(if(lensEffect != null) Modifier.graphicsLayer { renderEffect = lensEffect } else Modifier)) {
@@ -638,9 +710,10 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
         AnimatedVisibility(message!=null,Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom=86.dp)) {
             Text(message.orEmpty(),Modifier.padding(horizontal=20.dp).frostedChrome(19,false).padding(16.dp),color=Ink,fontSize=13.sp)
         }
+        }
         AnimatedVisibility(modalVisibility,Modifier.fillMaxSize(),
             enter=fadeIn(tween(240)),exit=fadeOut(tween(180))) {
-            val blurred=lensEffect!=null && modalBounds!=null
+            val blurred=sheetBackdrop!=null
             val bounds:(Rect)->Unit={modalBounds=it}
             val bottomAnimation=Modifier.animateEnterExit(
                 enter=slideInVertically(tween(330,easing=FastOutSlowInEasing)){it},

@@ -36,9 +36,10 @@ internal object CrossfadePlanner {
     const val PREPARE_AHEAD_MS = 12_000L
     const val MIN_OVERLAP_MS = 750L
     const val HANDOFF_MS = 120L
-    const val HANDOFF_TIMEOUT_MS = 3_000L
+    const val HANDOFF_TIMEOUT_MS = 8_000L
     const val ALIGN_TOLERANCE_MS = 30L
-    const val MAX_CORRECTIONS = 1
+    const val HANDOFF_STABLE_MS = 250L
+    const val HANDOFF_CORRECTION_MS = 250L
 
     fun bufferedForOverlap(positionMs:Long,bufferedPositionMs:Long,overlapMs:Long,durationMs:Long):Boolean {
         if(durationMs<=0 || overlapMs<MIN_OVERLAP_MS)return false
@@ -69,28 +70,30 @@ internal object CrossfadePlanner {
     }
 
     fun handoff(primaryPlaying:Boolean, deckPlaying:Boolean, driftMs:Long, elapsedMs:Long,
-        corrections:Int, seekPending:Boolean):HandoffAction {
-        if (!deckPlaying) return HandoffAction.FALLBACK
+        seekPending:Boolean):HandoffAction {
+        if (!deckPlaying) {
+            return if(primaryPlaying || elapsedMs>=HANDOFF_TIMEOUT_MS)HandoffAction.FALLBACK else HandoffAction.WAIT
+        }
         if (!primaryPlaying || seekPending) {
             return if(elapsedMs >= HANDOFF_TIMEOUT_MS)HandoffAction.FALLBACK else HandoffAction.WAIT
         }
         if (abs(driftMs)<=ALIGN_TOLERANCE_MS) return HandoffAction.BLEND
-        if (elapsedMs>=HANDOFF_TIMEOUT_MS || corrections>=MAX_CORRECTIONS) return HandoffAction.SWITCH
+        if (elapsedMs>=HANDOFF_TIMEOUT_MS) return HandoffAction.SWITCH
         return HandoffAction.ALIGN
     }
 }
 
 /** Same-track quality handoff is independent of the user's song crossfade setting. */
 internal object SourceUpgradePlanner {
-    const val ALIGN_MS=100L
-    const val BLEND_MS=140L
+    const val ALIGN_MS=30L
+    const val BLEND_MS=100L
     const val PREPARE_TIMEOUT_MS=35_000L
     const val MAX_ALIGN_ATTEMPTS=3
     const val PRIME_AHEAD_MS=6_000L
     const val START_LEAD_MS=100L
-    const val STABLE_MS=180L
+    const val STABLE_MS=250L
     const val CORRECTION_INTERVAL_MS=250L
-    const val MAX_SPEED_SYNC_MS=6_000L
+    const val MAX_SPEED_SYNC_MS=8_000L
     const val MIN_BUFFER_MS=1_000L
     const val MAX_ATTEMPTS=3
     const val RETRY_DELAY_MS=5_000L
@@ -98,6 +101,15 @@ internal object SourceUpgradePlanner {
     const val MIN_REMAINING_MS=4_000L
     fun eligible(playing:Boolean,remaining:Long,skipSilence:Boolean):Boolean =
         playing && remaining>=MIN_REMAINING_MS && !skipSilence
+    // Reserve time for next-track buffering and the return handoff.
+    fun transitionReserve(crossfadeMs:Long,speed:Float,hasNext:Boolean):Long =
+        if(hasNext)maxOf(10_000L,(10_000L*speed.coerceAtLeast(1f)).toLong(),
+            if(crossfadeMs>0)CrossfadePlanner.prepareWindow(crossfadeMs,speed)+2_000L else 0L)
+        else MIN_REMAINING_MS
+    fun preparationBudget(remainingMs:Long,reserveMs:Long,speed:Float):Long {
+        val wallTime=(remainingMs-reserveMs).coerceAtLeast(0L)/speed.coerceAtLeast(.25f)
+        return (wallTime.toLong()-RETURN_TIMEOUT_MS-2_000L).coerceIn(0L,PREPARE_TIMEOUT_MS)
+    }
     fun aligned(a:Long,b:Long)=abs(a-b)<=ALIGN_MS
     fun compatibleDuration(a:Long,b:Long)=a>0 && b>0 && abs(a-b)<=1_500L
     // Buffer a future position while muted; waiting for the audible clock avoids
@@ -162,11 +174,15 @@ internal class CrossfadeEngine(
     private var startedAt=0L
     private var handoffElapsed=0L
     private var blendElapsed=0L
-    private var corrections=0
+    private var handoffNormal:PlaybackParameters?=null
+    private var handoffExpected:PlaybackParameters?=null
+    private var handoffStableSince:Long?=null
+    private var handoffCorrectionAt=0L
     private var seekAt=0L
     private var expectedSeek:Long?=null
     private var seeking=false
     private var lastTick=0L
+    private var tickScheduled=false
     private var released=false
     private data class Upgrade(val original:MediaItem,val index:Int,val replacement:MediaItem,
         val normalParameters:PlaybackParameters,
@@ -189,7 +205,8 @@ internal class CrossfadeEngine(
         lastTick=clock()
         player.addListener(listener)
         handler.removeCallbacks(tick)
-        handler.post(tick)
+        tickScheduled=false
+        updateTick()
     }
 
     /** Freeze an audible overlap's duration; changes apply to the next transition. */
@@ -199,6 +216,7 @@ internal class CrossfadeEngine(
         requestedMs=next;adaptive=adaptiveMode
         if(upgrade==null && (phase==DeckPhase.ARMING || phase==DeckPhase.READY))cancelFade("setting_changed",false)
         blocked=null
+        updateTick()
     }
 
     fun release() {
@@ -206,6 +224,7 @@ internal class CrossfadeEngine(
         abortUpgrade("release")
         analysisScope.cancel()
         handler.removeCallbacks(tick)
+        tickScheduled=false
         primary?.removeListener(listener)
         cancelFade("release",false)
         deck?.let { it.removeListener(deckListener);it.release() }
@@ -213,8 +232,24 @@ internal class CrossfadeEngine(
         onAudibleGains(0f,0f)
     }
 
+    private fun updateTick() {
+        val player=primary
+        val needed=!released && player!=null && upgrade==null &&
+            (phase!=DeckPhase.IDLE || (requestedMs>0L && player.isPlaying))
+        if(!needed) {
+            if(tickScheduled)handler.removeCallbacks(tick)
+            tickScheduled=false
+            lastTick=0L
+        } else if(!tickScheduled) {
+            if(lastTick==0L)lastTick=clock()
+            tickScheduled=true
+            handler.postDelayed(tick,if(phase==DeckPhase.IDLE)200L else 20L)
+        }
+    }
+
     private val tick=object:Runnable {
         override fun run() {
+            tickScheduled=false
             if(released)return
             val now=clock()
             val elapsed=(now-lastTick).coerceIn(0L,250L)
@@ -224,7 +259,7 @@ internal class CrossfadeEngine(
                 ErrorReporter.report("playback","crossfade",e)
                 cancelFade("exception")
             }
-            if(!released)handler.postDelayed(this,if(phase==DeckPhase.IDLE)200L else 20L)
+            updateTick()
         }
     }
 
@@ -340,15 +375,26 @@ internal class CrossfadeEngine(
      * Keep the original decoder audible while the same track is prepared on the spare deck.
      * Once the new deck is verified and aligned, it covers the MediaSession player's reload.
      */
+    private fun upgradeBudget(player:ExoPlayer):Long {
+        val reserve=SourceUpgradePlanner.transitionReserve(requestedMs,player.playbackParameters.speed,nextTarget(player)!=null)
+        return SourceUpgradePlanner.preparationBudget(player.duration-player.currentPosition,reserve,player.playbackParameters.speed)
+    }
+
+    fun canStartSourceUpgrade():Boolean {
+        val player=primary ?: return false
+        return !released && upgrade==null && phase==DeckPhase.IDLE &&
+            SourceUpgradePlanner.eligible(player.isPlaying,player.duration-player.currentPosition,player.skipSilenceEnabled) &&
+            upgradeBudget(player)>=8_000L
+    }
+
     fun upgradeCurrentSource(choice:`in`.nishantapps.vesper.playback.StreamChoice?=null,isVerified:(Player)->Boolean):Boolean {
         val player=primary ?: return false
         val item=player.currentMediaItem ?: return false
-        if(released || upgrade!=null || phase in listOf(DeckPhase.STARTING,DeckPhase.PLAYING,DeckPhase.HANDOFF,DeckPhase.BLENDING) ||
-            !SourceUpgradePlanner.eligible(player.isPlaying,player.duration-player.currentPosition,player.skipSilenceEnabled))return false
-        if(phase!=DeckPhase.IDLE)cancelFade("quality_upgrade",false)
+        if(!canStartSourceUpgrade())return false
         val replacement=item.buildUpon().setTag(choice?.let{ `in`.nishantapps.vesper.playback.StreamChoiceTag(it) } ?: Any()).build()
         val u=Upgrade(item,player.currentMediaItemIndex,replacement,player.playbackParameters)
         upgrade=u
+        updateTick()
         upgradeJob=analysisScope.launch {
             try { performUpgrade(player,u,isVerified) }
             catch(e:CancellationException){throw e}
@@ -388,8 +434,9 @@ internal class CrossfadeEngine(
         } ?: Any()).build()),0,startAt)
         current.prepare()
         debugPlayback("source_upgrade_preparing prime_ms=$startAt")
-        val prepareDeadline=clock()+SourceUpgradePlanner.PREPARE_TIMEOUT_MS
-        fun stillCurrent()=sameUpgradeTarget(player,u) && player.isPlaying && !player.skipSilenceEnabled
+        val prepareDeadline=clock()+upgradeBudget(player)
+        fun stillCurrent()=sameUpgradeTarget(player,u) && player.isPlaying && !player.skipSilenceEnabled &&
+            upgradeBudget(player)>0L
         fun fail(reason:String) { u.outcome=reason }
         while(current.playbackState!=Player.STATE_READY) {
             if(!stillCurrent()){fail("primary_interrupted");return}
@@ -439,6 +486,7 @@ internal class CrossfadeEngine(
         }
         if(!aligned){fail("alignment_or_buffer");return}
         if(!stillCurrent() || !isVerified(current)){fail("verification_changed");return}
+        if(clock()>=prepareDeadline){fail("prepare_timeout");return}
         if(current.duration-current.currentPosition<SourceUpgradePlanner.MIN_REMAINING_MS){fail("near_end");return}
         debugPlayback(if(choice==null || choice==`in`.nishantapps.vesper.playback.StreamChoice.LOSSLESS)
             "source_upgrade_blend_to_flac" else "source_upgrade_blend_to_stream")
@@ -644,7 +692,9 @@ internal class CrossfadeEngine(
     /** Keep the already-playing next track audible while the primary seeks into it. */
     private fun beginHandoff(player:Player,current:ExoPlayer) {
         phase=DeckPhase.HANDOFF
-        handoffElapsed=0;blendElapsed=0;corrections=0
+        handoffElapsed=0;blendElapsed=0
+        handoffNormal=player.playbackParameters
+        handoffExpected=null;handoffStableSince=null;handoffCorrectionAt=0L
         gains(0f,1f)
         alignPrimary(player,current,0L)
         debugPlayback("crossfade_handoff_wait")
@@ -658,6 +708,11 @@ internal class CrossfadeEngine(
         seekAt=clock()
         seeking=true
         try { player.seekTo(position) } finally { seeking=false }
+    }
+
+    private fun setHandoffParameters(player:Player,parameters:PlaybackParameters) {
+        handoffExpected=parameters
+        if(player.playbackParameters!=parameters)player.playbackParameters=parameters
     }
 
     private fun handoffStep(player:ExoPlayer,current:ExoPlayer?,elapsed:Long,now:Long) {
@@ -679,14 +734,10 @@ internal class CrossfadeEngine(
         // A pending seek can clear synchronously; do not trust isPlaying until at least one tick.
         val pending=now-seekAt<120L
         val drift=player.currentPosition-current.currentPosition
-        if(handoffElapsed>=CrossfadePlanner.HANDOFF_TIMEOUT_MS) {
-            if(player.isPlaying && !pending)finishHandoff()
-            else cancelFade("handoff_timeout")
-            return
-        }
+        val normal=handoffNormal ?: current.playbackParameters
         if(phase==DeckPhase.BLENDING) {
-            if(!player.isPlaying || pending || abs(drift)>CrossfadePlanner.ALIGN_TOLERANCE_MS*2) {
-                phase=DeckPhase.HANDOFF;blendElapsed=0;gains(0f,1f)
+            if(!player.isPlaying || pending || abs(drift)>CrossfadePlanner.ALIGN_TOLERANCE_MS) {
+                phase=DeckPhase.HANDOFF;blendElapsed=0;handoffStableSince=null;gains(0f,1f)
             } else if(!current.isPlaying) {
                 finishHandoff();return
             } else {
@@ -697,18 +748,35 @@ internal class CrossfadeEngine(
                 return
             }
         }
-        // Allow a resumed or briefly buffering deck to become audible before abandoning it,
-        // but never wait indefinitely on a muted primary.
-        if(!current.isPlaying && !player.isPlaying && handoffElapsed<CrossfadePlanner.HANDOFF_TIMEOUT_MS)return
-        when(CrossfadePlanner.handoff(player.isPlaying,current.isPlaying,drift,handoffElapsed,corrections,pending)) {
-            HandoffAction.WAIT->gains(0f,1f)
+        // Keep the incoming deck audible and adjust only the silent primary clock.
+        when(CrossfadePlanner.handoff(player.isPlaying,current.isPlaying,drift,handoffElapsed,pending)) {
+            HandoffAction.WAIT->{handoffStableSince=null;gains(0f,1f)}
             HandoffAction.ALIGN->{
-                corrections++
-                val lead=((now-seekAt).coerceIn(0L,150L)*player.playbackParameters.speed).toLong()
-                alignPrimary(player,current,lead)
+                handoffStableSince=null
+                if(now-handoffCorrectionAt>=CrossfadePlanner.HANDOFF_CORRECTION_MS) {
+                    val speed=SourceUpgradePlanner.correctionSpeed(normal.speed,drift)
+                    setHandoffParameters(player,PlaybackParameters(speed,normal.pitch))
+                    handoffCorrectionAt=now
+                    debugPlayback("crossfade_clock_sync drift_ms=$drift speed=$speed")
+                }
             }
-            HandoffAction.BLEND->{phase=DeckPhase.BLENDING;blendElapsed=0;gains(0f,1f)}
-            HandoffAction.SWITCH->{debugPlayback("crossfade_handoff_unaligned");finishHandoff()}
+            HandoffAction.BLEND->{
+                setHandoffParameters(player,normal)
+                val ready=SourceUpgradePlanner.buffered(player.currentPosition,player.bufferedPosition,normal.speed)
+                if(!ready)handoffStableSince=null
+                else {
+                    val since=handoffStableSince ?: now.also{handoffStableSince=it}
+                    if(now-since>=CrossfadePlanner.HANDOFF_STABLE_MS) {
+                        debugPlayback("crossfade_handoff_aligned drift_ms=$drift")
+                        phase=DeckPhase.BLENDING;blendElapsed=0;gains(0f,1f)
+                    }
+                }
+                if(phase==DeckPhase.HANDOFF && handoffElapsed>=CrossfadePlanner.HANDOFF_TIMEOUT_MS) {
+                    debugPlayback("crossfade_handoff_buffer_timeout drift_ms=$drift")
+                    finishHandoff()
+                }
+            }
+            HandoffAction.SWITCH->{debugPlayback("crossfade_handoff_timeout_unaligned drift_ms=$drift");finishHandoff()}
             HandoffAction.FALLBACK->cancelFade("handoff_timeout_or_deck_stall")
         }
     }
@@ -722,10 +790,18 @@ internal class CrossfadeEngine(
         // Reset state before calling player APIs that can deliver reentrant callbacks.
         phase=DeckPhase.IDLE;target=null;expectedSeek=null
         analysisJob?.cancel();analysisJob=null;adaptivePlan=null;planApplied=false;activeAdaptive=false;blendLinear=0f
-        activeMs=0;fadeWindowMs=0;handoffElapsed=0;blendElapsed=0;corrections=0
+        activeMs=0;fadeWindowMs=0;handoffElapsed=0;blendElapsed=0
+        val normal=handoffNormal
+        val expected=handoffExpected
+        handoffNormal=null;handoffExpected=null;handoffStableSince=null;handoffCorrectionAt=0L
+        primary?.let { player ->
+            if(normal!=null && expected!=null && player.playbackParameters==expected && expected!=normal)
+                player.playbackParameters=normal
+        }
         gains(1f,0f)
         deck?.let { it.pause();it.stop();it.clearMediaItems() }
         publishGains()
+        updateTick()
     }
 
     private fun cancelFade(reason:String,block:Boolean=true) {
@@ -763,7 +839,9 @@ internal class CrossfadeEngine(
                     cancelFade("primary_buffering")
                 }
                 if(events.contains(Player.EVENT_PLAYBACK_PARAMETERS_CHANGED)) {
-                    if(phase==DeckPhase.PLAYING || phase==DeckPhase.STARTING)cancelFade("speed_changed")
+                    if(isHandoff()) {
+                        if(player.playbackParameters!=(handoffExpected ?: handoffNormal))cancelFade("speed_changed")
+                    } else if(phase==DeckPhase.PLAYING || phase==DeckPhase.STARTING)cancelFade("speed_changed")
                     else deck?.playbackParameters=player.playbackParameters
                 }
                 if(!isHandoff() && phase!=DeckPhase.IDLE &&
@@ -774,6 +852,7 @@ internal class CrossfadeEngine(
                     deck?.skipSilenceEnabled!=primary?.skipSilenceEnabled)cancelFade("silence_setting_changed")
             }
             publishGains()
+            updateTick()
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady:Boolean,reason:Int) {

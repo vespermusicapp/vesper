@@ -15,7 +15,8 @@ class SourceUpgradePlannerTest {
         assertTrue(SourceUpgradePlanner.compatibleDuration(180000,180500))
         assertFalse(SourceUpgradePlanner.compatibleDuration(180000,182000))
         assertFalse(SourceUpgradePlanner.compatibleDuration(180000,-1))
-        assertTrue(SourceUpgradePlanner.aligned(12000,12050))
+        assertTrue(SourceUpgradePlanner.aligned(12000,12020))
+        assertFalse(SourceUpgradePlanner.aligned(12000,12050))
         assertFalse(SourceUpgradePlanner.aligned(12000,12150))
         assertFalse(SourceUpgradePlanner.aligned(12000,11850))
     }
@@ -39,7 +40,7 @@ class SourceUpgradePlannerTest {
         // No seek latency is introduced by a speed-only adjustment.
         for(initial in listOf(-908L,900L,-2362L,2342L,-2718L,-716L)) {
             var drift=initial.toDouble()
-            repeat(24) {
+            repeat(32) {
                 if(kotlin.math.abs(drift)>SourceUpgradePlanner.ALIGN_MS) {
                     val speed=SourceUpgradePlanner.correctionSpeed(1f,drift.toLong())
                     drift+=(speed-1.0)*250
@@ -47,9 +48,18 @@ class SourceUpgradePlannerTest {
             }
             assertTrue("initial=$initial final=$drift",kotlin.math.abs(drift)<=SourceUpgradePlanner.ALIGN_MS)
         }
-        assertEquals(1f,SourceUpgradePlanner.correctionSpeed(1f,30),.0001f)
+        assertEquals(1f,SourceUpgradePlanner.correctionSpeed(1f,10),.0001f)
         assertTrue(SourceUpgradePlanner.correctionSpeed(1f,900)<1f)
         assertTrue(SourceUpgradePlanner.correctionSpeed(1f,-900)>1f)
+    }
+
+    @Test fun protectsNextTrackPreparationAndReturnHandoff() {
+        val reserve=SourceUpgradePlanner.transitionReserve(6_000L,1f,true)
+        assertEquals(20_000L,reserve)
+        assertEquals(35_000L,SourceUpgradePlanner.preparationBudget(120_000L,reserve,1f))
+        assertEquals(0L,SourceUpgradePlanner.preparationBudget(30_000L,reserve,1f))
+        assertEquals(8_000L,SourceUpgradePlanner.preparationBudget(42_000L,reserve,1f))
+        assertTrue(SourceUpgradePlanner.transitionReserve(0L,2f,true)>=20_000L)
     }
 
     @Test fun bufferRequirementAccountsForPlaybackSpeed() {

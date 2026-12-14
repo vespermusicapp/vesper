@@ -44,6 +44,7 @@ import kotlin.math.sqrt
 
 /** PCM observer: reads decoded playback only; no microphone or recording permission. */
 object AudioPulse {
+    @Volatile internal var visualsVisible: Boolean = false
     @Volatile var energy: Float = 0f
     @Volatile var bass: Float = 0f
     @Volatile var beat: Float = 0f
@@ -80,7 +81,11 @@ internal class AudiblePulseMixer(private val publish:(PulseFrame)->Unit=::publis
 }
 
 @UnstableApi
-internal class PulseProcessor(private val publish:(PulseFrame)->Unit=::publishPulse) : BaseAudioProcessor() {
+internal class PulseProcessor(
+    private val analyze:()->Boolean={true},
+    private val publish:(PulseFrame)->Unit=::publishPulse
+) : BaseAudioProcessor() {
+    private var observing=false
     private var low = 0f
     private var baseline = .02f
     private var envelope = 0f
@@ -107,6 +112,12 @@ internal class PulseProcessor(private val publish:(PulseFrame)->Unit=::publishPu
         }
         scratch.put(inputBuffer).flip()
 
+        if(!analyze()) {
+            if(observing)resetObservation()
+            replaceOutputBuffer(byteCount).put(scratch).flip()
+            return
+        }
+        observing=true
         val read = scratch.duplicate().order(ByteOrder.nativeOrder())
         var total = 0.0
         var bassTotal = 0.0
@@ -131,12 +142,15 @@ internal class PulseProcessor(private val publish:(PulseFrame)->Unit=::publishPu
         replaceOutputBuffer(byteCount).put(scratch).flip()
     }
 
-    override fun onFlush() {
+    private fun resetObservation() {
+        observing=false
         low = 0f
         baseline = .02f
         envelope = 0f
         publish(PulseFrame())
     }
+
+    override fun onFlush() = resetObservation()
 
     override fun onReset() {
         onFlush()
@@ -179,7 +193,11 @@ class PlaybackService : MediaSessionService() {
             session?.player?.let {
                 publishActiveAudioQuality(it)
                 if(it.isPlaying)it.currentMediaItem?.mediaId?.let(::refreshMatchedCurrentTrack)
-                if(it.isPlaying)deviceEqMonitor?.refresh();insights.sample(it);lastPlayback.save(it);WidgetUpdates.publish(applicationContext,it);ensureWidgetTick()
+                if(it.isPlaying) {
+                    deviceEqMonitor?.refresh()
+                    lastPlayback.save(it)
+                }
+                insights.sample(it);WidgetUpdates.publish(applicationContext,it);ensureWidgetTick()
             }
             checkpointHandler.postDelayed(this, 5000L)
         }
@@ -277,6 +295,7 @@ class PlaybackService : MediaSessionService() {
                 android.os.SystemClock.elapsedRealtime(),upgradeRetryAt,upgradeTerminal))return
         if(!SourceUpgradePlanner.eligible(player.isPlaying,player.duration-player.currentPosition,
                 (player as? ExoPlayer)?.skipSilenceEnabled==true))return
+        if(!crossfade.canStartSourceUpgrade())return
         // Reserve the attempt before starting: the deck can report a synchronous failure.
         upgradeAttempts++
         debugPlayback("source_upgrade_attempt number=$upgradeAttempts")
@@ -331,6 +350,10 @@ class PlaybackService : MediaSessionService() {
                 (player as? ExoPlayer)?.skipSilenceEnabled==true)) {
             PlaybackQualitySelection.report("Quality switching needs enough playback time and skip silence turned off.");return
         }
+        if(!crossfade.canStartSourceUpgrade()) {
+            PlaybackQualitySelection.report("Next song is preparing, or not enough time remains for a smooth switch.")
+            return
+        }
         manualQualityKey=key
         manualChange=request
         PlaybackQualitySelection.setBusy(true)
@@ -366,7 +389,7 @@ class PlaybackService : MediaSessionService() {
             override fun buildAudioSink(
                 context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean
             ): AudioSink = DefaultAudioSink.Builder(context)
-                .setAudioProcessors(arrayOf(PulseProcessor{pulses.sample(incoming,it)},ToneProcessor(eqStore.effective(eqMonitor.snapshot)).also{tone->toneProcessors.add(tone);if(!incoming)primaryTones.add(tone)}))
+                .setAudioProcessors(arrayOf(PulseProcessor(analyze={AudioPulse.visualsVisible}){pulses.sample(incoming,it)},ToneProcessor(eqStore.effective(eqMonitor.snapshot)).also{tone->toneProcessors.add(tone);if(!incoming)primaryTones.add(tone)}))
                 .setEnableFloatOutput(false)
                 .setEnableAudioTrackPlaybackParams(false)
                 .build()
@@ -503,8 +526,14 @@ class PlaybackService : MediaSessionService() {
             }
             private var recoveredItem: androidx.media3.common.MediaItem? = null
             private var recoveredIndex = -1
+            private var lastToneTrack:Pair<String,Int>?=null
             override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
+                val key=mediaItem?.let{it.mediaId to player.currentMediaItemIndex}
+                val sameTrack=key!=null && key==lastToneTrack
+                debugPlayback("track_transition reason=$reason same_track=$sameTrack index="+player.currentMediaItemIndex+
+                    " upgrade_active="+crossfade.sourceUpgradeActive)
                 primaryTones.forEach{it.newTrack()}
+                lastToneTrack=key
                 if (mediaItem != recoveredItem || player.currentMediaItemIndex != recoveredIndex) {
                     recoveredItem = null
                     recoveredIndex = -1

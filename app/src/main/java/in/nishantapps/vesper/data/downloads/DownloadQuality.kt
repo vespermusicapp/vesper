@@ -91,10 +91,11 @@ internal data class TrackQualityProfile(
     fun bitrateLabel():String=bitrates.take(4).joinToString(" / "){ "$it" }+
         if(bitrates.isNotEmpty()) " kbps" else ""
     /** Compact material used inside list rows and menus. */
-    fun badge():String = when {
-        bitrates.isNotEmpty() -> bitrates.take(3).joinToString("·"){ "${it}k" }
-        verified && highest!=null -> "${highest!!.kbps}k"
-        else -> "Quality unknown"
+    fun badge():String? = when {
+        !verified -> null
+        bitrates.any { it>0 } -> bitrates.filter { it>0 }.take(3).joinToString("·"){ "${it}k" }
+        highest?.kbps?.let { it>0 }==true -> "${highest!!.kbps}k"
+        else -> null
     }
     fun contentDescription():String = when {
         verified && bitrates.isNotEmpty() -> "Available qualities: "+bitrateLabel()
@@ -158,9 +159,9 @@ internal fun TrackQualityProfile.matches(other:TrackQualityProfile?):Boolean =
 /** Compact labels preserve the distinction between observed streams and estimates.
  * A single observed bitrate is not evidence that all three quality tiers exist. */
 internal fun TrackQualityProfile.detailBadgeLabels():List<String> {
-    if(!verified)return listOf("Quality unknown")
+    if(!verified)return emptyList()
     val observed=bitrates.filter{it>0}.distinct()
-    if(observed.size<=1)return (observed.ifEmpty{listOfNotNull(highest?.kbps)}).map{"${it}k"}
+    if(observed.size<=1)return (observed.ifEmpty{listOfNotNull(highest?.kbps?.takeIf { it>0 })}).map{"${it}k"}
     return DownloadQuality.ladder.mapNotNull{q->tier(q)?.let{q.short+" "+it.kbps+"k"}}
         .ifEmpty{observed.take(3).map{"${it}k"}}
 }

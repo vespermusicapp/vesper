@@ -96,7 +96,8 @@ internal fun rememberFluidMotion(enabled: Boolean): FluidMotion {
         }
         fun start() {
             if(enabled && !registered && manager!=null && sensor!=null) {
-                registered=manager.registerListener(listener,sensor,SensorManager.SENSOR_DELAY_GAME)
+                // 30 Hz is sufficient for a 10–25 fps fluid field and its smoothed tilt.
+                registered=manager.registerListener(listener,sensor,33_333)
             }
         }
         val observer=LifecycleEventObserver { _,event ->

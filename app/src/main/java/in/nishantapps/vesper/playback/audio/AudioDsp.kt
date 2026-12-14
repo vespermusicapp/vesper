@@ -34,6 +34,8 @@ internal class StereoBalance(private val sampleRate:Int,initial:Int) {
         leftStep=(target.first-left)/remaining
         rightStep=(target.second-right)/remaining
     }
+    // Only bypass after the return-to-center ramp is finished.
+    val neutral:Boolean get()=remaining==0 && left==1.0 && right==1.0
     fun gain(channel:Int):Double {
         if(channel==0 && remaining>0) {
             left+=leftStep;right+=rightStep
@@ -81,6 +83,7 @@ internal class PcmToneEngine(private val sampleRate:Int,private val channels:Int
     private val frame=DoubleArray(channels)
     private var channel=0
     private val stereo=if(channels==2)StereoBalance(sampleRate,preferences.balance) else null
+    val canBypass:Boolean get()=!enabled && !leveling && (stereo?.neutral != false)
     fun setBalance(value:Int) { stereo?.set(value) }
     fun newTrack(){leveler?.resetMeasurement()}
     private fun process(input:Short):Double {
@@ -150,6 +153,11 @@ internal class ToneProcessor(initial:AudioPreferences):BaseAudioProcessor() {
         if(epoch!=appliedEpoch){dsp.newTrack();appliedEpoch=epoch}
         dsp.setBalance(config.balance)
         val frameBytes=inputAudioFormat.channelCount*2
+        // Preserve frame/channel alignment and the alias-safe staging buffer.
+        if(dsp.canBypass && frameBytes>0 && count%frameBytes==0) {
+            output.put(scratch).flip()
+            return
+        }
         while(scratch.remaining()>=frameBytes)dsp.processFrame(scratch,output)
         while(scratch.remaining()>=2)output.putShort(dsp.sample(scratch.short))
         if(scratch.hasRemaining())output.put(scratch.get())

@@ -175,6 +175,8 @@ internal fun HomeScreen(m: RoomModel, state: LazyListState, about: () -> Unit, b
         }
     }
     LaunchedEffect(m.youtubeAccountRevision,m.remoteHome,m.remoteHomeSections,m.liked,m.localRecords,m.nativePlaylists,m.listeningHistory,m.speedDialPins) {
+        // Coalesce startup cache/network changes before calculating personal mixes.
+        delay(1500)
         while(true) {
             m.refreshDailyMixes()
             delay(60_000)
@@ -342,7 +344,19 @@ internal fun HomeScreen(m: RoomModel, state: LazyListState, about: () -> Unit, b
         enabled = !editing && m.includesYouTube, onRefresh = { requestRefresh() })) {
     val waitingForAnchor=!restored && visible.isNotEmpty() &&
         (viewport.vertical.index>0 || viewport.vertical.offset>0)
-    LazyColumn(Modifier.fillMaxSize().graphicsLayer { alpha=if(waitingForAnchor)0f else 1f }, state = state,
+    LaunchedEffect(waitingForAnchor) {
+        if(!waitingForAnchor) {
+            // Wait for the restored anchor and a frame with the list actually visible.
+            withFrameNanos { }
+            withFrameNanos { }
+            m.markStartupHomeDrawn()
+        }
+    }
+    LazyColumn(Modifier.fillMaxSize().graphicsLayer { alpha=if(waitingForAnchor)0f else 1f }
+        .onGloballyPositioned { coordinates ->
+            if(!waitingForAnchor && coordinates.size.width>0 && coordinates.size.height>0)
+                m.markStartupHomeDrawn()
+        }, state = state,
         contentPadding = PaddingValues(top = topClearance + 8.dp, bottom = 24.dp + bottomClearance),
         verticalArrangement = Arrangement.spacedBy(if (options.compact) 18.dp else 28.dp)) {
         if (m.includesYouTube && m.remoteHomeError != null) item(key = "home-error") {

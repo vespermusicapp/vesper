@@ -6,6 +6,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SearchExperienceTest {
+    @Test fun suggestionsRemainVisibleUntilExplicitSubmission() {
+        assertFalse(showsSearchSuggestions("",null))
+        assertTrue(showsSearchSuggestions("piano",null))
+        assertFalse(showsSearchSuggestions("piano","piano"))
+        assertTrue(showsSearchSuggestions("piano music","piano"))
+        assertFalse(showsSearchSuggestions(" piano ","piano"))
+    }
+
     @Test fun historyDeduplicatesIgnoresBlankAndKeepsNewestFirst() {
         assertEquals(listOf("Blue","Green"),updatedSearchHistory(listOf("BLUE","Green")," Blue "))
         assertEquals(listOf("Blue"),updatedSearchHistory(listOf("Blue"),"   "))
