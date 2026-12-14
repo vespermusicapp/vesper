@@ -34,6 +34,16 @@ internal object AuthorizedFlacEndpoint {
 
 internal class AuthorizedFlacFailure(val reason: String) : IOException("Authorized FLAC route failed: $reason")
 
+internal fun redactedFlacRedirectUrl(url: HttpUrl): String {
+    val endpoint = when {
+        url.encodedPath == "/videoplayback" || url.encodedPath.startsWith("/videoplayback/") -> "/videoplayback"
+        url.encodedPath.startsWith("/api/manifest/") -> "/api/manifest/[redacted]"
+        url.encodedPath.startsWith("/manifest/") -> "/manifest/[redacted]"
+        else -> "/[redacted]"
+    }
+    return "https://${url.host}$endpoint" + if (url.encodedQuery != null) "?[redacted]" else ""
+}
+
 /** Reject redirects so the session cannot travel to another origin. */
 @UnstableApi
 internal object AuthorizedFlacTransport {
@@ -65,6 +75,8 @@ internal object AuthorizedFlacTransport {
             .header("Accept","audio/flac, application/octet-stream")
             .header("Accept-Encoding","identity")
             .apply { if (range != null) header("Range",range) }.build()
+        debugPlayback("authorized_flac_request endpoint=" + AuthorizedFlacEndpoint.diagnostic(id) +
+            " range=" + (range != null))
         for (redirectCount in 0..MAX_REDIRECTS) {
             val response = try { client.newCall(request).execute() }
             catch (_: Exception) { throw AuthorizedFlacFailure("connection") }
@@ -74,6 +86,7 @@ internal object AuthorizedFlacTransport {
                 response.close()
                 if (target == null) throw AuthorizedFlacFailure("redirect_rejected")
                 if (redirectCount == MAX_REDIRECTS) throw AuthorizedFlacFailure("redirect_limit")
+                debugPlayback("authorized_flac_redirect target=" + redactedFlacRedirectUrl(target))
                 request = request.newBuilder().url(target).build()
                 continue
             }
@@ -81,7 +94,12 @@ internal object AuthorizedFlacTransport {
             val firstParty = response.request.url.host == apiHost
             response.close()
             if (code == 401 && firstParty) session.invalidate()
-            throw AuthorizedFlacFailure("http_$code")
+            debugPlayback("authorized_flac_http_error status=$code source=" +
+                if (firstParty) "monochrome" else "redirect")
+            val reason = if (code == 401) {
+                if (firstParty) "http_401_monochrome" else "http_401_redirect"
+            } else "http_$code"
+            throw AuthorizedFlacFailure(reason)
         }
         throw AuthorizedFlacFailure("redirect_limit")
     }

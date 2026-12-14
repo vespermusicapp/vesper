@@ -39,4 +39,11 @@ class AuthorizedFlacEndpointTest {
         assertNull(AuthorizedFlacTransport.redirectTarget(request.url,"https://user:pass@cdn.example/audio.flac","session-token"))
         assertNull(AuthorizedFlacTransport.redirectTarget(request.url,null,"session-token"))
     }
+
+    @Test fun redactsSignedRedirectUrlDetailsInPlaybackLogs() {
+        val url = Request.Builder()
+            .url("https://cdn.example/videoplayback?sig=private")
+            .build().url
+        assertEquals("https://cdn.example/videoplayback?[redacted]",redactedFlacRedirectUrl(url))
+    }
 }
