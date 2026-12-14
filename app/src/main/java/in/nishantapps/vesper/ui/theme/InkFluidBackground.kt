@@ -13,7 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntSize
@@ -91,6 +91,9 @@ internal class InkFluid(private val w: Int = 80, private val h: Int = 144) {
     private val falloff = FloatArray(257) { exp(-it / 32f) }
     private val edgeX = FloatArray(w) { sin(PI.toFloat()*it/(w-1)).coerceAtLeast(0f) }
     private val edgeY = FloatArray(h) { sin(PI.toFloat()*it/(h-1)).coerceAtLeast(0f) }
+    private val minSide=min(w,h).toFloat()
+    private val rowPhase=FloatArray(h) { it.toFloat()/h }
+    private val colPhase=FloatArray(w) { it.toFloat()/w }
     private val rowX = FloatArray(h)
     private val colY = FloatArray(w)
     private val ex = FloatArray(3); private val ey = FloatArray(3); private val er = FloatArray(3); private val spin = FloatArray(3)
@@ -99,6 +102,7 @@ internal class InkFluid(private val w: Int = 80, private val h: Int = 144) {
     private val radii = floatArrayOf(.32f,.36f,.28f)
     private val spins = floatArrayOf(.48f,-.43f,.30f)
     private val phases = floatArrayOf(.3f,2.1f,4.3f)
+    init { for(i in 0..2) er[i]=(radii[i]*minSide).pow(2) }
     private var fieldTime = 0f
     private var drive = 0f
     private var driftX = 0f
@@ -206,18 +210,17 @@ internal class InkFluid(private val w: Int = 80, private val h: Int = 144) {
         driftX = mix(driftX, tiltX.takeIf { it.isFinite() }?.coerceIn(-1f,1f) ?: 0f, damp)
         driftY = mix(driftY, tiltY.takeIf { it.isFinite() }?.coerceIn(-1f,1f) ?: 0f, damp)
         fieldTime+=dt*(1+drive*.30f)
-        val minSide=min(w,h).toFloat()
         val motion=(1+drive*.65f)*dt*minSide
         val slow=fieldTime*.18f
         for(i in 0..2) {
             ex[i]=(centersX[i]+sin(slow*.80f+phases[i])*.11f)*(w-1)
             ey[i]=(centersY[i]+cos(slow*.64f+phases[i])*.085f)*(h-1)
-            er[i]=(radii[i]*minSide).pow(2)
             spin[i]=spins[i]*(.88f+.12f*sin(slow+phases[i]))*(1+drive*2.9f)
         }
-        for(y in 0 until h) rowX[y]=sin(y.toFloat()/h*6.3f+slow)*.019f+sin(y.toFloat()/h*12.6f-slow*.55f)*.008f
-        for(x in 0 until w) colY[x]=cos(x.toFloat()/w*6.3f-slow*.75f)*.018f+cos(x.toFloat()/w*9.4f+slow*.5f)*.007f
+        for(y in 0 until h) rowX[y]=sin(rowPhase[y]*6.3f+slow)*.019f+sin(rowPhase[y]*12.6f-slow*.55f)*.008f
+        for(x in 0 until w) colY[x]=cos(colPhase[x]*6.3f-slow*.75f)*.018f+cos(colPhase[x]*9.4f+slow*.5f)*.007f
         val relax=1-exp(-dt*.024f)
+        val mixing=before<1f
         for(y in 0 until h) for(x in 0 until w) {
             // Taper the motion near walls to keep pigment inside the canvas.
             var vx=rowX[y]+driftX*.24f*edgeX[x]
@@ -236,7 +239,7 @@ internal class InkFluid(private val w: Int = 80, private val h: Int = 144) {
             // Both pigments travel through exactly the same velocity field.
             for(k in 0..2) {
                 buffer[j+k]=mix(mix(mix(dye[a+k],dye[b+k],fx),mix(dye[c+k],dye[d+k],fx),fy),base[j+k],relax)
-                if (before < 1f) {
+                if (mixing) {
                     incomingBuffer[j+k]=mix(mix(mix(incoming[a+k],incoming[b+k],fx),
                         mix(incoming[c+k],incoming[d+k],fx),fy),incomingBase[j+k],relax)
                 }
@@ -261,17 +264,23 @@ internal class InkFluid(private val w: Int = 80, private val h: Int = 144) {
     }
     val transitioning: Boolean get() = fade < 1f
     internal fun pixels(): IntArray = fillPixels(IntArray(w*h))
-    private fun fillPixels(output:IntArray):IntArray {
-        val amount = blendWeight()
+    private fun byte(value:Float)=(value*255f).toInt().coerceIn(0,255)
+    internal fun fillPixels(output:IntArray,darkAmount:Float=0f):IntArray {
+        require(output.size==w*h)
+        val amount=blendWeight()
         val mixing=transitioning
+        val dark=darkAmount>.001f
+        var j=0
         for(i in output.indices) {
-            val weight=if(mixing)localBlendWeight(i,amount) else 0f
-            fun channel(k:Int): Int {
-                val j=i*3+k
-                val value=if(mixing) mix(dye[j],incoming[j],weight) else dye[j]
-                return (value*255f).toInt().coerceIn(0,255)
+            val color=if(mixing) {
+                val weight=localBlendWeight(i,amount)
+                0xff000000.toInt() or (byte(mix(dye[j],incoming[j],weight)) shl 16) or
+                    (byte(mix(dye[j+1],incoming[j+1],weight)) shl 8) or byte(mix(dye[j+2],incoming[j+2],weight))
+            } else {
+                0xff000000.toInt() or (byte(dye[j]) shl 16) or (byte(dye[j+1]) shl 8) or byte(dye[j+2])
             }
-            output[i]=0xff000000.toInt() or (channel(0) shl 16) or (channel(1) shl 8) or channel(2)
+            output[i]=if(dark)darkLiquidColor(color,darkAmount) else color
+            j+=3
         }
         return output
     }
@@ -290,10 +299,23 @@ internal class InkFluid(private val w: Int = 80, private val h: Int = 144) {
     }
 
     private val framePixels=IntArray(w*h)
-    fun frame(darkAmount:Float=0f): ImageBitmap {
-        val output=fillPixels(framePixels)
-        if(darkAmount>.001f)for(i in output.indices)output[i]=darkLiquidColor(output[i],darkAmount)
-        return Bitmap.createBitmap(output,w,h,Bitmap.Config.ARGB_8888).asImageBitmap()
+    // The serialized render coroutine owns this array until the UI copies it.
+    fun renderPixels(darkAmount:Float=0f):IntArray=fillPixels(framePixels,darkAmount)
+}
+
+/** UI-thread-owned, fixed-size mutable bitmap ring. Never recycle/reconfigure a
+ * bitmap that Android's render thread might still reference. The simulation
+ * writes only its own pixel array, never a bitmap being displayed. */
+private class FluidBitmapRing(private val w:Int=80,private val h:Int=144) {
+    private val bitmaps=Array(3) { Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888).apply { setHasAlpha(false) } }
+    private val images=Array(bitmaps.size) { bitmaps[it].asImageBitmap() }
+    private var index=0
+    fun publish(pixels:IntArray):ImageBitmap {
+        check(android.os.Looper.myLooper()==android.os.Looper.getMainLooper())
+        val slot=index
+        bitmaps[slot].setPixels(pixels,0,w,0,0,w,h)
+        index=(index+1)%bitmaps.size
+        return images[slot]
     }
 }
 
@@ -366,6 +388,8 @@ internal fun InkFluidBackground(record: Record?, active: Boolean, revision: Long
     val saves=remember(scope) { Channel<FluidSave>(Channel.CONFLATED) }
     val latestSave=remember(scope) { java.util.concurrent.atomic.AtomicReference<FluidSave?>(null) }
     val engine=remember(reduced,scope) { InkFluid() }
+    val bitmapRing=remember(engine) { lazy { FluidBitmapRing() } }
+    val power=remember(context) { context.getSystemService(android.os.PowerManager::class.java) }
     val liveKey=remember(engine) { java.util.concurrent.atomic.AtomicReference<String?>(null) }
     val lifecycleSaveScope=rememberCoroutineScope()
     var resumed by remember(lifecycle) { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
@@ -399,6 +423,10 @@ internal fun InkFluidBackground(record: Record?, active: Boolean, revision: Long
     LaunchedEffect(reduced,scope) {
         var last=0L
         var lastSaved=0L
+        var lastPowerCheck=0L
+        var powerSave=false
+        var thermal=0
+        var workMs=0f
         var lastSavedKey:String?=null
         var transitioning=false
         var previous: PreparedFluid? = null
@@ -408,14 +436,15 @@ internal fun InkFluidBackground(record: Record?, active: Boolean, revision: Long
         val initialKey=requestedKey
         val restored=initialKey?.let { withContext(Dispatchers.IO) { checkpointStore.read(scope,it) } }
         if(restored!=null && initialKey==requestedKey) {
-            frame=withContext(Dispatchers.Default) {
+            val pixels=withContext(Dispatchers.Default) {
                 synchronized(engine) {
                     engine.restore(restored)
                     liveKey.set(initialKey)
                     if(reduced) engine.finishTransition()
-                    engine.frame(currentDark)
+                    engine.renderPixels(currentDark)
                 }
             }
+            frame=bitmapRing.value.publish(pixels)
             transitioning=engine.transitioning
             appliedKey=initialKey
         }
@@ -439,25 +468,32 @@ internal fun InkFluidBackground(record: Record?, active: Boolean, revision: Long
                 }.first { it }
                 continue
             }
-            val interval=fluidFrameIntervalMs(interacting,playing)
+            val uptime=android.os.SystemClock.uptimeMillis()
+            if(lastPowerCheck==0L || uptime-lastPowerCheck>=1000L) {
+                lastPowerCheck=uptime
+                powerSave=power?.isPowerSaveMode==true
+                thermal=if(android.os.Build.VERSION.SDK_INT>=29)power?.currentThermalStatus ?: 0 else 0
+            }
+            val interval=fluidFrameIntervalMs(interacting,playing,powerSave,thermal,workMs)
             // Delay before the next vsync rather than requesting every display frame.
             if(last!=0L)delay((interval-5L).coerceAtLeast(1L))
             val now=withFrameNanos { it }
             if(!resumed || !rendering) { last=0L; continue }
             val next=currentPigment
             val tone=currentDark
-            val dt=if(last==0L) .04f else ((now-last)/1e9f).coerceIn(.001f,.12f)
+            val dt=if(last==0L) .04f else ((now-last)/1e9f).coerceIn(.001f,.18f)
             last=now
             val beat=if(playing) max(AudioPulse.beat,AudioPulse.bass*.35f) else 0f
             val tiltX = deviceMotion.x
             val tiltY = deviceMotion.y
             val targetKey=requestedKey
-                frame=withContext(Dispatchers.Default) {
+            val begin=System.nanoTime()
+            val pixels=withContext(Dispatchers.Default) {
                 synchronized(engine) {
-                if(next!=null && targetKey!=null) {
+                if(next!=null && targetKey!=null && (next!==previous || appliedKey!=next.key)) {
                     engine.changePrepared(next.pigment,next.seed)
                     appliedKey=next.key
-                } else if(targetKey==null) {
+                } else if(targetKey==null && (appliedKey!=null || previousKey!=null)) {
                     engine.changePrepared(null,null)
                     appliedKey=null
                 }
@@ -473,9 +509,13 @@ internal fun InkFluidBackground(record: Record?, active: Boolean, revision: Long
                     lastSaved=now
                     lastSavedKey=appliedKey
                 }
-                engine.frame(tone).also { transitioning=engine.transitioning }
+                engine.renderPixels(tone).also { transitioning=engine.transitioning }
                 }
             }
+            // A suspended background job cannot publish an obsolete account's frame.
+            frame=bitmapRing.value.publish(pixels)
+            val cost=(System.nanoTime()-begin)/1e6f
+            workMs=if(workMs==0f)cost else workMs*.85f+cost*.15f
             previous=next
             previousDark=tone
             previousKey=targetKey
@@ -486,9 +526,11 @@ internal fun InkFluidBackground(record: Record?, active: Boolean, revision: Long
             frame?.let { drawImage(it,dstSize=IntSize(size.width.toInt().coerceAtLeast(1),size.height.toInt().coerceAtLeast(1)),
                 filterQuality=FilterQuality.Medium) }
         }
-        Canvas(Modifier.fillMaxSize()) {
-            drawRect(Brush.verticalGradient(0f to Color.Black.copy(alpha=.10f),.38f to Color.Black.copy(alpha=.16f),
-                .62f to Color.Black.copy(alpha=.44f),.82f to Color.Black.copy(alpha=.78f),1f to Color.Black))
-        }
+        Box(Modifier.fillMaxSize().drawWithCache {
+            val gradient=Brush.verticalGradient(0f to Color.Black.copy(alpha=.10f),.38f to Color.Black.copy(alpha=.16f),
+                .62f to Color.Black.copy(alpha=.44f),.82f to Color.Black.copy(alpha=.78f),1f to Color.Black,
+                endY=size.height)
+            onDrawBehind { drawRect(gradient) }
+        })
     }
 }

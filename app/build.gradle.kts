@@ -14,6 +14,13 @@ android {
         // Authorized FLAC playback is enabled in every build; runtime checks still apply.
         buildConfigField("boolean", "AUTHORIZED_FLAC_ENABLED", "true")
     }
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+    }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

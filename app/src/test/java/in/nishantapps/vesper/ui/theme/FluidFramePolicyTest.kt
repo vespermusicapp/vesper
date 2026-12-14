@@ -19,6 +19,15 @@ class FluidFramePolicyTest {
         assertEquals(50L,fluidFrameIntervalMs(false,false))
         assertEquals(100L,fluidFrameIntervalMs(true,true))
     }
+    @Test fun powerThermalAndWorkloadLimitsOnlySlowTheDefaultCadence() {
+        assertEquals(66L,fluidFrameIntervalMs(false,true,powerSave=true))
+        assertEquals(83L,fluidFrameIntervalMs(false,true,thermalStatus=3))
+        assertEquals(100L,fluidFrameIntervalMs(false,true,thermalStatus=4))
+        assertEquals(50L,fluidFrameIntervalMs(false,true,workMs=12f))
+        assertEquals(66L,fluidFrameIntervalMs(false,true,workMs=20f))
+        assertEquals(83L,fluidFrameIntervalMs(false,true,workMs=35f))
+        assertEquals(100L,fluidFrameIntervalMs(true,true,powerSave=true,thermalStatus=3,workMs=30f))
+    }
     @Test fun checkpointsOnlyStablePalettesAndLimitPeriodicWrites() {
         assertFalse(shouldCheckpointFluid(1_000_000_000L,0L,true,true))
         assertTrue(shouldCheckpointFluid(1_000_000_000L,0L,true,false))

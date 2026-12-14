@@ -6,6 +6,23 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class InkFluidTransitionTest {
+    @Test fun reusablePixelBufferPreservesColorsAndDarkMode() {
+        val fluid=InkFluid(24,40)
+        val pigment=FluidPigment(intArrayOf(0xffdf7a47.toInt()),IntArray(144){0xffdf7a47.toInt()})
+        fluid.change(pigment)
+        val buffer=IntArray(24*40)
+        repeat(15) {
+            fluid.advance(.05f,.4f)
+            assertSame(buffer,fluid.fillPixels(buffer))
+            assertArrayEquals(fluid.pixels(),buffer)
+            val dark=fluid.pixels().map { darkLiquidColor(it,.7f) }.toIntArray()
+            assertArrayEquals(dark,fluid.fillPixels(buffer,.7f))
+        }
+        fluid.finishTransition()
+        assertSame(fluid.renderPixels(),fluid.renderPixels())
+        assertArrayEquals(fluid.pixels(),fluid.renderPixels())
+    }
+
     private fun pigment(c: Int) = FluidPigment(intArrayOf(c), IntArray(144) { c })
     private fun red(c: Int) = c shr 16 and 255
     private fun blue(c: Int) = c and 255
