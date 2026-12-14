@@ -2308,7 +2308,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
                 }
                 sync()
             }.onFailure { ErrorReporter.report("playback", "service_start", it); message = "Audio service could not start." }
-        },app.mainExecutor)
+        },androidx.core.content.ContextCompat.getMainExecutor(app))
         viewModelScope.launch {
             SourceUpgradeBridge.current.collect { bridge ->
                 val c=controller

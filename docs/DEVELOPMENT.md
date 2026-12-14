@@ -30,6 +30,7 @@ Production Kotlin sources live under
 | `data/account` | YouTube Music account/session management |
 | `data/artwork` | Artwork fetch and cache |
 | `data/catalog` | Remote catalog client and cache |
+| `data/lossless`, `data/monochrome`, `data/session` | Recording matching and scoped, encrypted session management |
 | `data/home` | Home snapshots and viewport persistence |
 | `data/downloads` | Download queue, worker service, files, quality catalog, integrity and lyrics extras |
 | `playback` | Media3 service, transport and playback persistence |
@@ -72,8 +73,8 @@ Rules worth keeping:
   size audit runs on launch; `Verify` re-hashes the file and decodes it.
 - Catalog downloads store the account scope that authorized them. A changed
   account fails the task with a clear message; retry re-authorizes explicitly.
-- Downloads also save artwork and timed lyrics. Lyrics use
-  `LyricLineKey(playbackScope, trackId, seconds)` so offline playback finds them.
+- Downloads also save artwork and timed lyrics. Downloaded lyrics are associated with the saved audio ID and account scope,
+  separate from the temporary lyric cache.
 - Quality badges never invent numbers: verified bitrates come from the formats
   the provider returned, and only unresolved catalog tracks show the tier ladder.
 - Transports are saved three ways: a plain file (`fetch`), an HLS playlist
@@ -155,3 +156,15 @@ No public port or external analytics service is needed.
 ## Playback debugging
 
 Use `adb logcat -s VesperPlayback:D ExoPlayerImplInternal:E` on a test device. Never share raw logs containing credentials, signed URLs, account identifiers or personal data.
+
+
+## Playback quality and device compatibility
+
+Search match indicators are not proof of lossless availability. Playback quality
+is derived from the selected audio stream, and FLAC handoffs require a compatible
+recording, authorized source, verified format and synchronization. Keep credentials
+out of media items and diagnostics; only authorized content may be saved or played.
+
+The shared phone/tablet interface supports responsive large and small windows and
+TV focus navigation. It is not a dedicated Wear OS package. Device-level testing
+is required before advertising support for a particular device class.

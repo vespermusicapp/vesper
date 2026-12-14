@@ -32,4 +32,21 @@ class GitHubUpdatesTest {
         assertNull(parseGitHubRelease(release().put("prerelease",true)))
         assertNull(parseGitHubRelease(release("v0.2.0-beta.1")))
     }
+    @Test fun fourComponentVersionAndAssetCompatibility() {
+        assertTrue(AppVersion.parse("0.2.0.0")!! > AppVersion.parse("0.1.2")!!)
+        assertEquals(AppVersion.parse("0.2.0"),AppVersion.parse("0.2.0.0"))
+        assertTrue(AppVersion.parse("0.2.0.1")!! > AppVersion.parse("0.2.0.0")!!)
+        assertNull(AppVersion.parse("0.2.0.00"))
+        assertNull(AppVersion.parse("0.2.0.0.1"))
+        assertNull(AppVersion.parse("0.2.0.9999999999999"))
+        val name="Vesper-v0.2.0.0.apk"
+        val url="$UPDATE_RELEASES/download/v0.2.0.0/$name"
+        val json=JSONObject().put("tag_name","v0.2.0.0")
+            .put("assets",JSONArray().put(JSONObject().put("name",name).put("browser_download_url",url)))
+        val r=parseGitHubRelease(json)!!
+        assertEquals(url,r.apkUrl)
+        assertEquals(name,updateFileName(r.tag))
+        assertTrue(compareRelease("0.1.2",r) is UpdateResult.Available)
+        assertTrue(compareRelease("0.2.0.0",r) is UpdateResult.Current)
+    }
 }

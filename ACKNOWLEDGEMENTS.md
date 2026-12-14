@@ -14,6 +14,8 @@ Vesper is built with Kotlin and open-source Android libraries. This file credits
 
 ## Online integrations
 
+- [Monochrome](https://github.com/monochrome-music/mobile): lossless catalogue and authorized playback integration.
+
 Thanks to the maintainers of the community lyrics services used by Vesper: LRCLIB, Better Lyrics, Unison, SimpMusic, LyricsPlus and Paxsenix. Some results originate from YouTube Music, QQ Music, KuGou and Apple Music/iTunes metadata services.
 
 Vesper's glass interface is inspired by Liquid Glass design and the optical techniques described in [Liquid Glass in CSS and SVG](https://kube.io/blog/liquid-glass-css-svg/).

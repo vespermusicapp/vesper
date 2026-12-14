@@ -4,10 +4,41 @@ Notable user-facing changes to Vesper are recorded here. Versions follow the app
 
 ## [Unreleased]
 
-### Security · Dependency maintenance
-- Updated Ktor to 3.6.2, including upstream client cookie and redirect security fixes.
-- Updated and pinned release workflow actions to immutable commit hashes.
-- Patched Android Lint’s independent tool classpath to resolve secure Guava, Bouncy Castle, Commons Lang and Apache HttpClient versions.
+## [0.2.0.0] — 2026-12-14
+
+### New · Lossless listening
+- Play FLAC through supported, authorized lossless sources when a compatible recording is available. Vesper can start with the regular stream while checking for a lossless match.
+- Switch between supported Opus, AAC and FLAC formats from the player’s Liquid Glass quality sheet. Choices show actual resolved codecs and bitrates rather than generic Auto, High and Low labels.
+- Inspect the active stream’s codec, sample rate, channels and reported bitrate. FLAC also shows bit depth, decoded PCM bitrate and compressed file average when measurable.
+- Player badges distinguish the format actually playing from a catalogue match; high-resolution lossless is indicated when the reported format qualifies.
+
+### Improved · Playback and quality
+- Buffered same-track quality handoffs prepare the replacement stream silently and align it with the playing audio before a short blend. This works independently of song-to-song crossfade.
+- Improved synchronization with future-position buffering, muted clock correction and bounded retries for automatic lossless upgrades.
+- Manual format choices are respected for the current track instead of being immediately overridden by an automatic upgrade.
+- Expanded playback-time catalogue matching while retaining title, artist, duration and recording-version checks. Animated search rows and matching hints make available candidates easier to identify.
+- Smoother playback progress and control transitions, with the quality sheet staying open while a replacement format prepares.
+- If a candidate cannot be prepared, verified or synchronized, Vesper can continue using the current compatible stream.
+
+### Improved · Offline lyrics
+- New downloads save available synchronized lyrics alongside the audio, including word timing, translations and romanization when supplied by a provider.
+- Downloaded lyrics are stored separately from the temporary cache and associated with the saved audio copy, so the player can find them offline.
+- The download notification reports lyric finalization. Missing lyrics do not prevent a valid audio download from completing.
+- Deleting a saved audio copy also removes its associated lyrics.
+
+### Security and reliability
+- Updated Ktor to 3.6.2, including upstream fixes for cookie handling and sensitive headers across redirects.
+- Patched Android Lint’s independent tool classpath: Guava, Bouncy Castle, Apache Commons Lang and Apache HttpClient. Previous build and runtime security pins remain in place.
+- Updated release automation and pinned GitHub Actions to immutable commit hashes.
+- Redacted signed FLAC redirect details in diagnostics and excluded the token-debug activity from production builds.
+- Improved Android 8 compatibility and support for four-part release versions in the updater and changelog.
+
+### Availability and upgrade notes
+- Lossless availability depends on recording matches, source authorization, network conditions and compatible media. A catalogue match alone does not guarantee FLAC playback.
+- Seamless switching depends on buffering and synchronization; some recordings may remain on their original stream.
+- Offline lyrics apply to new downloads; older downloads are not automatically backfilled.
+- Existing versions that only understand three-part version tags may not detect this release in-app. Install the signed APK from GitHub Releases manually once it is published, using the same signing key as the previous installation.
+- The phone/tablet APK retains responsive layouts; dedicated Wear OS packaging and device-level verification are separate work.
 
 ## [0.1.2] — 2026-12-12
 

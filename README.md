@@ -102,6 +102,8 @@ Choose a spinning vinyl record, a timeless classic player or an immersive layout
 
 ### 🎧 Uninterrupted listening
 
+- Authorized lossless FLAC playback for compatible recordings.
+- Actual codec, bitrate and sample-rate details with buffered quality switching.
 - Adjustable crossfade and adaptive overlap.
 - Native gapless playback on supported tracks.
 - Background playback and media controls.
@@ -136,6 +138,7 @@ Choose a spinning vinyl record, a timeless classic player or an immersive layout
 - Offline listening for supported content.
 - Song, album and playlist downloads.
 - Download queue and progress management.
+- Automatically save available synchronized lyrics with new downloads.
 - Local audio import.
 - Playlist organization and export.
 
@@ -229,7 +232,6 @@ Interested in building Vesper from source or contributing?
 - [Development guide](docs/DEVELOPMENT.md)
 - [Contribution guidelines](CONTRIBUTING.md)
 - [Release checklist](docs/RELEASE_CHECKLIST.md)
-- [Project roadmap](docs/ROADMAP.md)
 
 </details>
 
@@ -238,7 +240,6 @@ Interested in building Vesper from source or contributing?
 | Resource | Description |
 | :--- | :--- |
 | [Changelog](CHANGELOG.md) | What's new in each release |
-| [Roadmap](docs/ROADMAP.md) | The future of Vesper |
 | [Privacy policy](PRIVACY.md) | How Vesper handles your data |
 | [Security policy](SECURITY.md) | Responsible vulnerability reporting |
 | [Contributing](CONTRIBUTING.md) | Help improve Vesper |

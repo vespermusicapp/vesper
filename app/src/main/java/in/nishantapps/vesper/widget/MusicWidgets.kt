@@ -65,6 +65,7 @@ abstract class MusicWidgetProvider:AppWidgetProvider() {
 class WideMusicWidget:MusicWidgetProvider()
 
 /** Bound controller uses the same session/queue as the full player, including cold restoration. */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class WidgetActionReceiver:BroadcastReceiver() {
     override fun onReceive(context:Context,intent:Intent) {
         val action=intent.action ?: return

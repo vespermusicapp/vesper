@@ -11,11 +11,12 @@ internal const val UPDATE_REPOSITORY="vespermusicapp/vesper"
 internal const val UPDATE_RELEASES="https://github.com/$UPDATE_REPOSITORY/releases"
 private const val API="https://api.github.com/repos/$UPDATE_REPOSITORY/releases/latest"
 
-internal data class AppVersion(val major:Int,val minor:Int,val patch:Int,val preview:String?):Comparable<AppVersion> {
+internal data class AppVersion(val major:Int,val minor:Int,val patch:Int,val preview:String?,val revision:Int=0):Comparable<AppVersion> {
     override fun compareTo(other:AppVersion):Int {
         compareValues(major,other.major).takeIf{it!=0}?.let{return it}
         compareValues(minor,other.minor).takeIf{it!=0}?.let{return it}
         compareValues(patch,other.patch).takeIf{it!=0}?.let{return it}
+        compareValues(revision,other.revision).takeIf{it!=0}?.let{return it}
         if(preview==other.preview)return 0
         if(preview==null)return 1
         if(other.preview==null)return -1
@@ -34,12 +35,12 @@ internal data class AppVersion(val major:Int,val minor:Int,val patch:Int,val pre
         return a.size.compareTo(b.size)
     }
     companion object {
-        private val pattern=Regex("^v?(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-([A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)*))?$")
+        private val pattern=Regex("^v?(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:\\.(0|[1-9][0-9]*))?(?:-([A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)*))?$")
         fun parse(raw:String):AppVersion? {
             val match=pattern.matchEntire(raw) ?: return null
-            val (a,b,c,p)=match.destructured
+            val (a,b,c,d,p)=match.destructured
             return AppVersion(a.toIntOrNull() ?: return null,b.toIntOrNull() ?: return null,
-                c.toIntOrNull() ?: return null,p.ifBlank{null})
+                c.toIntOrNull() ?: return null,p.ifBlank{null},if(d.isBlank())0 else d.toIntOrNull() ?: return null)
         }
     }
 }
