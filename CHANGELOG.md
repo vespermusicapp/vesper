@@ -7,6 +7,7 @@ Notable user-facing changes to Vesper are recorded here. Versions follow the app
 ### Security · Dependency maintenance
 - Updated Ktor to 3.6.2, including upstream client cookie and redirect security fixes.
 - Updated and pinned release workflow actions to immutable commit hashes.
+- Patched Android Lint’s independent tool classpath to resolve secure Guava, Bouncy Castle, Commons Lang and Apache HttpClient versions.
 
 ## [0.1.2] — 2026-12-12
 

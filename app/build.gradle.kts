@@ -24,6 +24,19 @@ android {
 kotlin {
     compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) }
 }
+// Android Lint resolves its own tool classpath, independently of the root
+// buildscript. Keep its transitive libraries patched too (Dependabot #1, #2,
+// #5, #6, #7 and #9). Match only tooling, never the packaged Android runtime.
+configurations.matching { it.name == "androidLintTool" }.configureEach {
+    resolutionStrategy.force(
+        "com.google.guava:guava:33.7.2-jre",
+        "org.bouncycastle:bcprov-jdk18on:1.85",
+        "org.bouncycastle:bcpkix-jdk18on:1.85",
+        "org.bouncycastle:bcutil-jdk18on:1.85",
+        "org.apache.commons:commons-lang3:3.18.0",
+        "org.apache.httpcomponents:httpclient:4.5.14"
+    )
+}
 dependencies {
     constraints {
         implementation("com.google.guava:guava:33.7.2-android") {
