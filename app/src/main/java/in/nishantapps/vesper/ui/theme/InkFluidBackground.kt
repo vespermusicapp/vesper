@@ -263,11 +263,12 @@ internal class InkFluid(private val w: Int = 80, private val h: Int = 144) {
     internal fun pixels(): IntArray = fillPixels(IntArray(w*h))
     private fun fillPixels(output:IntArray):IntArray {
         val amount = blendWeight()
+        val mixing=transitioning
         for(i in output.indices) {
-            val weight=localBlendWeight(i,amount)
+            val weight=if(mixing)localBlendWeight(i,amount) else 0f
             fun channel(k:Int): Int {
                 val j=i*3+k
-                val value=if(transitioning) mix(dye[j],incoming[j],weight) else dye[j]
+                val value=if(mixing) mix(dye[j],incoming[j],weight) else dye[j]
                 return (value*255f).toInt().coerceIn(0,255)
             }
             output[i]=0xff000000.toInt() or (channel(0) shl 16) or (channel(1) shl 8) or channel(2)
@@ -320,7 +321,7 @@ internal fun rememberPreparedFluid(record: Record?, revision: Long): PreparedFlu
         val saved = withContext(Dispatchers.IO) { store.readPigment(key) }
         val artwork = if (saved != null) null else if(record.art!=0) withContext(Dispatchers.IO) {
             BitmapFactory.decodeResource(context.resources,record.art)?.asImageBitmap()
-        } else CoverMemory.load(context, record.artUri)
+        } else CoverMemory.load(context, record.artUri,256)
         val next = saved ?: artwork?.let { withContext(Dispatchers.Default) { extractFluidPigment(it) } }
         // Keep rendering the existing fluid while preparing the incoming color field.
         val chosen = next ?: if (value?.key != key) {
@@ -373,6 +374,7 @@ internal fun InkFluidBackground(record: Record?, active: Boolean, revision: Long
             when(event) {
                 Lifecycle.Event.ON_RESUME -> resumed=true
                 Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> {
+                    if(!resumed)return@LifecycleEventObserver
                     resumed=false
                     lifecycleSaveScope.launch(Dispatchers.Default) {
                         val exact = synchronized(engine) {
@@ -397,6 +399,7 @@ internal fun InkFluidBackground(record: Record?, active: Boolean, revision: Long
     LaunchedEffect(reduced,scope) {
         var last=0L
         var lastSaved=0L
+        var lastSavedKey:String?=null
         var transitioning=false
         var previous: PreparedFluid? = null
         var previousDark=-1f
@@ -449,8 +452,7 @@ internal fun InkFluidBackground(record: Record?, active: Boolean, revision: Long
             val tiltX = deviceMotion.x
             val tiltY = deviceMotion.y
             val targetKey=requestedKey
-            val shouldSave=now-lastSaved>=2_000_000_000L
-            frame=withContext(Dispatchers.Default) {
+                frame=withContext(Dispatchers.Default) {
                 synchronized(engine) {
                 if(next!=null && targetKey!=null) {
                     engine.changePrepared(next.pigment,next.seed)
@@ -461,13 +463,15 @@ internal fun InkFluidBackground(record: Record?, active: Boolean, revision: Long
                 }
                 if(reduced) engine.finishTransition() else engine.advance(dt,beat,tiltX,tiltY)
                 liveKey.set(appliedKey)
-                if(shouldSave && appliedKey!=null && appliedKey==targetKey) {
+                if(appliedKey!=null && appliedKey==targetKey &&
+                    shouldCheckpointFluid(now,lastSaved,lastSavedKey!=appliedKey,engine.transitioning)) {
                     engine.checkpoint()?.let {
                         val save=FluidSave(appliedKey!!,it)
                         latestSave.set(save)
                         saves.trySend(save)
                     }
                     lastSaved=now
+                    lastSavedKey=appliedKey
                 }
                 engine.frame(tone).also { transitioning=engine.transitioning }
                 }

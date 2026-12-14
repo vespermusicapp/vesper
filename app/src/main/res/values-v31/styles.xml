@@ -1,0 +1,9 @@
+<resources>
+    <style name="Theme.Vesper.Starting" parent="Theme.Vesper">
+        <item name="android:windowBackground">#000000</item>
+        <item name="android:windowSplashScreenBackground">#000000</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/vesper_splash_icon</item>
+        <item name="android:statusBarColor">#000000</item>
+        <item name="android:navigationBarColor">#000000</item>
+    </style>
+</resources>

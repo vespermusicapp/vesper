@@ -37,6 +37,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.lifecycle.lifecycleScope
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -88,12 +89,24 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlin.math.*
 
 class MainActivity : ComponentActivity() {
     private val room by viewModels<RoomModel>()
     private val updates by viewModels<UpdateController>()
     private var widgetOpen by mutableStateOf(false)
+    private var firstUiFrame=false
+    private var renewalJob:kotlinx.coroutines.Job?=null
+
+    private fun scheduleSessionRenewal() {
+        renewalJob?.cancel()
+        renewalJob=lifecycleScope.launch {
+            delay(750)
+            if(lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED))
+                `in`.nishantapps.vesper.data.monochrome.MonochromeSessions.of(this@MainActivity).renewIfStale()
+        }
+    }
     private fun handleWidgetIntent(intent:Intent?) {
         widgetOpen=intent?.action==`in`.nishantapps.vesper.widget.WidgetActionReceiver.OPEN
     }
@@ -103,18 +116,61 @@ class MainActivity : ComponentActivity() {
         handleWidgetIntent(intent)
     }
     override fun onCreate(savedInstanceState: Bundle?) {
+        setTheme(R.style.Theme_Vesper)
         super.onCreate(savedInstanceState)
+        StartupTiming.mark("activity_create")
         enableEdgeToEdge()
         hideStatusBar()
         handleWidgetIntent(intent)
-        updates.start()
         setContent {
-            LaunchedEffect(widgetOpen,room.currentRecord) {
-                if(widgetOpen){room.showPlayer();widgetOpen=false}
+            // Draw the lightweight logo first; compose Home behind it on the next frame.
+            var showLogo by remember { mutableStateOf(savedInstanceState==null) }
+            var mountHome by remember { mutableStateOf(savedInstanceState!=null) }
+            var reveal by remember { mutableStateOf(false) }
+            LaunchedEffect(Unit) {
+                withFrameNanos { }
+                withFrameNanos { }
+                mountHome=true
+                StartupTiming.mark("startup_logo_ready")
             }
-            Box(Modifier.fillMaxSize()) {
-                RecordRoom(room,updates)
-                SessionChallengeLayer()
+            if(mountHome) {
+                LaunchedEffect(Unit) {
+                    withFrameNanos { }
+                    withFrameNanos { }
+                    firstUiFrame=true
+                    StartupTiming.mark("initial_frames")
+                    room.connectPlayback()
+                    scheduleSessionRenewal()
+                    delay(350)
+                    room.startSecondaryInitialization()
+                    StartupTiming.mark("secondary_initialized")
+                    delay(500)
+                    updates.start()
+                }
+                LaunchedEffect(widgetOpen,room.currentRecord) {
+                    if(widgetOpen){room.showPlayer();widgetOpen=false}
+                }
+            }
+            LaunchedEffect(mountHome,showLogo) {
+                if(!mountHome || !showLogo)return@LaunchedEffect
+                // Never trap an offline user behind a splash. A real loading/error state is
+                // revealed if Home is slow, and widget launches may reveal their player.
+                kotlinx.coroutines.withTimeoutOrNull(STARTUP_MAX_WAIT_MS) {
+                    snapshotFlow { room.startupHomeDrawn || room.screen!=Screen.HOME }.first { it }
+                }
+                withFrameNanos { }
+                reveal=true
+                StartupTiming.mark("startup_reveal")
+            }
+            Box(Modifier.fillMaxSize().background(Color.Black)) {
+                if(mountHome) {
+                    RecordRoom(room,updates)
+                    SessionChallengeLayer()
+                }
+                if(showLogo)StartupLogo(reveal) {
+                    showLogo=false
+                    StartupTiming.mark("startup_reveal_complete")
+                }
             }
         }
     }
@@ -122,11 +178,20 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         room.setUiVisible(true)
-        // Renews a stored Monochrome playback session before it expires; a no-op when no
-        // session exists, so it never prompts anyone who is not using that gate.
-        `in`.nishantapps.vesper.data.monochrome.MonochromeSessions.of(this).renewIfStale()
+        if(firstUiFrame)scheduleSessionRenewal()
     }
+    override fun onResume() {
+        super.onResume()
+        AudioPulse.visualsVisible=true
+    }
+
+    override fun onPause() {
+        AudioPulse.visualsVisible=false
+        super.onPause()
+    }
+
     override fun onStop() {
+        renewalJob?.cancel();renewalJob=null
         room.setUiVisible(false)
         super.onStop()
     }

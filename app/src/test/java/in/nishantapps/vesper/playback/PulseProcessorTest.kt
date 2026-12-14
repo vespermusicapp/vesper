@@ -99,6 +99,27 @@ class PulseProcessorTest {
         assertFalse(processor.isActive)
     }
 
+    @Test fun invisibleAnalysisPreservesPcmAndResumesObservations() {
+        var visible=true
+        var observed=PulseFrame()
+        val processor=PulseProcessor(analyze={visible},publish={observed=it})
+        processor.configure(AudioProcessor.AudioFormat(48_000,2,C.ENCODING_PCM_16BIT))
+        processor.flush()
+        processor.queueInput(pcm16(16000,-16000,16000,-16000))
+        assertTrue(observed.energy>0f)
+        processor.getOutput()
+        visible=false
+        val input=pcm16(Short.MIN_VALUE,Short.MAX_VALUE,111,-111)
+        val expected=ByteArray(input.remaining()).also{input.duplicate().get(it)}
+        processor.queueInput(input)
+        val out=processor.getOutput()
+        assertArrayEquals(expected,ByteArray(out.remaining()).also{out.get(it)})
+        assertEquals(PulseFrame(),observed)
+        visible=true
+        processor.queueInput(pcm16(16000,-16000,16000,-16000))
+        assertTrue(observed.energy>0f)
+    }
+
     @Test fun mutedDeckAndItsFlushCannotOverrideThePrimaryVisuals() {
         var observed=PulseFrame()
         val mixer=AudiblePulseMixer { observed=it }

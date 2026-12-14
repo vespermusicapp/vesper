@@ -59,6 +59,7 @@ import kotlin.math.max
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class RoomModel(private val app: Application) : AndroidViewModel(app) {
+    init { StartupTiming.mark("model_begin") }
     private val prefs = app.getSharedPreferences("record_room",0)
     private val youtube = InnerTubeClient(app)
     private val youtubeSession = YouTubeSession(app)
@@ -455,6 +456,14 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     private val homeSnapshots = HomeSnapshotStore(app.noBackupFilesDir, ::homeScope)
     private var restoredHomeScope: String? = null
     var homeSnapshotReady by mutableStateOf(false); private set
+    // Sticky for this ViewModel: only the initial laid-out Home gates the launch reveal.
+    internal var startupHomeDrawn by mutableStateOf(false); private set
+    internal fun markStartupHomeDrawn() {
+        if(!startupHomeDrawn) {
+            startupHomeDrawn=true
+            StartupTiming.mark("home_layout_ready")
+        }
+    }
     private var exploreNeedsRefresh = false
     private var exploreGeneration = 0
     private val homeCache = CatalogCache<Unit, YouTubePage>(viewModelScope, 1, 5 * 60_000L)
@@ -512,6 +521,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         prefetchJob?.cancel()
         detailJob?.cancel()
         pendingPlay?.cancel()
+        controllerReadyAction=null
         homeCache.clear()
         searchCache.clear()
         suggestionCache.clear()
@@ -598,6 +608,8 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         prefetchJob?.cancel()
         val revision = youtubeAccountRevision
         prefetchJob = viewModelScope.launch {
+            delay(1200)
+            if(revision!=youtubeAccountRevision || screen!=Screen.HOME || !uiVisible)return@launch
             // Limit speculative work. Existing requests are shared with actual navigation.
             val likely = records.filter { it.remoteKind == YouTubeKind.ALBUM || it.remoteKind == YouTubeKind.PLAYLIST }.take(2)
             for (record in likely) {
@@ -606,11 +618,9 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
                 catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
                 catch (_: Exception) { /* Actual navigation can retry; API errors are reported centrally. */ }
             }
-        }
-        viewModelScope.launch {
             for (record in records.take(5)) {
-                if (revision != youtubeAccountRevision) break
-                CoverMemory.load(app, record.artUri)
+                if (revision != youtubeAccountRevision || screen!=Screen.HOME || !uiVisible) break
+                CoverMemory.load(app, record.artUri,512)
             }
         }
     }
@@ -621,21 +631,24 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         val scope = homeScope()
         if (restoredHomeScope != scope) {
             remoteHomeLoading = remoteHome.isEmpty() && remoteHomeSections.isEmpty()
-            val saved = withContext(Dispatchers.IO) {
-                homeSnapshots.readHome(scope) to homeSnapshots.readExplore(scope)
-            }
+            val saved = withContext(Dispatchers.IO) { homeSnapshots.readHome(scope) }
             if (generation != homeGeneration || scope != homeScope()) return
             restoredHomeScope = scope
-            if (remoteHome.isEmpty() && (saved.first.records.isNotEmpty() || saved.first.sections.isNotEmpty())) {
-                remoteHome = saved.first.records
-                remoteHomeSections = saved.first.sections
-                rememberRemote(saved.first.records)
-            }
-            if (remoteExplore == null && saved.second != null) {
-                remoteExplore = saved.second
-                exploreNeedsRefresh = true
+            if (remoteHome.isEmpty() && (saved.records.isNotEmpty() || saved.sections.isNotEmpty())) {
+                remoteHome = saved.records
+                remoteHomeSections = saved.sections
+                rememberRemote(saved.records)
             }
             homeSnapshotReady = true
+            StartupTiming.mark("home_snapshot_ready")
+            // Give the cached Home a chance to render before additional startup requests.
+            if(saved.records.isNotEmpty() || saved.sections.isNotEmpty())delay(250)
+            val explore=withContext(Dispatchers.IO) { homeSnapshots.readExplore(scope) }
+            if(generation!=homeGeneration || scope!=homeScope())return
+            if (remoteExplore == null && explore != null) {
+                remoteExplore = explore
+                exploreNeedsRefresh = true
+            }
         }
         val cached = homeCache.peek(Unit)
         if (cached != null && (cached.value.records.isNotEmpty() || cached.value.sections.isNotEmpty() || (remoteHome.isEmpty() && remoteHomeSections.isEmpty()))) {
@@ -1885,7 +1898,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
             val verdicts=withContext(Dispatchers.IO){AudioDownloads(app).audit(downloadedIds)}
             damagedDownloads=verdicts.keys
         }
-        DownloadQueue.refreshStorage(app)
+        viewModelScope.launch(Dispatchers.IO) { DownloadQueue.refreshStorage(app) }
         DownloadQueue.start(app)
     }
 
@@ -2260,21 +2273,31 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     private var dismissingPlayback=false
-    private val future = MediaController.Builder(app, SessionToken(app,ComponentName(app,PlaybackService::class.java))).buildAsync()
-    init {
-        historyStore.observe(historyListener)
-        soundPrefs.registerOnSharedPreferenceChangeListener(soundPrefsListener)
+    private var future:com.google.common.util.concurrent.ListenableFuture<MediaController>?=null
+    private var secondaryInitialized=false
+    private var controllerReadyAction:(()->Unit)?=null
+
+    internal fun startSecondaryInitialization() {
+        if(secondaryInitialized)return
+        secondaryInitialized=true
         deviceEqMonitor.observe(deviceEqObserver)
         observeDownloads()
-        prefs.edit().remove("source").putStringSet("liked",liked).apply()
         if (youtubeSession.enabled) verifyYoutubeAccount()
-        future.addListener({
-            runCatching { future.get() }.onSuccess { c ->
+    }
+
+    internal fun connectPlayback() {
+        if(future!=null)return
+        StartupTiming.mark("controller_connect")
+        val connection=MediaController.Builder(app,SessionToken(app,ComponentName(app,PlaybackService::class.java))).buildAsync()
+        future=connection
+        connection.addListener({
+            runCatching { connection.get() }.onSuccess { c ->
                 controller = c
                 if(dismissingPlayback) {
                     c.pause();c.stop();c.clearMediaItems()
                 }
                 ready = true
+                StartupTiming.mark("controller_ready")
                 c.setPlaybackParameters(androidx.media3.common.PlaybackParameters(playbackSpeed,playbackPitch))
                 c.addListener(object : Player.Listener {
                     override fun onEvents(player: Player, events: Player.Events) {
@@ -2307,8 +2330,25 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
                     }
                 }
                 sync()
-            }.onFailure { ErrorReporter.report("playback", "service_start", it); message = "Audio service could not start." }
+                val action=controllerReadyAction
+                controllerReadyAction=null
+                action?.invoke()
+            }.onFailure {
+                controllerReadyAction=null
+                future=null
+                ErrorReporter.report("playback", "service_start", it)
+                message = "Audio service could not start."
+            }
         },androidx.core.content.ContextCompat.getMainExecutor(app))
+    }
+
+    init {
+        historyStore.observe(historyListener)
+        soundPrefs.registerOnSharedPreferenceChangeListener(soundPrefsListener)
+        // Persistence migration only when it is actually needed.
+        if(prefs.contains("source") || prefs.getStringSet("liked",emptySet()).orEmpty()!=liked)
+            prefs.edit().remove("source").putStringSet("liked",liked).apply()
+        StartupTiming.mark("model_ready")
         viewModelScope.launch {
             SourceUpgradeBridge.current.collect { bridge ->
                 val c=controller
@@ -2443,6 +2483,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         remotePlaybackError=null
         pendingPlay?.cancel()
         pendingPlay = null
+        controllerReadyAction=null
         val cachedRecord = if (record.remoteKind != null) detailCache.peek(detailKey(record))?.value else null
         val playable = if (record.tracks.isNotEmpty()) record else cachedRecord ?: record
         if (playable.remoteKind != null && playable.tracks.isEmpty()) {
@@ -2468,6 +2509,14 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     private fun startPlayback(sourceRecord: Record, index:Int, shuffled:Boolean) {
+        if(controller==null) {
+            val revision=youtubeAccountRevision
+            controllerReadyAction={
+                if(revision==youtubeAccountRevision)startPlayback(sourceRecord,index,shuffled)
+            }
+            connectPlayback()
+            return
+        }
         resetSmartShuffle()
         val record=sourceRecord.copy(tracks=sourceRecord.tracks.map { it.withQueueOrigin(sourceRecord) })
         playbackExtrasJob?.cancel()
@@ -2588,11 +2637,18 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         currentRecord=null;trackIndex=0;playing=false;buffering=false;position=0L;duration=0L
         if(screen==Screen.PLAYER)back()
         controller?.let { it.pause();it.stop();it.clearMediaItems() }
+        controllerReadyAction=null
         lastPlayback.clear()
     }
 
     fun showPlayer() { if(currentRecord!=null && screen!=Screen.PLAYER) { playerOrigin=screen; screen=Screen.PLAYER } }
     fun toggle() {
+        if(controller==null) {
+            val revision=youtubeAccountRevision
+            controllerReadyAction={if(revision==youtubeAccountRevision && currentRecord!=null)toggle()}
+            connectPlayback()
+            return
+        }
         controller?.let { c ->
             val bridge=SourceUpgradeBridge.current.value?.trackId==c.currentMediaItem?.mediaId &&
                 SourceUpgradeBridge.current.value!=null
@@ -2780,6 +2836,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         soundPrefs.unregisterOnSharedPreferenceChangeListener(soundPrefsListener)
         deviceEqMonitor.unobserve(deviceEqObserver)
         prefs.unregisterOnSharedPreferenceChangeListener(downloadListener)
-        MediaController.releaseFuture(future); super.onCleared()
+        controllerReadyAction=null
+        future?.let { MediaController.releaseFuture(it) }; super.onCleared()
     }
 }

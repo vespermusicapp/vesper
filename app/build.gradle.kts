@@ -51,6 +51,8 @@ dependencies {
     implementation(libs.androidx.webkit)
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.activity:activity-compose:1.10.0")
+    implementation("androidx.profileinstaller:profileinstaller:1.4.0")
+    implementation("androidx.startup:startup-runtime:1.2.0")
     // WebView message listener + document-start script, needed by the Monochrome challenge host.
     implementation("androidx.webkit:webkit:1.18.0")
     implementation("androidx.compose.ui:ui")

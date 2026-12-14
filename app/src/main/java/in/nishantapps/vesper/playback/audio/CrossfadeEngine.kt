@@ -182,6 +182,7 @@ internal class CrossfadeEngine(
     private var expectedSeek:Long?=null
     private var seeking=false
     private var lastTick=0L
+    private var tickScheduled=false
     private var released=false
     private data class Upgrade(val original:MediaItem,val index:Int,val replacement:MediaItem,
         val normalParameters:PlaybackParameters,
@@ -204,7 +205,8 @@ internal class CrossfadeEngine(
         lastTick=clock()
         player.addListener(listener)
         handler.removeCallbacks(tick)
-        handler.post(tick)
+        tickScheduled=false
+        updateTick()
     }
 
     /** Freeze an audible overlap's duration; changes apply to the next transition. */
@@ -214,6 +216,7 @@ internal class CrossfadeEngine(
         requestedMs=next;adaptive=adaptiveMode
         if(upgrade==null && (phase==DeckPhase.ARMING || phase==DeckPhase.READY))cancelFade("setting_changed",false)
         blocked=null
+        updateTick()
     }
 
     fun release() {
@@ -221,6 +224,7 @@ internal class CrossfadeEngine(
         abortUpgrade("release")
         analysisScope.cancel()
         handler.removeCallbacks(tick)
+        tickScheduled=false
         primary?.removeListener(listener)
         cancelFade("release",false)
         deck?.let { it.removeListener(deckListener);it.release() }
@@ -228,8 +232,24 @@ internal class CrossfadeEngine(
         onAudibleGains(0f,0f)
     }
 
+    private fun updateTick() {
+        val player=primary
+        val needed=!released && player!=null && upgrade==null &&
+            (phase!=DeckPhase.IDLE || (requestedMs>0L && player.isPlaying))
+        if(!needed) {
+            if(tickScheduled)handler.removeCallbacks(tick)
+            tickScheduled=false
+            lastTick=0L
+        } else if(!tickScheduled) {
+            if(lastTick==0L)lastTick=clock()
+            tickScheduled=true
+            handler.postDelayed(tick,if(phase==DeckPhase.IDLE)200L else 20L)
+        }
+    }
+
     private val tick=object:Runnable {
         override fun run() {
+            tickScheduled=false
             if(released)return
             val now=clock()
             val elapsed=(now-lastTick).coerceIn(0L,250L)
@@ -239,7 +259,7 @@ internal class CrossfadeEngine(
                 ErrorReporter.report("playback","crossfade",e)
                 cancelFade("exception")
             }
-            if(!released)handler.postDelayed(this,if(phase==DeckPhase.IDLE)200L else 20L)
+            updateTick()
         }
     }
 
@@ -374,6 +394,7 @@ internal class CrossfadeEngine(
         val replacement=item.buildUpon().setTag(choice?.let{ `in`.nishantapps.vesper.playback.StreamChoiceTag(it) } ?: Any()).build()
         val u=Upgrade(item,player.currentMediaItemIndex,replacement,player.playbackParameters)
         upgrade=u
+        updateTick()
         upgradeJob=analysisScope.launch {
             try { performUpgrade(player,u,isVerified) }
             catch(e:CancellationException){throw e}
@@ -780,6 +801,7 @@ internal class CrossfadeEngine(
         gains(1f,0f)
         deck?.let { it.pause();it.stop();it.clearMediaItems() }
         publishGains()
+        updateTick()
     }
 
     private fun cancelFade(reason:String,block:Boolean=true) {
@@ -830,6 +852,7 @@ internal class CrossfadeEngine(
                     deck?.skipSilenceEnabled!=primary?.skipSilenceEnabled)cancelFade("silence_setting_changed")
             }
             publishGains()
+            updateTick()
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady:Boolean,reason:Int) {

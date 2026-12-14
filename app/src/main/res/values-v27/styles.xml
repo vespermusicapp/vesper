@@ -6,4 +6,9 @@
         <item name="android:windowBackground">#151117</item>
         <item name="android:colorAccent">#F1B7A5</item>
     </style>
+    <style name="Theme.Vesper.Starting" parent="Theme.Vesper">
+        <item name="android:windowBackground">@drawable/vesper_starting_window</item>
+        <item name="android:statusBarColor">#000000</item>
+        <item name="android:navigationBarColor">#000000</item>
+    </style>
 </resources>

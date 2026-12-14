@@ -19,6 +19,14 @@ class FluidFramePolicyTest {
         assertEquals(50L,fluidFrameIntervalMs(false,false))
         assertEquals(100L,fluidFrameIntervalMs(true,true))
     }
+    @Test fun checkpointsOnlyStablePalettesAndLimitPeriodicWrites() {
+        assertFalse(shouldCheckpointFluid(1_000_000_000L,0L,true,true))
+        assertTrue(shouldCheckpointFluid(1_000_000_000L,0L,true,false))
+        assertFalse(shouldCheckpointFluid(29_999_999_999L,0L,false,false))
+        assertTrue(shouldCheckpointFluid(30_000_000_000L,0L,false,false))
+        assertFalse(shouldCheckpointFluid(30_000_000_000L,0L,false,true))
+    }
+
     @Test fun originalGlassModeRemainsSelectable() {
         assertFalse(BackgroundPreferences.decode(null).fullRefraction)
         val original=BackgroundPreferences(fullRefraction=true)
