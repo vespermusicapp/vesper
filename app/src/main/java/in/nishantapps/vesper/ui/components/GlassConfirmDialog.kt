@@ -97,7 +97,7 @@ internal fun VesperSheet(
                 } while(true)
             }
         }) {
-        Box(Modifier.matchParentSize().background(Color.Black.copy(alpha=.30f))
+        Box(Modifier.matchParentSize().background(Color.Black.copy(alpha=if(backdropBlurred).18f else .30f))
             .clearAndSetSemantics {})
         // Horizontal safe insets apply to CONTENT, not the material. The glass
         // reaches the edges even in landscape and behind the navigation bar.
@@ -117,7 +117,7 @@ internal fun VesperSheet(
                 }
                 .shadow(18.dp,shape,clip=false)
                 .clip(shape)
-                .background(Night.copy(alpha=if(backdropBlurred).50f else .94f))
+                .background(Night.copy(alpha=if(backdropBlurred).46f else .94f))
                 .background(Brush.verticalGradient(listOf(Color.White.copy(alpha=.065f),Color.White.copy(alpha=.025f))))
                 .border(1.dp,Color.White.copy(alpha=.10f),shape)
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal+WindowInsetsSides.Bottom))

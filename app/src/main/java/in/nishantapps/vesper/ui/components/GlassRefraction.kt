@@ -31,6 +31,27 @@ internal fun rememberGlassRefraction(nav: Rect?, mini: Rect?, header: Rect?, dra
     }
 }
 
+/** All in-window sheets get real backdrop blur, even with full refraction off.
+ * API 33+ masks the effect to the sheet; API 31–32 blurs the scene underneath
+ * without touching the overlay. Older releases use the sheet's opaque fallback.
+ */
+@Composable
+internal fun rememberSheetBackdrop(bounds:Rect?,visible:Boolean):RenderEffect? {
+    val masked=rememberGlassRefraction(null,null,null,null,null,null,bounds,
+        enabled=visible && bounds!=null)
+    val radius=with(LocalDensity.current) { 28.dp.toPx() }
+    return if(Build.VERSION.SDK_INT>=33) masked
+    else remember(visible,radius) {
+        if(visible && Build.VERSION.SDK_INT>=31) runCatching { legacySheetBlur(radius) }.getOrNull()
+        else null
+    }
+}
+
+@RequiresApi(31)
+private fun legacySheetBlur(radius:Float):RenderEffect =
+    android.graphics.RenderEffect.createBlurEffect(radius,radius,
+        android.graphics.Shader.TileMode.CLAMP).asComposeRenderEffect()
+
 @RequiresApi(33)
 private fun createGlassRefraction(nav: Rect?, mini: Rect?, header: Rect?, drag: Rect?, addWidget: Rect?, done: Rect?, dialog: Rect?, divergence: Float, blurRadius: Float, dragRadius: Float, dialogRadius: Float, miniRadius:Float): RenderEffect {
     val shader = android.graphics.RuntimeShader(GLASS_SHADER)

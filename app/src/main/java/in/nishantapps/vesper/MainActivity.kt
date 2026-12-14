@@ -479,6 +479,7 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
     modalVisibility.targetState=activePopup!=null
     val modalLens=modalVisibility.currentState || modalVisibility.targetState
     val shownPopup=activePopup ?: lastPopup
+    LaunchedEffect(modalLens) { if(!modalLens)modalBounds=null }
     val modalFocus=androidx.compose.ui.platform.LocalFocusManager.current
     LaunchedEffect(activePopup) {
         if(activePopup!=null) modalFocus.clearFocus(force=true)
@@ -510,6 +511,8 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
     val dragInset = with(density) { HomeEditFrameInset.toPx() }
     val dragRect = dragOverlay?.bounds?.let { Rect(it.left+dragInset,it.top,it.right-dragInset,it.bottom) }
     val fullRefraction=m.backgroundPreferences.fullRefraction
+    var sheetBackdropOrigin by remember { mutableStateOf(Offset.Zero) }
+    val sheetBackdrop=rememberSheetBackdrop(modalBounds?.translate(-sheetBackdropOrigin),modalLens)
     val lensEffect = rememberGlassRefraction(
         navBounds?.takeIf { navLens }?.translate(-feedOrigin),
         miniBounds?.takeIf { miniLens }?.translate(-feedOrigin),
@@ -517,8 +520,8 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
         dragRect?.translate(-feedOrigin),
         addWidgetBounds?.takeIf { editLens }?.translate(-feedOrigin),
         doneBounds?.takeIf { editLens }?.translate(-feedOrigin),
-        modalBounds?.takeIf { modalLens }?.translate(-feedOrigin),
-        fullRefraction && (headerLens || navLens || miniLens || editLens || modalLens || dragRect != null),
+        null,
+        fullRefraction && (headerLens || navLens || miniLens || editLens || dragRect != null),
         miniCornerRadius=effectiveMiniStyle.radius.dp
     )
     Box(Modifier.fillMaxSize()) {
@@ -543,6 +546,10 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
                 }
             } finally { interacting = false }
         }) {
+        // A separate layer captures feed AND floating chrome. The sheet and its
+        // scrim are siblings, so neither labels nor touch targets are blurred.
+        Box(Modifier.fillMaxSize().onGloballyPositioned { sheetBackdropOrigin=it.positionInRoot() }
+            .then(if(sheetBackdrop!=null)Modifier.graphicsLayer { renderEffect=sheetBackdrop } else Modifier)) {
         SharedTransitionLayout(Modifier.fillMaxSize().then(if(modalLens) Modifier.clearAndSetSemantics {} else Modifier)
             .onGloballyPositioned { if(fullRefraction)feedOrigin = it.positionInRoot() }
             .then(if(lensEffect != null) Modifier.graphicsLayer { renderEffect = lensEffect } else Modifier)) {
@@ -703,9 +710,10 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
         AnimatedVisibility(message!=null,Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom=86.dp)) {
             Text(message.orEmpty(),Modifier.padding(horizontal=20.dp).frostedChrome(19,false).padding(16.dp),color=Ink,fontSize=13.sp)
         }
+        }
         AnimatedVisibility(modalVisibility,Modifier.fillMaxSize(),
             enter=fadeIn(tween(240)),exit=fadeOut(tween(180))) {
-            val blurred=lensEffect!=null && modalBounds!=null
+            val blurred=sheetBackdrop!=null
             val bounds:(Rect)->Unit={modalBounds=it}
             val bottomAnimation=Modifier.animateEnterExit(
                 enter=slideInVertically(tween(330,easing=FastOutSlowInEasing)){it},

@@ -19,8 +19,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
@@ -66,6 +67,11 @@ internal fun PlaybackQualityContent(audio:ActiveAudioFormat,
         verticalArrangement=Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
             Text("Playback quality",Modifier.weight(1f),color=Ink,fontSize=22.sp,fontWeight=FontWeight.SemiBold)
+            if(busy || (audio.origin!=PlaybackOrigin.LOCAL && (listing==null || listing.loading))) {
+                CircularProgressIndicator(Modifier.padding(end=12.dp).size(16.dp)
+                    .semantics { contentDescription=if(busy)"Preparing audio" else "Checking available formats" },
+                    color=Accent,strokeWidth=2.dp)
+            }
             GlassIcon(RecordIcons.Close,"Close playback quality",size=36,onClick=onClose)
         }
         CurrentQualitySummary(audio)
@@ -80,30 +86,17 @@ internal fun PlaybackQualityContent(audio:ActiveAudioFormat,
                 } }
             }
         }
-        if(busy || (audio.origin!=PlaybackOrigin.LOCAL && (listing==null || listing.loading))) {
-            Row(Modifier.padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically,
-                horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-                CircularProgressIndicator(Modifier.size(16.dp),color=Accent,strokeWidth=2.dp)
-                Text(if(busy)message ?: "Preparing audio without interrupting playback…"
-                    else "Checking available formats…",color=Muted,fontSize=12.sp)
-            }
-        } else if(message!=null)Text(message.orEmpty(),color=Muted,fontSize=12.sp,
-            modifier=Modifier.padding(horizontal=8.dp))
-        Row(Modifier.padding(horizontal=8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp),
-            verticalAlignment=Alignment.Top) {
-            Icon(RecordIcons.Info,null,Modifier.size(15.dp),tint=Muted)
-            Text(if(audio.codec=="FLAC")
-                "PCM bitrate is decoded audio. Compressed bitrate is the file average when available."
-                else "Lossy audio has no fixed source bit depth. Higher bitrates may use more data.",
-                color=Muted,fontSize=11.sp)
-        }
+        // Keep genuine failures visible; progress belongs in the header, not a footer.
+        if(!busy && message!=null && !message.orEmpty().startsWith("Switched to",ignoreCase=true))
+            Text(message.orEmpty(),color=Muted,fontSize=12.sp,
+                modifier=Modifier.padding(horizontal=8.dp))
     }
 }
 
 private fun qualityIcon(codec:String)=when(codec) {
-    "FLAC" -> RecordIcons.Album
-    "Opus" -> RecordIcons.Equalizer
-    else -> RecordIcons.Note
+    "FLAC" -> RecordIcons.QualityLossless
+    "Opus" -> RecordIcons.QualityWave
+    else -> RecordIcons.QualityAudioFile
 }
 
 @Composable
@@ -176,8 +169,8 @@ private fun QualityFormatRow(option:StreamOption,audio:ActiveAudioFormat,busy:Bo
         Box(Modifier.size(25.dp),contentAlignment=Alignment.Center) {
             Box(Modifier.size(24.dp).graphicsLayer {
                 alpha=highlight;scaleX=checkScale;scaleY=checkScale
-            }.background(accent.copy(alpha=.15f),CircleShape),contentAlignment=Alignment.Center) {
-                Icon(RecordIcons.Done,null,Modifier.size(17.dp),tint=accent)
+            },contentAlignment=Alignment.Center) {
+                Icon(RecordIcons.QualityCheck,null,Modifier.size(23.dp),tint=accent)
             }
         }
     }
