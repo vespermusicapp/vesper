@@ -165,7 +165,7 @@ class PlaybackService : MediaSessionService() {
     private val checkpoint = object : Runnable {
         override fun run() {
             session?.player?.let {
-                ActiveAudioQuality.publish(observedAudioFormat(it,it.currentMediaItem?.let { item -> qualitySources?.preparedSource(item) }))
+                publishActiveAudioQuality(it)
                 if(it.isPlaying)deviceEqMonitor?.refresh();insights.sample(it);lastPlayback.save(it);WidgetUpdates.publish(applicationContext,it);ensureWidgetTick()
             }
             checkpointHandler.postDelayed(this, 5000L)
@@ -242,24 +242,26 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun refreshMatchedCurrentTrack(trackId: String) {
-        val player = session?.player ?: return
-        val active = player.currentMediaItem ?: return
-        if (active.mediaId != trackId || !trackId.startsWith("yt-track-") ||
-            active.mediaMetadata.extras?.getString("vesper.scope") != playbackScope(applicationContext)) return
-        val key = Pair(trackId, player.currentMediaItemIndex)
-        if (lastMatchedRefresh == key) return
-        lastMatchedRefresh = key
-        val index = player.currentMediaItemIndex
-        val position = player.currentPosition
-        val shouldPlay = player.playWhenReady
-        android.os.Handler(player.applicationLooper).post {
-            if (player.currentMediaItem != active || player.currentMediaItemIndex != index) return@post
-            player.stop()
-            player.replaceMediaItem(index,active.buildUpon().setTag("vesper-match-refresh").build())
-            player.seekTo(index,position)
-            player.prepare()
-            player.playWhenReady=shouldPlay
-        }
+        val player=session?.player ?: return
+        val active=player.currentMediaItem ?: return
+        if(!BuildConfig.AUTHORIZED_FLAC_ENABLED || !player.isPlaying || active.mediaId!=trackId ||
+            !trackId.startsWith("yt-track-") || !MonochromeMatchLog.hasMatch(trackId) ||
+            active.mediaMetadata.extras?.getString("vesper.scope")!=playbackScope(applicationContext))return
+        val sources=qualitySources ?: return
+        if(sources.preparedSource(active)?.origin!=PlaybackOrigin.YOUTUBE || !sources.canUpgradeToFlac(trackId))return
+        val key=trackId to player.currentMediaItemIndex
+        if(lastMatchedRefresh==key || crossfade.sourceUpgradeActive)return
+        // Do not stop the active stream merely because a catalogue match arrived.
+        if(crossfade.upgradeCurrentSource { candidate ->
+            observedAudioFormat(candidate,candidate.currentMediaItem?.let(sources::preparedSource))
+                ?.let { it.origin==PlaybackOrigin.MONOCHROME && it.codec=="FLAC" }==true
+        })lastMatchedRefresh=key
+    }
+
+    private fun publishActiveAudioQuality(player:androidx.media3.common.Player) {
+        val audible=if(::crossfade.isInitialized)crossfade.sourceUpgradeAudiblePlayer ?: player else player
+        val source=audible.currentMediaItem?.let { qualitySources?.preparedSource(it) }
+        ActiveAudioQuality.publish(observedAudioFormat(audible,source))
     }
 
     override fun onCreate() {
@@ -329,7 +331,11 @@ class PlaybackService : MediaSessionService() {
                 .setHandleAudioBecomingNoisy(false)
                 .build()
         },onAudibleGains=pulses::gains,analyze=AdaptiveAudioAnalysis(applicationContext)::plan,
-            downloadedEdge={from,to->adaptiveCrossfadeReady(applicationContext,from,to)})
+            downloadedEdge={from,to->adaptiveCrossfadeReady(applicationContext,from,to)},
+            onSourceUpgradeAudio={ bridge ->
+                val audible=bridge ?: session?.player
+                if(audible!=null)publishActiveAudioQuality(audible)
+            })
         fun applyAudioPreferences() {
             val settings=eqStore.effective(eqMonitor.snapshot)
             toneProcessors.forEach { it.preferences=settings }
@@ -358,12 +364,20 @@ class PlaybackService : MediaSessionService() {
             private var recordedItem: androidx.media3.common.MediaItem? = null
             private var recordedIndex = -1
             override fun onEvents(player: androidx.media3.common.Player, events: androidx.media3.common.Player.Events) {
-                ActiveAudioQuality.publish(observedAudioFormat(player,
-                    player.currentMediaItem?.let(sources::preparedSource)))
+                publishActiveAudioQuality(player)
+                val id=player.currentMediaItem?.mediaId
+                if(lastMatchedRefresh?.let { it!=(id to player.currentMediaItemIndex) }==true)lastMatchedRefresh=null
+                if(id!=null && player.isPlaying && MonochromeMatchLog.hasMatch(id) &&
+                    lastMatchedRefresh!=(id to player.currentMediaItemIndex) &&
+                    !crossfade.sourceUpgradeActive && player.currentMediaItem?.let(sources::preparedSource)?.origin==PlaybackOrigin.YOUTUBE) {
+                    checkpointHandler.post { refreshMatchedCurrentTrack(id) }
+                }
                 logCatalogPlayback(player)
                 if(player.isPlaying)eqMonitor.refresh()
                 insights.sample(player,events.contains(androidx.media3.common.Player.EVENT_MEDIA_ITEM_TRANSITION))
-                if(player.currentMediaItem!=recordedItem || player.currentMediaItemIndex!=recordedIndex) {
+                if((player.currentMediaItem!=recordedItem &&
+                    !(crossfade.sourceUpgradeActive && player.currentMediaItem?.mediaId==recordedItem?.mediaId)) ||
+                    player.currentMediaItemIndex!=recordedIndex) {
                     recordedItem=null
                     recordedIndex=-1
                 }
@@ -371,6 +385,8 @@ class PlaybackService : MediaSessionService() {
                     history.record(player)
                     recordedItem=player.currentMediaItem
                     recordedIndex=player.currentMediaItemIndex
+                } else if(crossfade.sourceUpgradeActive && player.currentMediaItem?.mediaId==recordedItem?.mediaId) {
+                    recordedItem=player.currentMediaItem
                 }
                 if (events.contains(androidx.media3.common.Player.EVENT_MEDIA_ITEM_TRANSITION) ||
                     events.contains(androidx.media3.common.Player.EVENT_POSITION_DISCONTINUITY) ||
@@ -409,7 +425,7 @@ class PlaybackService : MediaSessionService() {
                 debugPlayback("is_playing_" + isPlaying)
             }
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                ActiveAudioQuality.publish(null)
+                publishActiveAudioQuality(player)
                 val active = player.currentMediaItem
                 if (active != null && sources.fallbackFromFlac(active.mediaId)) {
                     val index=player.currentMediaItemIndex
@@ -418,9 +434,11 @@ class PlaybackService : MediaSessionService() {
                     debugPlayback("authorized_flac_fallback playback_error_" + error.errorCode)
                     android.os.Handler(player.applicationLooper).post {
                         if(player.currentMediaItem != active || player.currentMediaItemIndex != index || player.playerError !== error) return@post
+                        val fallback=active.buildUpon().setTag("vesper-flac-fallback").build()
+                        if(crossfade.recoverUpgradePrimary(fallback))return@post
                         player.stop()
                         // Replace the failed source, retaining its stable ID, queue and position.
-                        player.replaceMediaItem(index,active.buildUpon().setTag("vesper-flac-fallback").build())
+                        player.replaceMediaItem(index,fallback)
                         player.seekTo(index,position)
                         player.prepare()
                         player.playWhenReady=shouldPlay

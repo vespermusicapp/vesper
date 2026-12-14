@@ -77,6 +77,7 @@ internal class RemoteMediaSourceFactory(
     }
     private val flacSelected = mutableSetOf<String>()
     private val flacDisabled = mutableSetOf<String>()
+    @Synchronized fun canUpgradeToFlac(id:String)=id !in flacDisabled
     @Synchronized private fun mayTryFlac(id: String) = id !in flacDisabled
     @Synchronized private fun markFlac(id: String) { flacSelected.add(id) }
     @Synchronized fun fallbackFromFlac(id: String): Boolean {

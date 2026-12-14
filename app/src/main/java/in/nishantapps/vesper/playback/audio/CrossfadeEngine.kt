@@ -331,6 +331,7 @@ internal class CrossfadeEngine(
     private fun sameUpgradeTarget(player:Player,u:Upgrade):Boolean =
         upgrade===u && player.currentMediaItemIndex==u.index &&
             player.currentMediaItem?.mediaId==u.original.mediaId &&
+            (u.committed || player.currentMediaItem==u.original) &&
             player.currentMediaItem?.mediaMetadata?.extras?.getString("vesper.scope")==
                 u.original.mediaMetadata.extras?.getString("vesper.scope") &&
             player.playWhenReady && player.playbackSuppressionReason==Player.PLAYBACK_SUPPRESSION_REASON_NONE
@@ -380,7 +381,9 @@ internal class CrossfadeEngine(
             lead=(lead-drift).coerceIn(0L,750L)
             if(clock()-started>2_000L && !aligned)return
         }
-        if(!aligned || !sameUpgradeTarget(player,u) || !isVerified(current))return
+        if(!aligned || !sameUpgradeTarget(player,u) || !isVerified(current) ||
+            current.duration-current.currentPosition<SourceUpgradePlanner.MIN_REMAINING_MS ||
+            current.bufferedPosition-current.currentPosition<1_000L)return
         debugPlayback("source_upgrade_blend_to_flac")
         val fadeStart=clock()
         while(true) {
@@ -407,6 +410,7 @@ internal class CrossfadeEngine(
         var nextPublish=0L
         var correctedAt=clock()
         var corrections=0
+        var primaryLead=100L
         while(sameUpgradeTarget(player,u) && current.isPlaying) {
             val now=clock()
             if(now>=nextPublish){publishBridge(u,current);nextPublish=now+150}
@@ -423,19 +427,35 @@ internal class CrossfadeEngine(
                     gains(0f,1f)
                 } else if(corrections<3 && now-correctedAt>=250L) {
                     corrections++
-                    seekUpgradePrimary(player,u.index,current.currentPosition+100L)
+                    primaryLead=(primaryLead+current.currentPosition-player.currentPosition).coerceIn(-150L,750L)
+                    seekUpgradePrimary(player,u.index,current.currentPosition+primaryLead)
                     correctedAt=now
                 }
             }
-            // Never leave an audible spare decoder running indefinitely.
-            // If alignment fails, return to the ready session rather than mixing mismatched audio.
-            if(now>=returnDeadline) {
-                if(!player.isPlaying)seekUpgradePrimary(player,u.index,current.currentPosition)
-                debugPlayback("source_upgrade_return_timeout")
-                return
+            // Keep the verified deck audible during a slow reload. Its natural end
+            // bounds this wait; don't introduce a gap merely because a timer expired.
+            if(now>=returnDeadline && player.isPlaying && now-correctedAt>=2_000L) {
+                seekUpgradePrimary(player,u.index,current.currentPosition+100L)
+                correctedAt=now
             }
             delay(20)
         }
+    }
+
+    fun recoverUpgradePrimary(replacement:MediaItem):Boolean {
+        val u=upgrade ?: return false
+        val player=primary ?: return false
+        val current=deck ?: return false
+        if(!u.committed || !u.bridgeAudible || !current.isPlaying || !sameUpgradeTarget(player,u))return false
+        upgradeMutation=true
+        try {
+            player.replaceMediaItem(u.index,replacement)
+            seekUpgradePrimary(player,u.index,current.currentPosition)
+            player.prepare()
+            player.playWhenReady=true
+        } finally { upgradeMutation=false }
+        debugPlayback("source_upgrade_recover_primary")
+        return true
     }
 
     private fun seekUpgradePrimary(player:Player,index:Int,position:Long) {
@@ -603,11 +623,12 @@ internal class CrossfadeEngine(
             val switching=upgrade
             if(switching!=null) {
                 if(!upgradeMutation) {
-                    if(!player.playWhenReady || player.playbackSuppressionReason!=Player.PLAYBACK_SUPPRESSION_REASON_NONE) {
+                    if(!player.playWhenReady || player.playbackSuppressionReason!=Player.PLAYBACK_SUPPRESSION_REASON_NONE ||
+                        (player.playbackState==Player.STATE_IDLE && player.playerError==null)) {
                         deck?.pause()
-                        abortUpgrade("pause_or_focus",alignPaused=true)
+                        abortUpgrade("pause_or_focus",alignPaused=player.playbackState!=Player.STATE_IDLE)
                     } else if(player.currentMediaItemIndex!=switching.index || player.currentMediaItem?.mediaId!=switching.original.mediaId ||
-                        events.contains(Player.EVENT_PLAYBACK_PARAMETERS_CHANGED) || player.skipSilenceEnabled ||
+                        events.contains(Player.EVENT_PLAYBACK_PARAMETERS_CHANGED) || primary?.skipSilenceEnabled==true ||
                         (!switching.committed && events.contains(Player.EVENT_PLAYER_ERROR))) {
                         abortUpgrade("primary_changed")
                     }
@@ -636,6 +657,13 @@ internal class CrossfadeEngine(
             publishGains()
         }
 
+        override fun onPlayWhenReadyChanged(playWhenReady:Boolean,reason:Int) {
+            if(!playWhenReady && upgrade!=null && !upgradeMutation) {
+                deck?.pause()
+                abortUpgrade("paused",alignPaused=true)
+            }
+        }
+
         override fun onMediaItemTransition(mediaItem:MediaItem?,reason:Int) {
             val switching=upgrade
             if(switching!=null) {
@@ -662,6 +690,9 @@ internal class CrossfadeEngine(
                 val expected=upgradeExpectedSeek
                 if(upgradeMutation || (reason==Player.DISCONTINUITY_REASON_SEEK && expected!=null &&
                     clock()-upgradeSeekAt<500L && abs(newPosition.positionMs-expected)<=SourceUpgradePlanner.ALIGN_MS))return
+                if(reason==Player.DISCONTINUITY_REASON_REMOVE && switching.committed &&
+                    newPosition.mediaItem?.mediaId==switching.original.mediaId &&
+                    newPosition.mediaItemIndex==switching.index && clock()-upgradeSeekAt<500L)return
                 if(reason!=Player.DISCONTINUITY_REASON_INTERNAL && reason!=Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT)
                     abortUpgrade("user_discontinuity")
                 return

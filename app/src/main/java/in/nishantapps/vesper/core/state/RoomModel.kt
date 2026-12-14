@@ -2286,13 +2286,25 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
             }.onFailure { ErrorReporter.report("playback", "service_start", it); message = "Audio service could not start." }
         },app.mainExecutor)
         viewModelScope.launch {
+            SourceUpgradeBridge.current.collect { bridge ->
+                val c=controller
+                if(bridge!=null && c?.currentMediaItem?.mediaId==bridge.trackId && c.playWhenReady) {
+                    playing=true;buffering=false
+                    position=bridge.positionMs.coerceAtLeast(0)
+                } else if(bridge==null)sync()
+            }
+        }
+        viewModelScope.launch {
             while(true) {
                 // Controller events handle paused state, queue and errors.
                 // Park the clock entirely when there is no visible moving player.
                 snapshotFlow { uiVisible && (playing || buffering) }.first { it }
                 delay(180)
                 if(uiVisible && (playing || buffering)) {
-                    controller?.let { position=it.currentPosition.coerceAtLeast(0) }
+                    controller?.let {
+                        val bridge=SourceUpgradeBridge.current.value?.takeIf { b -> b.trackId==it.currentMediaItem?.mediaId && it.playWhenReady }
+                        position=(bridge?.positionMs ?: it.currentPosition).coerceAtLeast(0)
+                    }
                 }
             }
         }
@@ -2327,9 +2339,10 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
                 trackIndex=i
             }
         }
-        playing=c.isPlaying
-        buffering=c.playWhenReady && c.playbackState==Player.STATE_BUFFERING
-        position=c.currentPosition.coerceAtLeast(0)
+        val bridge=SourceUpgradeBridge.current.value?.takeIf { it.trackId==id && c.playWhenReady }
+        playing=c.isPlaying || bridge!=null
+        buffering=bridge==null && c.playWhenReady && c.playbackState==Player.STATE_BUFFERING
+        position=(bridge?.positionMs ?: c.currentPosition).coerceAtLeast(0)
         duration=if(c.duration>0) c.duration else (currentRecord?.tracks?.getOrNull(trackIndex)?.seconds ?: 0)*1000L
         if(c.shuffleModeEnabled || c.mediaItemCount==0)smartShuffle=false
         shuffle=c.shuffleModeEnabled; repeat=c.repeatMode!=Player.REPEAT_MODE_OFF; repeatOne=c.repeatMode==Player.REPEAT_MODE_ONE
@@ -2557,7 +2570,9 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     fun showPlayer() { if(currentRecord!=null && screen!=Screen.PLAYER) { playerOrigin=screen; screen=Screen.PLAYER } }
     fun toggle() {
         controller?.let { c ->
-            if(c.playWhenReady && (c.isPlaying || c.playbackState==Player.STATE_BUFFERING)) c.pause()
+            val bridge=SourceUpgradeBridge.current.value?.trackId==c.currentMediaItem?.mediaId &&
+                SourceUpgradeBridge.current.value!=null
+            if(c.playWhenReady && (bridge || c.isPlaying || c.playbackState==Player.STATE_BUFFERING)) c.pause()
             else {
                 if(c.playbackState==Player.STATE_ENDED) c.seekTo(0)
                 if(c.playbackState==Player.STATE_IDLE) c.prepare()
@@ -2577,7 +2592,10 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         }; sync()
     }
     fun previous() {
-        controller?.let { if(it.currentPosition>3000) it.seekTo(0) else if(it.hasPreviousMediaItem()) it.seekToPreviousMediaItem() else it.seekTo(0) }; sync()
+        controller?.let {
+            val at=SourceUpgradeBridge.current.value?.takeIf { b -> b.trackId==it.currentMediaItem?.mediaId }?.positionMs ?: it.currentPosition
+            if(at>3000)it.seekTo(0) else if(it.hasPreviousMediaItem())it.seekToPreviousMediaItem() else it.seekTo(0)
+        };sync()
     }
     internal fun previousSong() {
         controller?.let { if(it.hasPreviousMediaItem())it.seekToPreviousMediaItem() else it.seekTo(0) }
