@@ -150,7 +150,7 @@ class PlaybackService : MediaSessionService() {
     private val catalogLogScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate)
     private var catalogLogJob: kotlinx.coroutines.Job? = null
     private var catalogLogItem: Pair<String,Int>? = null
-    private var lastMatchedRefresh: Pair<String,String>? = null
+    private var lastMatchedRefresh: Pair<String,Int>? = null
     private var debugHapticJob: kotlinx.coroutines.Job? = null
     private var audioProvider: DirectAudioProvider? = null
     private lateinit var lastPlayback: LastPlaybackStore
@@ -242,7 +242,7 @@ class PlaybackService : MediaSessionService() {
         val active = player.currentMediaItem ?: return
         if (active.mediaId != trackId || !trackId.startsWith("yt-track-") ||
             active.mediaMetadata.extras?.getString("vesper.scope") != playbackScope(applicationContext)) return
-        val key = Pair<String, String>(trackId, active.uid)
+        val key = Pair(trackId, player.currentMediaItemIndex)
         if (lastMatchedRefresh == key) return
         lastMatchedRefresh = key
         val index = player.currentMediaItemIndex
