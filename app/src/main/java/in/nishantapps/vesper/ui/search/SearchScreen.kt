@@ -3,7 +3,6 @@ package `in`.nishantapps.vesper.ui.search
 import `in`.nishantapps.vesper.core.model.*
 import `in`.nishantapps.vesper.core.state.*
 import `in`.nishantapps.vesper.data.catalog.*
-import `in`.nishantapps.vesper.data.lossless.prioritizeCatalogMatches
 import `in`.nishantapps.vesper.ui.components.*
 import `in`.nishantapps.vesper.ui.home.*
 
@@ -24,7 +23,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -54,6 +52,10 @@ internal fun localSearchMatches(records:List<Record>,query:String):List<Record> 
     }.distinctBy { it.id }
 }
 
+/** Typing is distinct from submitting, independent of keyboard focus. */
+internal fun showsSearchSuggestions(input:String,submitted:String?):Boolean =
+    input.isNotBlank() && input.trim()!=submitted
+
 @Composable
 internal fun SearchScreen(m:RoomModel,scroll:LazyListState,bottomClearance:Dp,topClearance:Dp) {
     val query=m.searchInput
@@ -61,7 +63,7 @@ internal fun SearchScreen(m:RoomModel,scroll:LazyListState,bottomClearance:Dp,to
     val blank=query.isBlank()
     var retry by remember { mutableIntStateOf(0) }
     var handledRetry by remember { mutableIntStateOf(0) }
-    var focused by remember { mutableStateOf(false) }
+    val suggesting=showsSearchSuggestions(query,m.submittedSearch)
     var initialRequestStarted by remember(m.youtubeAccountRevision) { mutableStateOf(false) }
     val focus=LocalFocusManager.current
     val keyboard=LocalSoftwareKeyboardController.current
@@ -82,8 +84,7 @@ internal fun SearchScreen(m:RoomModel,scroll:LazyListState,bottomClearance:Dp,to
     }
     fun submit(value:String) {
         val normalized=value.trim().take(200)
-        m.searchInput=normalized
-        m.rememberSearch(normalized)
+        m.submitSearch(normalized)
         focus.clearFocus();keyboard?.hide()
     }
     fun open(record:Record) {
@@ -91,24 +92,25 @@ internal fun SearchScreen(m:RoomModel,scroll:LazyListState,bottomClearance:Dp,to
         focus.clearFocus();keyboard?.hide()
         m.open(record)
     }
-    LaunchedEffect(query,focused,m.youtubeAccountRevision) {
-        if(focused && !blank)m.loadSearchSuggestions(query)
+    LaunchedEffect(query,suggesting,m.youtubeAccountRevision) {
+        if(suggesting)m.loadSearchSuggestions(query)
     }
-    LaunchedEffect(query,kind,filter,m.youtubeAccountRevision,retry) {
-        val force=retry!=handledRetry
-        handledRetry=retry
-        initialRequestStarted=true
-        m.loadRemoteSearch(query,kind,force,filter)
+    LaunchedEffect(query,suggesting,kind,filter,m.youtubeAccountRevision,retry) {
+        if(!suggesting) {
+            val force=retry!=handledRetry
+            handledRetry=retry
+            initialRequestStarted=true
+            m.loadRemoteSearch(query,kind,force,filter)
+        }
     }
     val matches=m.displayedSearchQuery==query.trim() &&
         m.displayedSearchKind==kind && m.displayedSearchFilter==filter?.value
-    val results=if(matches)prioritizeCatalogMatches(m.remoteSearch.distinctBy { it.id },m.losslessMatches) else emptyList()
-    val hasMatchedSongs=results.any { it.remoteKind==YouTubeKind.SONG && m.losslessTagFor(it)!=null }
+    val results=if(!suggesting && matches)m.remoteSearch.distinctBy { it.id } else emptyList()
     val local=remember(m.localRecords,query,tab) {
         if(tab==5 || tab==3)localSearchMatches(m.localRecords,query) else emptyList()
     }
     val suggestions=m.searchSuggestions.takeIf {
-        focused && !blank && m.suggestionQuery==query.trim().take(200)
+        suggesting && m.suggestionQuery==query.trim().take(200)
     }
     LaunchedEffect(blank,m.youtubeAccountRevision) {
         if(blank && m.remoteExplore==null) m.loadRemoteExplore()
@@ -126,8 +128,8 @@ internal fun SearchScreen(m:RoomModel,scroll:LazyListState,bottomClearance:Dp,to
             verticalAlignment=Alignment.CenterVertically) {
             Icon(RecordIcons.Search,null,Modifier.size(23.dp),tint=Muted)
             Spacer(Modifier.width(12.dp))
-            BasicTextField(value=query,onValueChange={m.searchInput=it.take(200)},
-                modifier=Modifier.weight(1f).onFocusChanged { focused=it.isFocused },
+            BasicTextField(value=query,onValueChange=m::editSearch,
+                modifier=Modifier.weight(1f),
                 singleLine=true,textStyle=TextStyle(color=Ink,fontSize=16.sp),
                 cursorBrush=SolidColor(Accent),
                 keyboardOptions=KeyboardOptions(imeAction=ImeAction.Search),
@@ -138,11 +140,11 @@ internal fun SearchScreen(m:RoomModel,scroll:LazyListState,bottomClearance:Dp,to
                         inner()
                     }
                 })
-            if(!blank) IconButton(onClick={m.searchInput="";m.searchTab=5}) {
+            if(!blank) IconButton(onClick={m.editSearch("");m.searchTab=5}) {
                 Icon(RecordIcons.Close,"Clear search",tint=Muted)
             }
         }
-        if(!blank) {
+        if(!blank && !suggesting) {
             LazyRow(contentPadding=PaddingValues(horizontal=16.dp,vertical=10.dp),
                 horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 items(listOf(5 to "All",3 to "Songs",0 to "Albums",1 to "Artists",2 to "Playlists",4 to "Videos"),key={it.first}) { (index,label) ->
@@ -185,7 +187,7 @@ internal fun SearchScreen(m:RoomModel,scroll:LazyListState,bottomClearance:Dp,to
             }
             if(suggestions!=null && (suggestions.queries.isNotEmpty() || suggestions.records.isNotEmpty())) {
                 item("suggestion-title"){SearchHeading("Suggestions")}
-                items(suggestions.queries.distinct().take(5),key={"suggest:"+it}) { suggestion ->
+                items(suggestions.queries.distinct(),key={"suggest:"+it}) { suggestion ->
                     Row(Modifier.fillMaxWidth().height(44.dp).clickable{submit(suggestion)}.padding(horizontal=8.dp),
                         verticalAlignment=Alignment.CenterVertically) {
                         Icon(RecordIcons.Search,null,Modifier.size(18.dp),tint=Muted)
@@ -194,11 +196,23 @@ internal fun SearchScreen(m:RoomModel,scroll:LazyListState,bottomClearance:Dp,to
                         Icon(RecordIcons.Chevron,null,Modifier.size(18.dp),tint=Muted)
                     }
                 }
-                items(suggestions.records.distinctBy { it.id }.take(3),key={"suggest-record:"+it.id}) { record ->
+                items(suggestions.records.distinctBy { it.id },key={"suggest-record:"+it.id}) { record ->
                     SearchResultRow(record,m=m){open(record)}
                 }
             }
-            if(local.isNotEmpty()) {
+            if(suggesting) {
+                item("submit-query") {
+                    Row(Modifier.fillMaxWidth().heightIn(min=48.dp).clickable { submit(query) }
+                        .padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically) {
+                        Icon(RecordIcons.Search,null,Modifier.size(20.dp),tint=Accent)
+                        Spacer(Modifier.width(12.dp))
+                        Text("Search for “"+query.trim()+"”",Modifier.weight(1f),color=Ink,
+                            maxLines=2,overflow=TextOverflow.Ellipsis)
+                        Icon(RecordIcons.Chevron,null,Modifier.size(18.dp),tint=Muted)
+                    }
+                }
+            }
+            if(!suggesting && local.isNotEmpty()) {
                 item("local-title"){SearchHeading("On your device")}
                 items(local,key={"local:"+it.id}){record->SearchResultRow(record,m=m){open(record)}}
             }
@@ -222,13 +236,8 @@ internal fun SearchScreen(m:RoomModel,scroll:LazyListState,bottomClearance:Dp,to
                     }
                 }
             }
-            item("results-heading"){
-                Column(verticalArrangement=Arrangement.spacedBy(3.dp)) {
-                    SearchHeading(if(blank)"Explore music" else "Results")
-                    if(!blank && hasMatchedSongs) Text("FLAC badge indicates catalogue match, format unverified",
-                        color=Muted,fontSize=11.sp)
-                }
-            }
+            if(!suggesting) {
+            item("results-heading"){SearchHeading(if(blank)"Explore music" else "Results")}
             if(loading && results.isEmpty()) {
                 items(6,key={"loading:"+it}) { SearchSkeletonRow() }
             } else if(error!=null && results.isEmpty()) {
@@ -264,6 +273,7 @@ internal fun SearchScreen(m:RoomModel,scroll:LazyListState,bottomClearance:Dp,to
                         }
                     }
                 }
+            }
             }
         }
     }
@@ -306,7 +316,6 @@ internal fun SearchResultRow(record:Record,video:Boolean=false,m:RoomModel?=null
             Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                 Text(subtitle,color=Muted,fontSize=12.sp,maxLines=1,minLines=1,overflow=TextOverflow.Ellipsis,
                     modifier=Modifier.weight(1f,fill=false))
-                m?.losslessTagFor(record)?.let { tag -> LosslessBadge(tag) }
                 if(song && m!=null) {
                     record.tracks.firstOrNull()?.let { track -> QualityBadges(m,track) }
                 }

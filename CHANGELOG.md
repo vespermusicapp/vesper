@@ -4,6 +4,20 @@ Notable user-facing changes to Vesper are recorded here. Versions follow the app
 
 ## [Unreleased]
 
+## [0.2.5.0] — 2026-12-14
+
+### Performance and startup
+- Animated Vesper startup branding and readiness-based Home reveal.
+- Android Baseline Profiles, R8 minification and resource shrinking.
+- Reduced fluid animation allocations, checkpoint writes and idle audio processing; adaptive frame pacing.
+- Improved synchronization for source handoffs and track transitions.
+
+### Interface and search
+- Compact playback quality selector with Material Symbols, animated active-format highlight and checkmark.
+- Shared frosted glass bottom sheets on supported Android versions.
+- YouTube Music suggestions while typing; full search only after submission. Removed background lossless catalogue lookups from search; playback-time lossless matching remains supported.
+- Hide unknown-quality badges instead of showing placeholder labels.
+
 ## [0.2.0.0] — 2026-12-14
 
 ### New · Lossless listening

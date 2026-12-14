@@ -4,8 +4,11 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class QualityDetailsTest {
-    @Test fun estimatedBadgesExplicitlyMarkEstimates(){
-        assertEquals(listOf("Quality unknown"),estimatedQualityProfile().detailBadgeLabels())
+    @Test fun unknownAndEstimatedBadgesAreHidden(){
+        assertTrue(estimatedQualityProfile().detailBadgeLabels().isEmpty())
+        assertNull(TrackQualityProfile().badge())
+        assertTrue(TrackQualityProfile(verified=true).detailBadgeLabels().isEmpty())
+        assertNull(TrackQualityProfile(verified=true).badge())
     }
     @Test fun singleObservedFormatDoesNotInventOtherTiers(){
         val profile=TrackQualityProfile(listOf(QualityTier(DownloadQuality.MEDIUM,135,"Opus")),listOf(135),true)

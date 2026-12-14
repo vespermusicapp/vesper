@@ -26,7 +26,7 @@ import androidx.compose.ui.unit.sp
 /**
  * The available qualities of one track, shown in album, playlist, queue and search rows.
  * Verified bitrates come from the formats the provider actually returned; until a track has
- * been resolved the three tiers are shown without inventing numbers.
+ * been resolved no quality badge is rendered.
  */
 @Composable
 internal fun QualityBadges(m:RoomModel,track:Track,modifier:Modifier=Modifier) {
@@ -37,9 +37,9 @@ internal fun QualityBadges(m:RoomModel,track:Track,modifier:Modifier=Modifier) {
 @Composable
 internal fun QualityBadges(profile:TrackQualityProfile,modifier:Modifier=Modifier,onClick:(()->Unit)?=null) {
     val labels=profile.detailBadgeLabels()
+    if(labels.isEmpty())return
     Row(modifier.then(if(onClick!=null)Modifier.clickable(role=Role.Button,onClickLabel="Audio quality details",onClick=onClick) else Modifier)
-        .semantics { contentDescription=if(profile.verified)"Observed audio quality: "+profile.bitrateLabel()
-            else "Audio quality unknown. Tap for details." },
+        .semantics { contentDescription="Observed audio quality: "+labels.joinToString(", ") },
         horizontalArrangement=Arrangement.spacedBy(3.dp),verticalAlignment=Alignment.CenterVertically) {
         labels.forEachIndexed { index,label ->
             QualityPill(label,profile.verified && index==labels.lastIndex)

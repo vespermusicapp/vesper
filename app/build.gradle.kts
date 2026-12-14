@@ -9,8 +9,8 @@ android {
         applicationId = "in.nishantapps.vesper"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.2.0.0"
+        versionCode = 5
+        versionName = "0.2.5.0"
         // Authorized FLAC playback is enabled in every build; runtime checks still apply.
         buildConfigField("boolean", "AUTHORIZED_FLAC_ENABLED", "true")
     }
