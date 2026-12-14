@@ -3,17 +3,18 @@ package `in`.nishantapps.vesper.playback
 import androidx.media3.common.C
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
+import com.metrolist.innertubex.extraction.AudioQuality
 import androidx.media3.common.util.UnstableApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 internal enum class PlaybackOrigin { MONOCHROME, YOUTUBE, LOCAL }
-internal data class PreparedAudioSource(val origin: PlaybackOrigin, val bitrateKbps: Int? = null, val flacMetadata:FlacMetadata?=null)
+internal data class PreparedAudioSource(val origin: PlaybackOrigin, val bitrateKbps: Int? = null, val flacMetadata:FlacMetadata?=null, val selection:AudioQuality?=null, val itag:Int?=null)
 internal data class ActiveAudioFormat(
     val trackId: String, val origin: PlaybackOrigin, val codec: String,
     val bitrateKbps: Int?, val sampleRateHz: Int?,
     val bitDepth:Int?=null, val channels:Int?=null, val pcmBitrateKbps:Int?=null,
-    val compressedFileAverage:Boolean=false
+    val compressedFileAverage:Boolean=false, val selection:AudioQuality?=null, val itag:Int?=null
 ) {
     val sampleRateLabel: String? get() = sampleRateHz?.takeIf { it > 0 }?.let { hz ->
         val whole=hz/1000
@@ -56,7 +57,7 @@ internal fun observedAudioFormat(player: Player, source: PreparedAudioSource?): 
         .firstOrNull() ?: return null
     val header=if(format.sampleMimeType==MimeTypes.AUDIO_FLAC || format.sampleMimeType=="audio/x-flac")
         format.initializationData.firstNotNullOfOrNull(::parseFlacStreamInfo) else null
-    return activeAudioFormat(item.mediaId, source, format.sampleMimeType, format.averageBitrate,
+    return activeAudioFormat(item.mediaId, source, format.sampleMimeType, format.averageBitrate.takeIf { it>0 } ?: format.peakBitrate,
         format.sampleRate,format.channelCount,player.duration,header)
 }
 
@@ -73,5 +74,5 @@ internal fun activeAudioFormat(id:String, source:PreparedAudioSource, mime:Strin
     val compressed=if(codec=="FLAC")compressedFlacKbps(snapshot?.totalBytes,info,durationMs) else null
     val kbps=compressed ?: bitrate.takeIf { it>0 }?.let { ((it.toLong()+500)/1000).toInt() }
         ?: source.bitrateKbps?.takeIf { it>0 }
-    return ActiveAudioFormat(id,source.origin,codec,kbps,rate,depth,channels,pcm,compressed!=null)
+    return ActiveAudioFormat(id,source.origin,codec,kbps,rate,depth,channels,pcm,compressed!=null,source.selection,source.itag)
 }

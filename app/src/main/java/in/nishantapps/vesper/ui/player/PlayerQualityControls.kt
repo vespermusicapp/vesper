@@ -2,7 +2,6 @@ package `in`.nishantapps.vesper.ui.player
 
 import `in`.nishantapps.vesper.core.state.RoomModel
 import `in`.nishantapps.vesper.playback.*
-import `in`.nishantapps.vesper.playback.audio.QualityPreference
 import `in`.nishantapps.vesper.ui.components.*
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
@@ -46,16 +45,29 @@ internal fun PlaybackArtistRow(artist:String, size:TextUnit, audio:ActiveAudioFo
 }
 
 @Composable
-internal fun PlaybackQualityContent(audio:ActiveAudioFormat, selected:QualityPreference,
-    onClose:()->Unit,onChoose:(QualityPreference)->Unit) {
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+internal fun PlaybackQualityContent(audio:ActiveAudioFormat,
+    onClose:()->Unit,onChoose:(StreamOption)->Unit) {
+    val options by PlaybackQualitySelection.options.collectAsState()
+    val busy by PlaybackQualitySelection.busy.collectAsState()
+    val message by PlaybackQualitySelection.message.collectAsState()
+    val listing=options.takeIf{it.trackId==audio.trackId}
+    val currentOption=if(audio.origin==PlaybackOrigin.YOUTUBE && audio.selection!=null)
+        StreamOption(if(audio.selection==com.metrolist.innertubex.extraction.AudioQuality.LOW)
+            StreamChoice.SMALL else StreamChoice.LARGE,audio.codec,audio.bitrateKbps,audio.itag) else null
+    val lossyOptions=distinctStreamOptions(listing?.options.orEmpty()+listOfNotNull(currentOption)
+        .filterNot { actual -> listing?.options.orEmpty().any { it.matches(audio) } })
+    val lossless=if(audio.origin==PlaybackOrigin.MONOCHROME || listing?.losslessAvailable==true)
+        StreamOption(StreamChoice.LOSSLESS,"FLAC",audio.bitrateKbps.takeIf{audio.codec=="FLAC"}) else null
+    val rows=listOfNotNull(lossless)+lossyOptions
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).animateContentSize()
         .padding(horizontal=22.dp).padding(bottom=22.dp),
         verticalArrangement=Arrangement.spacedBy(14.dp)) {
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
             Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)) {
                 Text("Playback quality",color=Ink,fontSize=24.sp,fontWeight=FontWeight.Medium)
-                Text(if(audio.origin==PlaybackOrigin.MONOCHROME)"Monochrome" else "YouTube Music",
-                    color=Muted,fontSize=13.sp)
+                if(audio.origin==PlaybackOrigin.YOUTUBE) {
+                    Text("YouTube Music",color=Muted,fontSize=13.sp)
+                }
             }
             GlassIcon(RecordIcons.Close,"Close playback quality",size=38,onClick=onClose)
         }
@@ -86,30 +98,42 @@ internal fun PlaybackQualityContent(audio:ActiveAudioFormat, selected:QualityPre
                 QualityMetric("Channels",channelLabel(audio.channels))
             }
         }
-        if(audio.origin==PlaybackOrigin.YOUTUBE) {
-            Text("Streaming quality",color=Ink,fontSize=16.sp,fontWeight=FontWeight.Medium)
-            QualityPreference.entries.forEach { quality ->
-                val active=selected==quality
-                Row(Modifier.fillMaxWidth().glass(18,if(active)1.35f else .7f)
-                    .background(Accent.copy(alpha=if(active).12f else .015f))
-                    .clickable(role=Role.RadioButton) { onChoose(quality) }
-                    .semantics { this.selected=active }
-                    .padding(horizontal=14.dp,vertical=12.dp),verticalAlignment=Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
-                        Text(quality.label,color=if(active)Accent else Ink,fontWeight=FontWeight.Medium,fontSize=15.sp)
-                        Text(when(quality) {
-                            QualityPreference.AUTO->"Adapts to the network"
-                            QualityPreference.LOW->"Lower data usage"
-                            QualityPreference.HIGH->"Best available streaming quality"
-                        },color=Muted,fontSize=12.sp)
-                    }
-                    if(active)Icon(RecordIcons.Done,"Selected",Modifier.size(22.dp),tint=Accent)
+        Text("Available formats",color=Ink,fontSize=16.sp,fontWeight=FontWeight.Medium)
+        rows.forEach { option ->
+            val active=option.matches(audio)
+            val strength by animateFloatAsState(if(active)1.35f else .7f,label="quality glass")
+            val tint by animateFloatAsState(if(active).12f else .015f,label="quality tint")
+            Row(Modifier.fillMaxWidth().glass(18,strength)
+                .background(Accent.copy(alpha=tint))
+                .clickable(enabled=!busy,role=Role.RadioButton) { onChoose(option) }
+                .semantics { this.selected=active }
+                .padding(horizontal=14.dp,vertical=12.dp),verticalAlignment=Alignment.CenterVertically) {
+                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
+                    Text(option.label,color=if(active)Accent else Ink,fontWeight=FontWeight.Medium,fontSize=15.sp)
+                    Text(if(option.choice==StreamChoice.LOSSLESS) {
+                        if(active)listOfNotNull("Lossless",audio.bitDepth?.let{"$it-bit"},audio.sampleRateLabel).joinToString(" · ")
+                        else "Lossless · verified when prepared"
+                    } else if(active)listOfNotNull("Lossy",audio.sampleRateLabel,channelLabel(audio.channels)).joinToString(" · ")
+                    else "Lossy",color=Muted,fontSize=12.sp)
                 }
+                if(active)Icon(RecordIcons.Done,"Playing",Modifier.size(22.dp),tint=Accent)
             }
-            Text("Changing quality reloads the current stream at the same position.",color=Muted,fontSize=12.sp)
-        } else {
-            Text("PCM bitrate describes the decoded audio. Compressed file average is calculated from the full FLAC file size and duration, when available.",color=Muted,fontSize=12.sp)
         }
+        if(listing==null || listing.loading) {
+            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                CircularProgressIndicator(Modifier.size(16.dp),color=Accent,strokeWidth=2.dp)
+                Text("Checking available formats…",color=Muted,fontSize=12.sp)
+            }
+        }
+        if(busy) {
+            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                CircularProgressIndicator(Modifier.size(16.dp),color=Accent,strokeWidth=2.dp)
+                Text(message ?: "Preparing audio without interrupting playback…",color=Muted,fontSize=12.sp)
+            }
+        } else if(message!=null)Text(message.orEmpty(),color=Muted,fontSize=12.sp)
+        if(audio.codec=="FLAC")Text("PCM bitrate describes decoded audio. Compressed bitrate is the file average when available.",color=Muted,fontSize=12.sp)
+        else Text("Bitrate describes the compressed stream. Lossy audio has no fixed source bit depth.",color=Muted,fontSize=12.sp)
+
     }
 }
 

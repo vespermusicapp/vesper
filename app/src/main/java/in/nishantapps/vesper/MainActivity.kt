@@ -195,14 +195,20 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
     var sheet by remember { mutableStateOf<String?>(null) }
     var lastPlaybackFormat by remember { mutableStateOf<ActiveAudioFormat?>(null) }
     // Keep the last frame for the sheet exit animation, but never allow changes to a different track.
-    LaunchedEffect(sheet) {
+    val qualityTrackId=m.currentRecord?.tracks?.getOrNull(m.trackIndex)?.id
+    LaunchedEffect(sheet,qualityTrackId) {
         if(sheet=="Playback quality") {
             val openedId=lastPlaybackFormat?.trackId
-            ActiveAudioQuality.current.collect { format ->
-                if(format==null || format.trackId!=openedId || format.origin==PlaybackOrigin.LOCAL) {
-                    if(sheet=="Playback quality")sheet=null
-                } else lastPlaybackFormat=format
-            }
+            if(openedId!=qualityTrackId) { sheet=null;return@LaunchedEffect }
+            PlaybackQualitySelection.requestedTrack.value=openedId
+            try {
+                ActiveAudioQuality.current.collect { format ->
+                    if(format!=null) {
+                        if(format.trackId!=openedId || format.origin==PlaybackOrigin.LOCAL)sheet=null
+                        else lastPlaybackFormat=format
+                    }
+                }
+            } finally {PlaybackQualitySelection.requestedTrack.value=null}
         }
     }
     var insightPeriod by remember { mutableStateOf(InsightPeriod.WEEK) }
@@ -800,11 +806,9 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
                     ChangelogContent(previousVersion=previousVersion,automatic=true){sheet=null}
                 }
                 "sheet:Playback quality" -> lastPlaybackFormat?.let { format ->
-                    PlaybackQualityContent(format,m.soundSettings.quality,
+                    PlaybackQualityContent(format,
                         onClose={sheet=null},onChoose={ quality ->
-                            val current=ActiveAudioQuality.current.value
-                            sheet=null
-                            if(current?.trackId==format.trackId && current.origin==PlaybackOrigin.YOUTUBE)
+                            if(ActiveAudioQuality.current.value?.trackId==format.trackId)
                                 m.selectStreamingQuality(quality)
                         })
                 }

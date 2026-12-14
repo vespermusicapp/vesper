@@ -320,15 +320,28 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         val seconds=lyricDurationSeconds(duration,track.seconds)
         if(seconds !in 1..3600)return
         val key=LyricLineKey(playbackScope(app),trackId,seconds)
+        val savedId=savedCopyIdFor(track)
         viewModelScope.launch {
-            val saved=withContext(Dispatchers.IO){offlineLyrics.save(key,result)}
+            val saved=withContext(Dispatchers.IO){
+                if(savedId!=null)DownloadLyrics.save(app,key.scope,savedId,seconds,result)
+                else offlineLyrics.save(key,result)
+            }
+            DownloadQueue.refreshStorage(app)
             message=if(saved)"Lyrics saved offline" else "Could not save lyrics"
         }
     }
     internal fun removeOfflineLyrics(trackId:String) {
         val track=currentRecord?.tracks?.getOrNull(trackIndex)?.takeIf{it.id==trackId} ?: return
         val key=LyricLineKey(playbackScope(app),trackId,lyricDurationSeconds(duration,track.seconds))
-        viewModelScope.launch {withContext(Dispatchers.IO){offlineLyrics.remove(key)};message="Offline lyrics removed"}
+        val savedId=savedCopyIdFor(track)
+        viewModelScope.launch {
+            withContext(Dispatchers.IO){
+                offlineLyrics.remove(key)
+                if(savedId!=null)DownloadLyrics.removeSaved(app,savedId)
+            }
+            DownloadQueue.refreshStorage(app)
+            message="Offline lyrics removed"
+        }
     }
     internal fun wordLyricsFor(trackId:String)=richLyrics.takeIf { richLyricsTrackId==trackId }
     internal fun wordLyricsLoadingFor(trackId:String)=richLyricsTrackId==trackId && richLyricsLoading
@@ -354,6 +367,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         val origin=track.queueOrigin(record)
         val query=LyricQuery(track.id.removePrefix("yt-track-").takeIf { track.isRemoteTrack },
             track.title,track.artist ?: origin.artist,origin.title.takeUnless { it==track.title }.orEmpty(),seconds)
+        val savedId=savedCopyIdFor(track)
         richLyricsJob=viewModelScope.launch {
             val results=mutableMapOf<LyricsSource,RichLyrics>()
             fun receive(source:LyricsSource,result:RichLyrics?) {
@@ -367,8 +381,15 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
                 }
             }
             try {
-                if(!force) {
-                    val key=LyricLineKey(playbackScope(app),track.id,seconds)
+                val key=LyricLineKey(playbackScope(app),track.id,seconds)
+                val downloaded=withContext(Dispatchers.IO){
+                    savedId?.let{DownloadLyrics.read(app,key.scope,it,seconds)}
+                }
+                if(downloaded!=null && stillCurrent()) {
+                    receive(downloaded.provider,downloaded)
+                    if(!force)return@launch
+                }
+                if(!force && downloaded==null) {
                     val saved=withContext(Dispatchers.IO){offlineLyrics.read(key)}
                     if(saved!=null && stillCurrent())receive(saved.provider,saved)
                     if(saved?.hasWordTiming==true && stillCurrent())return@launch
@@ -408,6 +429,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     var remoteLyrics by mutableStateOf<String?>(null); private set
     private var nativeTimedLyrics by mutableStateOf<List<YouTubeTranscriptCue>>(emptyList())
     private var syncedLyrics by mutableStateOf<List<YouTubeTranscriptCue>>(emptyList())
+    private var syncedLyricsSource by mutableStateOf("LRCLIB")
     private var syncedTrackId by mutableStateOf<String?>(null)
     private var syncedJob: Job? = null
     private var syncedLoading by mutableStateOf(false)
@@ -779,7 +801,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
             ?: remoteTranscript.takeIf { transcriptTrackId == trackId }.orEmpty()
     fun timingSource(trackId:String): String = when {
         playbackExtrasTrackId==trackId && nativeTimedLyrics.isNotEmpty() -> "YouTube Music"
-        syncedTrackId==trackId && syncedLyrics.isNotEmpty() -> "LRCLIB"
+        syncedTrackId==trackId && syncedLyrics.isNotEmpty() -> syncedLyricsSource
         else -> "YouTube captions"
     }
     fun syncedLoadingFor(trackId:String)=syncedTrackId==trackId && syncedLoading
@@ -888,10 +910,25 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         val revision=youtubeAccountRevision
         fun stillCurrent()=revision==youtubeAccountRevision && syncedTrackId==track.id &&
             currentRecord?.tracks?.getOrNull(trackIndex)?.id==track.id
+        val savedId=savedCopyIdFor(track)
         syncedJob=viewModelScope.launch {
             try {
+                if(!force && savedId!=null) {
+                    val saved=withContext(Dispatchers.IO){
+                        DownloadLyrics.read(app,playbackScope(app),savedId,seconds)
+                    }
+                    if(saved!=null) {
+                        if(stillCurrent()) {
+                            val lines=richLyricLines(saved)
+                            syncedLyrics=lines.cues
+                            syncedLyricsSource=lines.source
+                            shareTimedLyrics(track.id,lines.cues,lines.source,lines.priority)
+                        }
+                        return@launch
+                    }
+                }
                 val result=lookupSyncedLyrics(track.title,track.artist ?: track.queueOrigin(record).artist,seconds)
-                if(stillCurrent()) { syncedLyrics=result;shareTimedLyrics(track.id,result,"LRCLIB",25) }
+                if(stillCurrent()) { syncedLyrics=result;syncedLyricsSource="LRCLIB";shareTimedLyrics(track.id,result,"LRCLIB",25) }
             } catch(cancel:kotlinx.coroutines.CancellationException) { throw cancel }
             catch(error:Exception) { ErrorReporter.report("playback","synced_lyrics",error) }
             finally { if(stillCurrent()) syncedLoading=false }
@@ -2117,23 +2154,10 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         if(!deviceEqStore.saveSettings(next,deviceEqSnapshot))message="Device EQ profile limit reached."
         reloadSoundSettings()
     }
-    internal fun selectStreamingQuality(quality:QualityPreference) {
-        if(soundSettings.quality==quality)return
-        updateSoundSettings(soundSettings.copy(quality=quality))
-        val c=controller ?: return
-        val item=c.currentMediaItem ?: return
-        val observed=ActiveAudioQuality.current.value
-        if(observed?.trackId!=item.mediaId || observed.origin!=PlaybackOrigin.YOUTUBE)return
-        val index=c.currentMediaItemIndex
-        val at=c.currentPosition
-        val resume=c.playWhenReady
-        ActiveAudioQuality.publish(null)
-        remotePlaybackError=null
-        c.stop()
-        c.seekTo(index,at)
-        c.prepare()
-        c.playWhenReady=resume
-        sync()
+    internal fun selectStreamingQuality(option:StreamOption) {
+        val item=controller?.currentMediaItem ?: return
+        if(ActiveAudioQuality.current.value?.trackId!=item.mediaId)return
+        PlaybackQualitySelection.choose(item.mediaId,option)
     }
     var playbackSpeed by mutableFloatStateOf(prefs.getFloat("audio_speed",1f).coerceIn(.5f,2f)); private set
     var playbackPitch by mutableFloatStateOf(prefs.getFloat("audio_pitch",1f).coerceIn(.75f,1.25f)); private set

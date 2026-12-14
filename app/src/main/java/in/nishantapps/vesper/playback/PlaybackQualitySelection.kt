@@ -1,0 +1,51 @@
+package `in`.nishantapps.vesper.playback
+
+import com.metrolist.innertubex.extraction.AudioQuality
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import `in`.nishantapps.vesper.data.downloads.codecLabel
+
+internal enum class StreamChoice(val quality:AudioQuality?) {
+    SMALL(AudioQuality.LOW), LARGE(AudioQuality.HIGH), LOSSLESS(null)
+}
+/** Unique per decoder, while keeping the explicitly requested source immutable. */
+internal class StreamChoiceTag(val choice:StreamChoice)
+internal data class StreamOption(val choice:StreamChoice,val codec:String,val kbps:Int?=null,val itag:Int?=null) {
+    val label get()=listOfNotNull(codec,kbps?.let{"$it kbps"}).joinToString(" · ")
+    fun matches(active:ActiveAudioFormat):Boolean =
+        if(choice==StreamChoice.LOSSLESS)active.origin==PlaybackOrigin.MONOCHROME && active.codec=="FLAC"
+        else active.origin==PlaybackOrigin.YOUTUBE && active.codec==codec &&
+            (itag?.let{it==active.itag} ?: (active.selection==choice.quality))
+}
+internal fun streamOption(choice:StreamChoice,stream:RemoteAudioStream):StreamOption? {
+    if(choice==StreamChoice.LOSSLESS || stream.transport==AudioTransport.HLS)return null
+    val codec=codecLabel(stream.mimeType.orEmpty())
+    if(codec !in setOf("Opus","AAC","Vorbis","MP3") || stream.bitrateKbps<=0)return null
+    return StreamOption(choice,codec,stream.bitrateKbps,stream.itag)
+}
+internal fun distinctStreamOptions(options:List<StreamOption>):List<StreamOption> =
+    options.distinctBy{Triple(it.codec,it.kbps,it.itag)}.sortedByDescending{it.kbps ?: 0}
+
+internal data class StreamOptionsState(val trackId:String?=null,val options:List<StreamOption> = emptyList(),
+    val loading:Boolean=false,val losslessAvailable:Boolean=false)
+internal data class StreamChangeRequest(val trackId:String,val option:StreamOption,val nonce:Any=Any())
+internal object PlaybackQualitySelection {
+    val requestedTrack=MutableStateFlow<String?>(null)
+    private val _options=MutableStateFlow(StreamOptionsState())
+    val options=_options.asStateFlow()
+    private val _request=MutableStateFlow<StreamChangeRequest?>(null)
+    val request=_request.asStateFlow()
+    private val _busy=MutableStateFlow(false)
+    val busy=_busy.asStateFlow()
+    private val _message=MutableStateFlow<String?>(null)
+    val message=_message.asStateFlow()
+    fun publishOptions(value:StreamOptionsState){_options.value=value}
+    fun choose(trackId:String,option:StreamOption) {
+        if(_busy.value)return
+        _message.value=null
+        _request.value=StreamChangeRequest(trackId,option)
+    }
+    fun consume(request:StreamChangeRequest){if(_request.value==request)_request.value=null}
+    fun setBusy(value:Boolean){_busy.value=value}
+    fun report(value:String?){_message.value=value}
+}

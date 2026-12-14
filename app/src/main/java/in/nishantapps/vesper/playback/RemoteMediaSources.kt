@@ -85,6 +85,18 @@ internal class RemoteMediaSourceFactory(
         flacDisabled.add(id)
         return true
     }
+    suspend fun streamOptions(trackId:String):List<StreamOption> {
+        val id=trackId.removePrefix("yt-track-")
+        val result=mutableListOf<StreamOption>()
+        for(choice in listOf(StreamChoice.SMALL,StreamChoice.LARGE)) {
+            try {
+                val stream=runInterruptible(Dispatchers.IO){cache.resolve(id,requireNotNull(choice.quality))}
+                streamOption(choice,stream)?.let(result::add)
+            } catch(e:kotlinx.coroutines.CancellationException){throw e}
+            catch(_:Exception){debugPlayback("quality_option_unavailable")}
+        }
+        return distinctStreamOptions(result)
+    }
     fun invalidate() = cache.invalidate()
     override fun getSupportedTypes(): IntArray = local.supportedTypes
     override fun setDrmSessionManagerProvider(provider: DrmSessionManagerProvider): MediaSource.Factory = apply {
@@ -133,7 +145,8 @@ private class RemoteMediaSource(
         super.prepareSourceInternal(listener)
         failure = null
         val token = ++generation
-        quality=resolvedQuality(context)
+        val choice=(item.localConfiguration?.tag as? StreamChoiceTag)?.choice
+        quality=choice?.quality ?: resolvedQuality(context)
         if(item.mediaMetadata.extras?.getString("vesper.scope")==playbackScope(context)) {
             val video=item.localConfiguration?.uri?.lastPathSegment
             val file=video?.let { healthyOfflineFile(context,"yt-song-$it") }
@@ -151,7 +164,7 @@ private class RemoteMediaSource(
         scope = worker
         worker.launch {
             // Prefer only an existing confident catalogue match, and only with an authorized first-party session.
-            val catalogId = if(BuildConfig.AUTHORIZED_FLAC_ENABLED && mayTryFlac() &&
+            val catalogId = if((choice==null || choice==StreamChoice.LOSSLESS) && BuildConfig.AUTHORIZED_FLAC_ENABLED && mayTryFlac() &&
                 item.mediaMetadata.extras?.getString("vesper.scope")==playbackScope(context))
                 MonochromeMatchLog.catalogIdFor(item.mediaId) else null
             if (catalogId == null) {
@@ -220,7 +233,8 @@ private class RemoteMediaSource(
                         throw RemoteAudioUnavailable("The music account changed. Select the song again.")
                     val source = buildChild(stream)
                     child = source
-                    reportSource(PreparedAudioSource(PlaybackOrigin.YOUTUBE, stream.bitrateKbps.takeIf { stream.transport != AudioTransport.HLS && it > 0 }))
+                    reportSource(PreparedAudioSource(PlaybackOrigin.YOUTUBE, stream.bitrateKbps.takeIf { stream.transport != AudioTransport.HLS && it > 0 },
+                        selection=quality,itag=stream.itag))
                     prepareChildSource(0, source)
                     debugPlayback("transport_prepared_" + stream.transport.name.lowercase())
                 } catch (e: Exception) {
