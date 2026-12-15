@@ -8,6 +8,7 @@ import `in`.nishantapps.vesper.ui.components.*
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -93,7 +94,7 @@ internal fun EditableQueue(m:RoomModel) {
         HorizontalDivider(color=Ink.copy(alpha=.10f))
         Row(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=9.dp),verticalAlignment=Alignment.CenterVertically) {
             Text("UP NEXT",Modifier.weight(1f),fontSize=11.sp,color=Muted,fontWeight=FontWeight.SemiBold)
-            Text(if(m.smartShuffle)"Smart order · drag to edit" else if(m.shuffle)"Reordering turns shuffle off" else "Drag to reorder",fontSize=11.sp,color=Muted)
+            Text(if(m.smartShuffle)"Smart order · swipe to remove" else if(m.shuffle)"Swipe to remove · drag to disable shuffle" else "Swipe to remove · drag to reorder",fontSize=11.sp,color=Muted)
         }
         ReorderableQueueList(m,record,tracks,current,Modifier.weight(1f))
     }
@@ -105,6 +106,7 @@ internal fun ReorderableQueueList(m:RoomModel,record:Record,tracks:List<Track>,c
     onMove:(Int,Int)->Boolean=m::moveQueueItem,onRemove:(Int)->Unit=m::removeQueueItem,
     onPlay:(Int)->Unit=m::playQueueIndex) {
     val move by rememberUpdatedState(onMove)
+    val remove by rememberUpdatedState(onRemove)
     val reorder by rememberUpdatedState(allowReorder)
     val rows=remember(tracks,current) { queueRows(tracks,current) }
     val state=rememberLazyListState()
@@ -154,10 +156,11 @@ internal fun ReorderableQueueList(m:RoomModel,record:Record,tracks:List<Track>,c
     }
     // The finger owns a separate overlay; the list reserves a moving empty slot.
     // Stable item keys let Compose spring the neighboring rows into that slot.
-    Box(modifier.fillMaxWidth().clipToBounds().pointerInput(state,handle) {
+    Box(modifier.fillMaxWidth().clipToBounds().pointerInput(state,handle,playlist) {
         awaitEachGesture {
             val down=awaitFirstDown(requireUnconsumed=false,pass=PointerEventPass.Initial)
-            if(!reorder || down.position.x < size.width-2*handle || down.position.x >= size.width-handle) return@awaitEachGesture
+            val gripEnd=size.width-(if(playlist)handle else 0f)
+            if(!reorder || down.position.x<gripEnd-handle || down.position.x>=gripEnd)return@awaitEachGesture
             val keys=latestRows.map { it.key }
             val item=state.layoutInfo.visibleItemsInfo.firstOrNull {
                 down.position.y>=it.offset && down.position.y<it.offset+it.size && it.key in keys
@@ -204,6 +207,7 @@ internal fun ReorderableQueueList(m:RoomModel,record:Record,tracks:List<Track>,c
                 .animateItem(fadeInSpec=null,fadeOutSpec=null,
                     placementSpec=if(dragging)null else spring(dampingRatio=.84f,stiffness=Spring.StiffnessMediumLow))
                 .graphicsLayer { alpha=if(dragging)0f else 1f }) {
+                val line: @Composable ()->Unit = {
                 QueueTrackLine(record,row.track,Modifier.fillMaxWidth(),onClick={if(dragKey==null)onPlay(row.index)},
                     onLongClick=if(playlist) {{ m.openSongMenu(record,row.track) }} else null,
                     quality=m.qualityBadgeFor(row.track),onQualityClick={m.qualityProfileFor(row.track)?.let{m.openQualityDetails(row.track,it)}}) {
@@ -216,9 +220,20 @@ internal fun ReorderableQueueList(m:RoomModel,record:Record,tracks:List<Track>,c
                     },contentAlignment=Alignment.Center) {
                         QueueDragGrip(Muted)
                     }
-                    IconButton(onClick={onRemove(row.index)},enabled=dragKey==null,modifier=Modifier.size(48.dp)) {
+                    if(playlist)IconButton(onClick={onRemove(row.index)},enabled=dragKey==null,modifier=Modifier.size(48.dp)) {
                         Icon(RecordIcons.Close,"Remove "+row.track.title,tint=Muted,modifier=Modifier.size(19.dp))
                     }
+                }
+                }
+                if(playlist)line()
+                else key(rows) {
+                    SwipeQueueRow(enabled=dragKey==null,trackTitle=row.track.title,onRemove={
+                        // Resolve against the same queue snapshot. If playback advances
+                        // or the queue is edited during dismissal, do not remove a different song.
+                        val active=latestRows
+                        if(dragKey==null && active==rows && active.any{it.key==row.key && it.index==row.index})
+                            remove(row.index)
+                    },content=line)
                 }
                 HorizontalDivider(color=Ink.copy(alpha=.075f))
             }
@@ -244,7 +259,7 @@ internal fun ReorderableQueueList(m:RoomModel,record:Record,tracks:List<Track>,c
                 .zIndex(2f).clearAndSetSemantics {}) {
                 QueueTrackLine(record,row.track,Modifier.fillMaxWidth(),selected=true,onClick={}) {
                     Box(Modifier.size(48.dp),contentAlignment=Alignment.Center) { QueueDragGrip(Accent) }
-                    Box(Modifier.size(48.dp),contentAlignment=Alignment.Center) {
+                    if(playlist)Box(Modifier.size(48.dp),contentAlignment=Alignment.Center) {
                         Icon(RecordIcons.Close,null,tint=Muted,modifier=Modifier.size(19.dp))
                     }
                 }
@@ -252,6 +267,45 @@ internal fun ReorderableQueueList(m:RoomModel,record:Record,tracks:List<Track>,c
             }
         }
     }
+}
+
+/**
+ * Material's horizontal drag competes with list scrolling using touch slop.
+ * The parent owns only the dedicated reorder grip; all other row space can
+ * dismiss in either direction. A short swipe springs back.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SwipeQueueRow(enabled:Boolean,trackTitle:String,onRemove:()->Unit,
+                          content:@Composable ()->Unit) {
+    val remove by rememberUpdatedState(onRemove)
+    val canRemove by rememberUpdatedState(enabled)
+    val swipe=rememberSwipeToDismissBoxState(positionalThreshold={it*.45f})
+    LaunchedEffect(swipe.currentValue) {
+        if(swipe.currentValue!=SwipeToDismissBoxValue.Settled) {
+            if(canRemove)remove()
+            // Reset if the model rejected the removal; the next item must not
+            // inherit a dismissed state, including repeated copies of a track.
+            swipe.reset()
+        }
+    }
+    SwipeToDismissBox(state=swipe,
+        modifier=Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).semantics {
+            customActions=listOf(CustomAccessibilityAction("Remove $trackTitle from queue"){
+                if(enabled){remove();true}else false
+            })
+        },enableDismissFromStartToEnd=true,enableDismissFromEndToStart=true,
+        gesturesEnabled=enabled,backgroundContent={
+            val direction=swipe.dismissDirection
+            if(direction!=SwipeToDismissBoxValue.Settled) {
+                val right=direction==SwipeToDismissBoxValue.StartToEnd
+                Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xffb65f5a).copy(alpha=.22f))
+                    .padding(horizontal=20.dp),contentAlignment=if(right)Alignment.CenterStart else Alignment.CenterEnd) {
+                    Icon(SongMenuIcons.Dismiss,null,tint=androidx.compose.ui.graphics.Color(0xffe7a49d),
+                        modifier=Modifier.size(24.dp))
+                }
+            }
+        }) { content() }
 }
 
 @Composable

@@ -41,5 +41,7 @@ internal suspend fun prepareClipAudio(context:Context,item:MediaItem,remote:Clip
     }
 
 
+internal const val MAX_CLIP_DURATION_MS=60_000L
+
 internal fun isExpectedClipDuration(requestedMs:Long,actualMs:Long):Boolean =
-    requestedMs in 1L..30_000L && actualMs>0 && kotlin.math.abs(actualMs-requestedMs)<=350L
+    requestedMs in 1L..MAX_CLIP_DURATION_MS && actualMs>0 && kotlin.math.abs(actualMs-requestedMs)<=350L

@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import kotlin.math.*
 
 /** Keep the track just outside the record, with a narrow clear gap.
@@ -45,7 +46,7 @@ internal fun vinylSeekDelta(previous:Float,next:Float):Float {
 
 @Composable
 internal fun VinylSeekFace(record:Record,spinning:Boolean,fraction:Float,scrubbing:Boolean,
-    scrubRotation:Float,onSeek:(Float)->Unit,modifier:Modifier=Modifier,enabled:Boolean=true) {
+    scrubRotation:Float,onSeek:(Float)->Unit,modifier:Modifier=Modifier,enabled:Boolean=true,artworkDecodeSize:Dp?=null) {
     val accent=Accent
     val progress=fraction.coerceIn(0f,1f)
     val expansion by animateFloatAsState(if(scrubbing)1f else 0f,
@@ -65,7 +66,7 @@ internal fun VinylSeekFace(record:Record,spinning:Boolean,fraction:Float,scrubbi
             expanded,maxHeight.value/2f+radius*sin(angle))
         // Refract the ring layer beneath the lens, keeping the separate record centered.
         Box(Modifier.fillMaxSize().graphicsLayer {renderEffect=lens},contentAlignment=Alignment.Center) {
-            Vinyl(record,spinning && !scrubbing,Modifier.fillMaxSize(vinylDiscScale(side)),glow=true,rotationOffset=scrubRotation)
+            Vinyl(record,spinning && !scrubbing,Modifier.fillMaxSize(vinylDiscScale(side)),glow=true,rotationOffset=scrubRotation,artworkDecodeSize=artworkDecodeSize)
             Canvas(Modifier.fillMaxSize()) {
                 val r=size.minDimension*VINYL_SEEK_RADIUS_FRACTION
                 val trackWidth=vinylTrackWidth(side).dp.toPx()

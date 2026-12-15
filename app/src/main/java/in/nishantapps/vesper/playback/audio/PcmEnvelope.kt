@@ -15,7 +15,7 @@ import kotlin.math.*
 /** Bounded PCM analysis of a local audio interval. Raw RMS uses channel power; the
  * clip visualization mode retains its existing bass-weighted envelope. */
 internal suspend fun decodeAudioEnvelope(context:Context,uri:Uri,startMs:Long,lengthMs:Long,rawRms:Boolean=false):List<Float> {
-    require(lengthMs in 1..30000)
+    require(lengthMs in 1L..(if(rawRms)30_000L else 60_000L))
     val bins=((lengthMs+49)/50).toInt()
     val sum=DoubleArray(bins)
     val count=IntArray(bins)
@@ -41,7 +41,8 @@ internal suspend fun decodeAudioEnvelope(context:Context,uri:Uri,startMs:Long,le
         val info=MediaCodec.BufferInfo()
         val started=SystemClock.elapsedRealtime()
         val endUs=(startMs+lengthMs)*1000
-        while(!outputDone && SystemClock.elapsedRealtime()-started<15000) {
+        val timeoutMs=if(lengthMs>30_000L)30_000L else 15_000L
+        while(!outputDone && SystemClock.elapsedRealtime()-started<timeoutMs) {
             currentCoroutineContext().ensureActive()
             if(!inputDone) {
                 val input=codec.dequeueInputBuffer(5000)

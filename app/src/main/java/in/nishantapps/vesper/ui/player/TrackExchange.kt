@@ -28,11 +28,11 @@ private data class TextFrame(val id:String,val title:String,val artist:String)
 
 @Composable
 internal fun TrackArtworkExchange(id:String,record:Record,direction:Int,vinyl:Boolean,modifier:Modifier,
-    dragX:Float,content:@Composable (Record)->Unit) {
+    dragX:State<Float>,content:@Composable (Record)->Unit) {
     // Keep outgoing artwork immutable while the next track enters.
     AnimatedContent(targetState=ArtworkFrame(id,record),contentKey={it.id},modifier=modifier,
         transitionSpec={
-            fadeIn(tween(380,delayMillis=50)) togetherWith fadeOut(tween(350)) using SizeTransform(clip=false)
+            fadeIn(tween(340)) togetherWith fadeOut(tween(320)) using SizeTransform(clip=false)
         },label="artwork exchange") { frame ->
         val stage by transition.animateFloat(transitionSpec={tween(460,easing=FastOutSlowInEasing)},label="rolling disc") {
             when(it) {
@@ -46,11 +46,13 @@ internal fun TrackArtworkExchange(id:String,record:Record,direction:Int,vinyl:Bo
         val sign=remember(frame.id,transition.targetState){direction}
         Box(Modifier.fillMaxSize().graphicsLayer {
             val motion=discMotion(stage*sign,size.width,size.height,vinyl)
-            val drag=dragX.coerceIn(-size.width,size.width)
+            val drag=dragX.value.coerceIn(-size.width,size.width)
             val dragMotion=discMotion(drag/(size.width*1.12f).coerceAtLeast(1f),size.width,size.height,vinyl)
-            translationX=motion.x+drag
+            translationX=(if(vinyl)motion.x else motion.x*.32f)+drag
             translationY=motion.y+dragMotion.y
             rotationZ=motion.rotation+dragMotion.rotation
+            val depth=if(vinyl)1f else 1f-.035f*abs(stage)
+            scaleX=depth;scaleY=depth
         },contentAlignment=Alignment.Center) { content(frame.record) }
     }
 }

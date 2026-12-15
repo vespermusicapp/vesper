@@ -1,6 +1,6 @@
 package `in`.nishantapps.vesper
 
-import `in`.nishantapps.vesper.core.diagnostics.*
+import `in`.nishantapps.vesper.core.diagnostics.StartupTiming
 import `in`.nishantapps.vesper.core.model.*
 import `in`.nishantapps.vesper.core.state.*
 import `in`.nishantapps.vesper.data.session.SessionChallengeLayer
@@ -94,6 +94,10 @@ import kotlinx.coroutines.flow.first
 import kotlin.math.*
 
 class MainActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase:android.content.Context) {
+        super.attachBaseContext(`in`.nishantapps.vesper.ui.localization.AppLanguages.wrapLegacy(newBase))
+    }
+
     private val room by viewModels<RoomModel>()
     private val updates by viewModels<UpdateController>()
     private var widgetOpen by mutableStateOf(false)
@@ -218,7 +222,12 @@ internal fun RecordRoom(m:RoomModel,updates:UpdateController) {
     val target=remember(prepared) { artworkAccent(prepared?.takeIf { it.fromArtwork }?.pigment) }
     val accent by androidx.compose.animation.animateColorAsState(target,
         tween(1800,easing=FastOutSlowInEasing),label="artwork accent")
-    MaterialTheme(colorScheme=darkColorScheme(background=Night,surface=Color(0xff251d27),onSurface=Ink,
+    val fontContext=androidx.compose.ui.platform.LocalContext.current.applicationContext
+    val appFont by `in`.nishantapps.vesper.data.fonts.GoogleFontStore.active.collectAsState()
+    LaunchedEffect(fontContext){`in`.nishantapps.vesper.data.fonts.GoogleFontStore.initialize(fontContext)}
+    val typography=remember(appFont){`in`.nishantapps.vesper.ui.theme.appTypography(appFont?.family)}
+    CompositionLocalProvider(`in`.nishantapps.vesper.ui.theme.LocalAppFont provides appFont?.family) {
+    MaterialTheme(typography=typography,colorScheme=darkColorScheme(background=Night,surface=Color(0xff251d27),onSurface=Ink,
         primary=accent,onPrimary=Night,primaryContainer=artworkTrackColor(accent),onPrimaryContainer=Ink,
         secondary=accent,tertiary=accent)) {
         Box(Modifier.fillMaxSize()) {
@@ -232,6 +241,7 @@ internal fun RecordRoom(m:RoomModel,updates:UpdateController) {
             MonochromeChallengeHost(monochromeSession,
                 Modifier.align(Alignment.BottomCenter).padding(bottom=96.dp))
         }
+    }
     }
 }
 
@@ -325,7 +335,12 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
     val homeScroll = key(m.youtubeAccountRevision) { rememberLazyListState() }
     val searchScroll = rememberLazyListState()
     val libraryScroll = rememberLazyListState()
-    val settingsScroll = rememberScrollState()
+    var settingsCategory by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<SettingsCategory?>(null) }
+    // Each destination owns its scroll position throughout the incoming/outgoing animation.
+    val settingsScrolls=(listOf<SettingsCategory?>(null)+SettingsCategory.entries).associateWith { category ->
+        key(category) { rememberScrollState() }
+    }
+    val settingsScroll=settingsScrolls.getValue(settingsCategory)
     val playbackOptionsScroll = rememberScrollState()
     val browseScroll = rememberLazyListState()
     val adaptiveLayout=LocalAdaptiveLayout.current
@@ -343,7 +358,7 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
     LaunchedEffect(m.message) { m.message?.let { message=it; m.message=null } }
     LaunchedEffect(message) { if(message!=null) { delay(2800);message=null } }
     BackHandler(m.screen!=Screen.HOME || sheet!=null || m.songMenu!=null || m.qualityDetails!=null || homeEditing || confirmHomeReset) {
-        if(m.qualityDetails!=null)m.closeQualityDetails() else if(m.songMenu!=null) m.closeSongMenu() else if(confirmHomeReset) confirmHomeReset=false else if(sheet!=null) sheet=null else if(homePicker) homePicker=false else if(homeEditing) homeEditing=false else m.back()
+        if(m.qualityDetails!=null)m.closeQualityDetails() else if(m.songMenu!=null) m.closeSongMenu() else if(confirmHomeReset) confirmHomeReset=false else if(sheet!=null) sheet=null else if(homePicker) homePicker=false else if(homeEditing) homeEditing=false else if(m.screen==Screen.SETTINGS && settingsCategory!=null) settingsCategory=null else m.back()
     }
     val showChrome=m.screen in listOf(Screen.HOME,Screen.SEARCH,Screen.LIBRARY,Screen.BROWSE,Screen.SETTINGS)
     val bottomModalOpen = sheet!=null || m.songMenu!=null || showAccountLogin || confirmHomeReset || homePicker || homeMenu!=null
@@ -352,7 +367,7 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
     val miniVisibility=remember { MutableTransitionState(showMini) }
     miniVisibility.targetState=showMini
     val miniLens=miniVisibility.currentState || miniVisibility.targetState
-    val atTop by remember(m.screen) { derivedStateOf {
+    val atTop by remember(m.screen,settingsScroll) { derivedStateOf {
         when(m.screen) {
             Screen.HOME -> !homeScroll.canScrollBackward
             Screen.SEARCH -> !searchScroll.canScrollBackward
@@ -362,7 +377,7 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
             else -> true
         }
     } }
-    val scrolling by remember(m.screen) { derivedStateOf {
+    val scrolling by remember(m.screen,settingsScroll) { derivedStateOf {
         when(m.screen) {
             Screen.HOME -> homeScroll.isScrollInProgress
             Screen.SEARCH -> searchScroll.isScrollInProgress
@@ -566,6 +581,13 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
                 } else if(targetState==Screen.PLAYER) {
                     (slideInVertically(tween(420,easing=FastOutSlowInEasing)){(it*.42f).toInt()}+
                         fadeIn(tween(320))+scaleIn(tween(420),initialScale=.94f)) togetherWith fadeOut(tween(300))
+                } else if(targetState==Screen.SETTINGS) {
+                    (slideInHorizontally(tween(360,easing=FastOutSlowInEasing)){it/9}+
+                        fadeIn(tween(260))+scaleIn(tween(360),initialScale=.99f)) togetherWith
+                        (slideOutHorizontally(tween(300,easing=FastOutSlowInEasing)){-it/16}+fadeOut(tween(200)))
+                } else if(initialState==Screen.SETTINGS) {
+                    (slideInHorizontally(tween(340,easing=FastOutSlowInEasing)){-it/16}+fadeIn(tween(250))) togetherWith
+                        (slideOutHorizontally(tween(310,easing=FastOutSlowInEasing)){it/9}+fadeOut(tween(210)))
                 } else {
                     (fadeIn(tween(300,delayMillis=35))+scaleIn(tween(340),initialScale=.985f)) togetherWith
                         (fadeOut(tween(220))+scaleOut(tween(250),targetScale=1.014f))
@@ -587,7 +609,7 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
                     Column(Modifier.fillMaxSize().windowInsetsPadding(if (detail) WindowInsets.safeDrawing else feedInsets)) {
                         Box(Modifier.weight(1f).then(if (!detail) Modifier.nestedScroll(headerScroll) else Modifier)) {
                             when(route) {
-                                Screen.HOME -> HomeScreen(m,homeScroll,{ sheet="About" },homeClearance,topClearance,homeEditing,{ homeEditing=it },{ homeDrag=it },homeViewport,homePicker,{homePicker=it},homeMenu,{homeMenu=it})
+                                Screen.HOME -> HomeScreen(m,homeScroll,homeClearance,topClearance,homeEditing,{ homeEditing=it },{ homeDrag=it },homeViewport,homePicker,{homePicker=it},homeMenu,{homeMenu=it})
                                 Screen.SEARCH -> SearchScreen(m,searchScroll,if(searchKeyboardVisible)0.dp else chromeClearance,topClearance)
                                 Screen.LIBRARY -> LibraryScreen(m,libraryScroll,{sheet="Add to library"},chromeClearance,topClearance,
                                     onLayout={target->libraryLayoutTarget=target;sheet="Library layout"},
@@ -627,11 +649,12 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
                                         } else sheet=route
                                     },artHandoff=handoff,metadataHandoff=metadata,qualitySheetOpen=sheet=="Playback quality")
                                 }
-                                Screen.SETTINGS -> SettingsScreen(m,settingsScroll,topClearance,chromeClearance,
+                                Screen.SETTINGS -> SettingsScreen(m,settingsScrolls,topClearance,chromeClearance,
+                                    currentCategory=settingsCategory,onCategory={settingsCategory=it},
                                     account={sheet="YouTube Music account"},
                                     customize={m.navigate(Screen.HOME);homeEditing=true},
                                     playback={sheet="Playback settings"},resetHome={confirmHomeReset=true},
-                                    background={sheet="Background"},openInsights={sheet="Insights"},playerAppearance={sheet="Player layout"},miniAppearance={sheet="Mini-player style"},lyricsAppearance={sheet="Lyrics appearance"},replayTour={tour.replay();m.navigate(Screen.HOME)},checkUpdates={sheet="Software update"},changelog={sheet="Changelog"},playerSettings={sheet="Player settings"},downloads={sheet="Downloads"},extensions={sheet="Extensions"})
+                                    background={sheet="Background"},openInsights={sheet="Insights"},playerAppearance={sheet="Player layout"},miniAppearance={sheet="Mini-player style"},lyricsAppearance={sheet="Lyrics appearance"},replayTour={tour.replay();m.navigate(Screen.HOME)},checkUpdates={sheet="Software update"},changelog={sheet="Changelog"},playerSettings={sheet="Player settings"},downloads={sheet="Downloads"},extensions={sheet="Extensions"},appFont={sheet="App font"},language={sheet="App language"})
                             }
                         }
                     }
@@ -884,6 +907,8 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
                                 m.selectStreamingQuality(quality)
                         })
                 }
+                "sheet:App font" -> GoogleFontPicker()
+                "sheet:App language" -> LanguagePicker {sheet=null}
                 "sheet:Player layout" -> PlayerLayoutOptions(m) {sheet=null}
                 "sheet:Mini-player style" -> MiniPlayerStyleOptions(m) {sheet=null}
                 "sheet:Lyrics appearance" -> LyricsAppearanceOptions(m) {sheet=null}
@@ -894,6 +919,7 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
                 "sheet:Library layout" -> Box(Modifier.fillMaxWidth()) {
                     LayoutChoiceContent(libraryLayoutTarget.label,m.libraryViews.choice(libraryLayoutTarget),
                         onChoose={choice->m.updateLibraryLayout(libraryLayoutTarget,choice);sheet=null},
+                        onDismiss={sheet=null},
                         description=if(libraryLayoutTarget==LibraryLayoutTarget.ALL)
                             "Choose a layout for all sections except dated History" else "Choose a layout for this section")
                 }
@@ -903,7 +929,7 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
                     Box(Modifier.fillMaxWidth()) {
                         key(name) {
                 Column(Modifier.fillMaxWidth().verticalScroll(if(name=="Playback settings")playbackOptionsScroll else rememberScrollState()).padding(horizontal=22.dp).padding(bottom=28.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-                    Headline(name,28)
+                    Headline(if(name=="Share music clip")"Create clip" else name,28)
                     when(name) {
                         "YouTube Music account" -> {
                             Text(if (m.youtubeAccountBusy) "Checking account…" else if (m.youtubeAccountConnected)
@@ -939,17 +965,6 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
                             val saved=m.records.filter { it.id in m.liked }
                             if(saved.isEmpty()) Text("No saved records yet.",color=Muted)
                             saved.forEach { record -> RecordRow(record,"Saved record",{ sheet=null;m.open(record) }) }
-                        }
-                        "About" -> {
-                            Text("Vesper\nMusic, in your hands.\n\nYouTube Music browsing uses our own Kotlin client. Remote playback uses Media3 when a direct audio stream is available. Import local audio for native playback and cover-reactive atmosphere.",color=Muted,lineHeight=24.sp)
-                            Text("Open-source software · GNU GPL v3. Distributed modifications must remain GPL-compliant with corresponding source available to recipients. Contributions upstream are welcome.",color=Muted,fontSize=13.sp,lineHeight=19.sp)
-                            if (BuildConfig.DEBUG) {
-                                Text("Development diagnostics: only sanitized error types and code locations are sent to your local server.",color=Muted,fontSize=12.sp)
-                                GlassActionButton(onClick={
-                                    ErrorReporter.report("app","test_report")
-                                    m.message="Diagnostic test queued."
-                                }) { Text("Send test report") }
-                            }
                         }
                         else -> if(r != null) {
                             Text(r.title+" · "+r.artist,color=Muted)

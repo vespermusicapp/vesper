@@ -4,6 +4,34 @@ Notable user-facing changes to Vesper are recorded here. Versions follow the app
 
 ## [Unreleased]
 
+### Home
+- Removed the About popup and information icon from Home. Settings → About is the dedicated app information page, with branding, version, project links, licensing and update controls.
+- Refined the Home and Library layout picker with distinct previews, accessible selection, press animations and a separate removal action. Automatic follows shelf defaults; mood and genre widgets support every concrete layout, with adaptive grids and safe partial pages.
+- Speed Dial, Recently played, Made for you and Mood sessions are opt-in widgets. Add them from Customize Home; existing explicit widget choices and pins are preserved on upgrade. Reset restores the new defaults.
+
+### Now playing
+- Swipe upcoming queue songs left or right to remove them. Retain the reorder grip and accessibility removal action; protect the current song and leave playlist editing unchanged.
+- Music clips now support up to 60 seconds, including reactive audio analysis. Lyrics-only exports use animated text and a subtle song-title watermark without artwork; Hybrid shows artwork and lyrics together throughout.
+- Refined music clip editor with compact icon controls and a Liquid Glass trim bar. Preview and MP4 share eased lyric scrolling, provider-timed word highlights, artwork-tinted backgrounds and cleaner story typography.
+- Group sharing by installed application, with dynamically discovered link, clip and supported story destinations; no duplicate app icons or guessed private activity names.
+- Share sheet inherits the frosted Vesper material, with artwork header, Liquid Glass timestamp switch, unboxed action icons and animated feedback. Dedicated link, external share and video icons, a separate timestamp row and more generous spacing. Android sharing targets remain intact.
+- Redesigned song options with a fixed artwork header, flat action strip, grouped actions, bold rounded Material Symbols and animated press/expand feedback. All existing actions remain accessible.
+- Replaced the Immersive metadata card with an edge-free smoky artwork-tinted wash extending down behind the controls.
+- Immersive player shows only Lyrics and Queue in the bottom mode selector.
+- Cleaner player controls with a prominent play/pause lens, flat secondary actions, icon-first player/lyrics/queue tabs with active-only labels, larger adaptive artwork and clearer track typography.
+- Refined track motion and stable artwork decode sizing during the artwork-to-lyrics transition. Compact codec-only quality badge and adaptive spacing around transport controls. Retains the vinyl seek wheel, immersive layout, gestures and existing playback behavior.
+
+### Languages
+- Initial offline localization for English, Hindi, Marathi and Spanish, with system default and Android per-app language support. Settings, navigation and selected Home, Library, Search and font-picker labels are translated; remaining screens use English.
+
+### Appearance
+- Optional Google Fonts picker with a searchable catalog, full license review before downloads, local license records and offline app typography. Refresh the full open-source Google Fonts catalog, including Noto families, without an API key; use the saved list offline.
+
+### Settings
+- Reorganized Settings into a searchable category directory and dedicated pages with quieter native rows. Existing settings, dialogs, playback and extension controls are preserved.
+- Refined Settings with bold rounded Material Symbols, unboxed category icons, stronger typography and animated press feedback.
+- Smooth directional Settings entry, category and Back transitions with independent page scroll positions and restored directory search. Existing animated option sheets remain available.
+
 ### Extensions
 - Experimental opt-in native UI extensions: import declarative JS/JSON files, preview, install, enable, reorder and remove them. Add Home and Library cards and reversible Home shelf changes without running arbitrary code.
 

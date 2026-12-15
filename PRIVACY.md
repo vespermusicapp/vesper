@@ -53,6 +53,10 @@ On supported Android 16 or newer devices, you can enable AI playback access in S
 
 Extensions are selected through Android's document picker, validated locally and stored in private no-backup storage. Installed extensions are disabled by default and can be removed or disabled in Settings. This initial declarative format does not evaluate JavaScript, access account or playback information, read files, make network requests, or execute arbitrary Android code. Extension buttons only navigate to the specified supported Vesper screens after a user taps them.
 
+## Optional Google Fonts
+
+A searchable catalog is bundled locally and refreshed from public Google Fonts website metadata and the public Google Fonts repository reference when the picker is opened (at most once per day after a successful refresh, or manually). The saved catalog is used when offline. Selecting a family requests its public metadata and license from Google's public fonts repository over HTTPS. Font binaries are requested only after explicit license acceptance. No account credentials or music data are sent. The font, license text and local acceptance record remain in private no-backup storage. Choosing System default resets the font; inactive cached font files are removed on the next process start.
+
 ## Your choices
 
 - Use imported local audio without connecting an online account. Lyrics and other online features can still make network requests when used.

@@ -1,4 +1,6 @@
 package `in`.nishantapps.vesper.ui.home
+import `in`.nishantapps.vesper.ui.localization.uiText
+
 
 import `in`.nishantapps.vesper.core.model.*
 import `in`.nishantapps.vesper.core.state.*
@@ -10,6 +12,13 @@ import `in`.nishantapps.vesper.ui.components.*
 import `in`.nishantapps.vesper.extensions.*
 
 import androidx.compose.foundation.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.ui.semantics.Role
+import `in`.nishantapps.vesper.ui.adaptive.adaptiveFocusOutline
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -119,7 +128,7 @@ internal data class HomeMenuAnchor(val key:String,val point:Offset)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun HomeScreen(m: RoomModel, state: LazyListState, about: () -> Unit, bottomClearance: Dp, topClearance: Dp,
+internal fun HomeScreen(m: RoomModel, state: LazyListState, bottomClearance: Dp, topClearance: Dp,
     editing: Boolean, onEditingChange: (Boolean) -> Unit,
     onDragOverlay: (HomeDragOverlay?) -> Unit, viewport: HomeViewportStore,
     picker: Boolean, onPickerChange: (Boolean) -> Unit,
@@ -327,7 +336,7 @@ internal fun HomeScreen(m: RoomModel, state: LazyListState, about: () -> Unit, b
     val liftedSection = dragKey?.let(byKey::get)
     val lifted = if (editing && liftedSection != null && dragHeight > 0 && viewportBounds.width > 0f) {
         val chosen = options.layouts[liftedSection.homeKey()] ?: HomeLayout.AUTO
-        HomeDragOverlay(liftedSection, if (chosen == HomeLayout.AUTO) liftedSection.layout else chosen,
+        HomeDragOverlay(liftedSection, resolveHomeLayout(liftedSection,chosen),
             options.compact, options.showSubtitles, options.showPlayButtons,
             Rect(viewportBounds.left, viewportBounds.top + dragTop, viewportBounds.right,
                 viewportBounds.top + dragTop + dragHeight))
@@ -390,7 +399,7 @@ internal fun HomeScreen(m: RoomModel, state: LazyListState, about: () -> Unit, b
                 } }) {
                 Box(Modifier.fillMaxWidth().padding(horizontal=editHorizontal,vertical=editVertical).clipToBounds()) {
                     Box(Modifier.fillMaxWidth().animateContentSize(spring(stiffness = Spring.StiffnessMediumLow))) {
-                        HomeShelf(section, if (chosen == HomeLayout.AUTO) section.layout else chosen, options.compact, m, about,
+                        HomeShelf(section, chosen, options.compact, m,
                             options.showSubtitles, options.showPlayButtons,viewport,
                             contentGutter=(gutter-editHorizontal).coerceAtLeast(0.dp))
                     }
@@ -401,8 +410,14 @@ internal fun HomeScreen(m: RoomModel, state: LazyListState, about: () -> Unit, b
         if (visible.isEmpty() && !m.remoteHomeLoading) item(key = "home-empty") {
             Column(Modifier.padding(horizontal = gutter).fillMaxWidth().glass(22).padding(18.dp)) {
                 Text(if (sections.isEmpty()) "Nothing on the deck yet" else "All sections are hidden", color = Ink, fontSize = 19.sp)
-                if (!editing) Text(if (sections.isEmpty()) "Pull down to try again." else "Hold for 5 seconds to edit.",
+                if (!editing) Text(if (sections.isEmpty()) "Pull down to try again." else "Add the widgets you want to see.",
                     color = Muted, fontSize = 13.sp)
+                if(keys.any { it in options.hidden }) {
+                    Spacer(Modifier.height(10.dp))
+                    GlassActionButton(onClick={enterEdit();onPickerChange(true)}) {
+                        Icon(RecordIcons.AddWidget,null,Modifier.size(18.dp));Spacer(Modifier.width(6.dp));Text(uiText("Add widgets"))
+                    }
+                }
             }
         }
         if(!editing) for(extension in extensions.filter{it.enabled}) {
@@ -445,34 +460,75 @@ internal fun HomeLayoutPopupContent(m:RoomModel, selected:YouTubeSection,onDismi
         },onRemove={
             m.updateHomePreferences(options.copy(hidden=options.hidden+key))
             onDismiss()
-        })
+        },onDismiss=onDismiss,automaticLayout=resolveHomeLayout(selected,HomeLayout.AUTO))
 }
 
 @Composable
 internal fun LayoutChoiceContent(
     title:String,selected:HomeLayout,onChoose:(HomeLayout)->Unit,
-    onRemove:(()->Unit)?=null,description:String="Choose layout"
+    onRemove:(()->Unit)?=null,description:String="Choose layout",
+    onDismiss:(()->Unit)?=null,automaticLayout:HomeLayout=HomeLayout.VERTICAL
 ) {
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp),
-        verticalArrangement=Arrangement.spacedBy(4.dp)) {
-        Text(title,color=Ink,fontWeight=FontWeight.SemiBold,maxLines=1,
-            overflow=TextOverflow.Ellipsis,modifier=Modifier.padding(8.dp))
-        Text(description,color=Muted,fontSize=12.sp,modifier=Modifier.padding(horizontal=8.dp))
-        HomeLayout.entries.chunked(2).forEach { pair ->
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                pair.forEach { choice ->
-                    val active=selected==choice
-                    Column(Modifier.weight(1f).glass(14,if(active)1.5f else .75f)
-                        .clickable { onChoose(choice) }.padding(8.dp),
-                        verticalArrangement=Arrangement.spacedBy(5.dp)) {
-                        LayoutGlyph(choice)
-                        Text(choice.label,color=if(active)Accent else Ink,fontSize=11.sp,maxLines=1)
-                    }
-                }
-                if(pair.size==1)Spacer(Modifier.weight(1f))
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start=20.dp,end=20.dp,top=6.dp,bottom=18.dp),
+        verticalArrangement=Arrangement.spacedBy(14.dp)) {
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                Text(uiText(title),color=Ink,fontSize=22.sp,fontWeight=FontWeight.SemiBold,maxLines=2,
+                    overflow=TextOverflow.Ellipsis)
+                Text(uiText(description),color=Muted,fontSize=13.sp)
+            }
+            if(onDismiss!=null)IconButton(onClick=onDismiss) {
+                Icon(RecordIcons.Close,"Close layout picker",tint=Muted)
             }
         }
-        if(onRemove!=null)GlassActionButton(onClick=onRemove){Text("Remove widget",color=Accent)}
+        BoxWithConstraints(Modifier.fillMaxWidth().selectableGroup()) {
+            val columns=if(maxWidth>=480.dp)3 else 2
+            Column(verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                HomeLayout.entries.chunked(columns).forEach { group ->
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                        group.forEach { choice ->
+                            HomeLayoutOption(choice,selected==choice,automaticLayout,Modifier.weight(1f)){onChoose(choice)}
+                        }
+                        repeat(columns-group.size){Spacer(Modifier.weight(1f))}
+                    }
+                }
+            }
+        }
+        if(onRemove!=null) {
+            HorizontalDivider(color=Ink.copy(alpha=.075f))
+            Row(Modifier.fillMaxWidth().heightIn(min=48.dp).adaptiveFocusOutline(14)
+                .clip(RoundedCornerShape(14.dp)).clickable(onClick=onRemove)
+                .padding(horizontal=8.dp,vertical=10.dp),
+                verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                Icon(RecordIcons.Close,null,tint=Color(0xffe7a49d),modifier=Modifier.size(23.dp))
+                Text(uiText("Remove widget"),color=Color(0xffe7a49d),fontSize=15.sp,fontWeight=FontWeight.Medium)
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeLayoutOption(choice:HomeLayout,active:Boolean,automaticLayout:HomeLayout,
+                             modifier:Modifier,onClick:()->Unit) {
+    val interaction=remember{MutableInteractionSource()}
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(if(pressed).97f else 1f,spring(dampingRatio=.82f,stiffness=450f),label="layout press")
+    val surface by animateColorAsState(if(active)Accent.copy(alpha=.13f) else Ink.copy(alpha=.035f),label="layout surface")
+    val outline by animateColorAsState(if(active)Accent.copy(alpha=.5f) else Ink.copy(alpha=.055f),label="layout outline")
+    Column(modifier.graphicsLayer{scaleX=scale;scaleY=scale}
+        .adaptiveFocusOutline(16).clip(RoundedCornerShape(16.dp)).background(surface)
+        .border(1.dp,outline,RoundedCornerShape(16.dp))
+        .selectable(selected=active,interactionSource=interaction,indication=null,role=Role.RadioButton,onClick=onClick)
+        .padding(horizontal=12.dp,vertical=10.dp),
+        verticalArrangement=Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth().height(19.dp),verticalAlignment=Alignment.CenterVertically) {
+            Text(uiText(choice.label),Modifier.weight(1f),color=if(active)Accent else Ink,
+                fontSize=13.sp,fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Ellipsis)
+            if(active)Icon(RecordIcons.Done,null,tint=Accent,modifier=Modifier.size(16.dp))
+        }
+        LayoutGlyph(if(choice==HomeLayout.AUTO)automaticLayout else choice,active)
+        if(choice==HomeLayout.AUTO)Text(uiText(automaticLayout.label),color=Muted,fontSize=10.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+        else Spacer(Modifier.height(12.dp))
     }
 }
 
@@ -560,29 +616,30 @@ private fun Modifier.homeShelfGesture(
 }
 
 @Composable
-private fun LayoutGlyph(layout: HomeLayout) {
-    val c = Ink.copy(alpha = .65f)
-    val muted = Ink.copy(alpha = .20f)
-    Canvas(Modifier.fillMaxWidth().height(25.dp)) {
-        val w = size.width; val h = size.height
-        fun tile(x: Float, y: Float, width: Float, height: Float, color: Color = muted) =
-            drawRoundRect(color, topLeft = Offset(x*w, y*h), size = androidx.compose.ui.geometry.Size(width*w, height*h),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()))
-        when (layout) {
-            HomeLayout.GRID -> repeat(6) { tile((it%3)*.34f, (it/3)*.52f, .29f, .43f) }
-            HomeLayout.LIST, HomeLayout.VERTICAL -> repeat(3) {
-                tile(0f,it*.34f,.19f,.28f); tile(.25f,it*.34f+.06f,.55f,.10f,c)
+private fun LayoutGlyph(layout: HomeLayout,selected:Boolean=false) {
+    val c=if(selected)Accent.copy(alpha=.8f) else Ink.copy(alpha=.53f)
+    val muted=if(selected)Accent.copy(alpha=.27f) else Ink.copy(alpha=.16f)
+    Canvas(Modifier.fillMaxWidth().height(40.dp)) {
+        val w=size.width;val h=size.height
+        fun tile(x:Float,y:Float,width:Float,height:Float,color:Color=muted)=
+            drawRoundRect(color,topLeft=Offset(x*w,y*h),size=Size(width*w,height*h),cornerRadius=CornerRadius(3.dp.toPx()))
+        when(layout) {
+            HomeLayout.GRID -> repeat(6){tile((it%3)*.34f,(it/3)*.52f,.30f,.43f)}
+            HomeLayout.LIST -> {
+                repeat(3){tile(0f,it*.34f,.16f,.27f);tile(.21f,it*.34f+.07f,.40f,.08f,c)}
+                repeat(3){tile(.72f,it*.34f,.13f,.27f);tile(.89f,it*.34f+.07f,.10f,.08f,c)}
             }
-            HomeLayout.FEATURE -> { tile(0f,0f,1f,1f); tile(.08f,.69f,.49f,.12f,c) }
-            HomeLayout.WIDE -> { tile(0f,0f,.65f,.91f); tile(.71f,0f,.29f,.91f) }
-            else -> repeat(3) { tile(it*.34f,0f,.29f,.82f); tile(it*.34f,.88f,.23f,.10f,c) }
+            HomeLayout.VERTICAL -> repeat(3){tile(0f,it*.34f,.17f,.27f);tile(.23f,it*.34f+.04f,.57f,.10f,c);tile(.23f,it*.34f+.17f,.36f,.055f)}
+            HomeLayout.FEATURE -> {tile(0f,0f,1f,.69f);tile(.07f,.49f,.54f,.10f,c);repeat(3){tile(it*.34f,.77f,.29f,.20f)}}
+            HomeLayout.WIDE -> {tile(0f,0f,.70f,.78f);tile(.76f,0f,.24f,.78f);tile(0f,.87f,.52f,.08f,c);tile(.76f,.87f,.20f,.08f,c)}
+            else -> repeat(3){tile(it*.34f,0f,.29f,.79f);tile(it*.34f,.87f,.23f,.08f,c)}
         }
     }
 }
 
 @Composable
 private fun WidgetArtworkPreview(section: YouTubeSection, layout: HomeLayout) {
-    val actual = if (layout == HomeLayout.AUTO) section.layout else layout
+    val actual = resolveHomeLayout(section,layout)
     if (section.records.isEmpty()) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             section.destinations.take(3).forEach { item ->
@@ -623,7 +680,7 @@ internal fun LiftedHomeShelf(item: HomeDragOverlay, m: RoomModel, backdropBlurre
             .shadow(12.dp,RoundedCornerShape(24.dp),clip=false)
             .frostedChrome(24,backdropBlurred))
         Box(Modifier.fillMaxWidth().padding(horizontal=HomeEditFrameInset+editInnerPadding,vertical=editInnerPadding).clipToBounds()) {
-            HomeShelf(item.section,item.layout,item.compact,m,{},item.subtitles,item.playButtons,
+            HomeShelf(item.section,item.layout,item.compact,m,item.subtitles,item.playButtons,
                 contentGutter=(gutter-HomeEditFrameInset-editInnerPadding).coerceAtLeast(0.dp))
         }
         HomeEditFrame(Modifier.matchParentSize().padding(horizontal=HomeEditFrameInset),1f,lifted=true)
@@ -738,50 +795,48 @@ private fun rememberHomeRow(viewport: HomeViewportStore?, key: String, count: In
 }
 
 @Composable
-private fun HomeShelf(section: YouTubeSection, layout: HomeLayout, compact: Boolean, m: RoomModel, about: () -> Unit, showSubtitles: Boolean, showPlayButtons: Boolean, viewport: HomeViewportStore? = null, contentGutter: Dp = gutter) {
+private fun HomeShelf(section: YouTubeSection, layout: HomeLayout, compact: Boolean, m: RoomModel, showSubtitles: Boolean, showPlayButtons: Boolean, viewport: HomeViewportStore? = null, contentGutter: Dp = gutter) {
     val records = section.records
     val isSpeedDial=section.homeKey()==SPEED_DIAL_KEY
     val isDailyMix=section.more?.browseId=="vesper-daily-mixes"
     val isRecent=section.more?.browseId=="vesper-recent-history"
     val mixScope=rememberCoroutineScope()
     var editPins by remember{mutableStateOf(false)}
-    val actual = if (layout == HomeLayout.AUTO) {if(isSpeedDial)HomeLayout.GRID else HomeLayout.CAROUSEL} else layout
+    val actual = resolveHomeLayout(section,layout)
     val cardWidth = if (compact) 112.dp else 154.dp
     val rowKey=section.homeKey()+"|"+actual.name+"|"+compact
-    val count=when(actual) {
-        HomeLayout.LIST -> (records.size+(if(compact) 4 else 3))/(if(compact) 5 else 4)
-        HomeLayout.FEATURE -> (records.size-1).coerceAtLeast(0)
-        else -> records.size
-    }
+    val count=homeRailCount(actual,records.size,compact)
     val recordScroll=rememberHomeRow(viewport,rowKey+"|records",count)
-    val destinationScroll=rememberHomeRow(viewport,rowKey+"|destinations",section.destinations.size)
+    val destinations=section.destinations.distinctBy{it.endpoint}
+    // Destination rows use the same six concrete layout styles as record rows.
+    val destinationScroll=rememberHomeRow(viewport,rowKey+"|destinations",homeRailCount(actual,destinations.size,compact))
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.padding(horizontal = contentGutter).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(section.title, color = Ink, fontSize = if (compact) 21.sp else 24.sp,
+                Text(if(isSpeedDial || isRecent || isDailyMix || section.title in setOf("Mood sessions","Your collection","On your device","More music","New releases","Moods and genres")) uiText(section.title) else section.title, color = Ink, fontSize = if (compact) 21.sp else 24.sp,
                     fontWeight = FontWeight.Medium, letterSpacing = (-.5).sp, maxLines = 1,
                     minLines = 1, overflow = TextOverflow.Ellipsis)
-                if (showSubtitles && section.subtitle.isNotBlank()) Text(section.subtitle, color = Muted, fontSize = 12.sp,
+                if (showSubtitles && section.subtitle.isNotBlank()) Text(if(section.title=="Mood sessions")uiText(section.subtitle) else section.subtitle, color = Muted, fontSize = 12.sp,
                     maxLines = 1, minLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if(isSpeedDial && m.speedDialPins.isNotEmpty()) {
-                GlassActionButton(onClick={if(!editPins)m.pruneUnavailableSpeedDial();editPins=!editPins}){Text(if(editPins)"Done" else "Edit")}
+                GlassActionButton(onClick={if(!editPins)m.pruneUnavailableSpeedDial();editPins=!editPins}){Text(uiText(if(editPins)"Done" else "Edit"))}
             } else if(isRecent) {
-                GlassActionButton(onClick=m::openListeningHistory){Text("View all")}
+                GlassActionButton(onClick=m::openListeningHistory){Text(uiText("View all"))}
             } else if(isDailyMix) {
-                GlassActionButton(enabled=!m.dailyMixLoading,onClick={mixScope.launch{m.refreshDailyMixes(force=true)}}){Text("Refresh")}
+                GlassActionButton(enabled=!m.dailyMixLoading,onClick={mixScope.launch{m.refreshDailyMixes(force=true)}}){Text(uiText("Refresh"))}
             } else if(!isSpeedDial)section.more?.let { endpoint ->
-                GlassActionButton(onClick = { m.openBrowse(endpoint, section.title) }) { Text("More", color = Ink) }
+                GlassActionButton(onClick = { m.openBrowse(endpoint, section.title) }) { Text(uiText("More"), color = Ink) }
             }
         }
         if(isSpeedDial && editPins) {
             SpeedDialEditor(m,records,contentGutter)
         } else if(isSpeedDial && records.isEmpty()) {
-            Text("Pin music from a song or album menu to keep it here.",color=Muted,fontSize=13.sp,modifier=Modifier.padding(horizontal=contentGutter))
+            Text(uiText("Pin music from a song or album menu to keep it here."),color=Muted,fontSize=13.sp,modifier=Modifier.padding(horizontal=contentGutter))
         } else if(isRecent && records.isEmpty()) {
-            Text("Songs you play appear here.",color=Muted,fontSize=13.sp,modifier=Modifier.padding(horizontal=contentGutter))
+            Text(uiText("Songs you play appear here."),color=Muted,fontSize=13.sp,modifier=Modifier.padding(horizontal=contentGutter))
         } else if(isDailyMix && records.isEmpty()) {
-            Text(if(m.dailyMixLoading)"Creating your mixes…" else "Play or save some music to build your mixes.",
+            Text(uiText(if(m.dailyMixLoading)"Creating your mixes…" else "Play or save some music to build your mixes."),
                 color=Muted,fontSize=13.sp,modifier=Modifier.padding(horizontal=contentGutter))
         } else if (records.isNotEmpty()) when (actual) {
             HomeLayout.LIST -> LazyRow(state=recordScroll,contentPadding = PaddingValues(horizontal = contentGutter), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -794,17 +849,20 @@ private fun HomeShelf(section: YouTubeSection, layout: HomeLayout, compact: Bool
                     }
                 }
             }
-            HomeLayout.GRID -> Column(Modifier.padding(horizontal = contentGutter), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                val columns = if (compact) 3 else 2
-                records.chunked(columns).forEach { group ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        group.forEach { r -> HomeShelfCard(r, m, Modifier.weight(1f), compact, showSubtitles, showPlayButtons) }
-                        repeat(columns - group.size) { Spacer(Modifier.weight(1f)) }
+            HomeLayout.GRID -> BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal=contentGutter)) {
+                val columns=(maxWidth.value/(if(compact)104f else 150f)).toInt().coerceIn(1,if(compact)5 else 4)
+                Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                    records.chunked(columns).forEach { group ->
+                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                            group.forEach { r -> HomeShelfCard(r,m,Modifier.weight(1f),compact,showSubtitles,showPlayButtons) }
+                            repeat(columns-group.size){Spacer(Modifier.weight(1f))}
+                        }
                     }
                 }
             }
-            HomeLayout.VERTICAL -> Column(Modifier.padding(horizontal = contentGutter).fillMaxWidth().glass(18).padding(8.dp)) {
-                records.forEach { HomeShelfRow(it, compact, m, showSubtitles, showPlayButtons) }
+            HomeLayout.VERTICAL -> Column(Modifier.padding(horizontal=contentGutter).fillMaxWidth(),
+                verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                records.forEach { HomeShelfRow(it,compact,m,showSubtitles,showPlayButtons) }
             }
             HomeLayout.WIDE -> LazyRow(state=recordScroll,contentPadding = PaddingValues(horizontal = contentGutter), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(records, key = { it.id }) {
@@ -812,7 +870,7 @@ private fun HomeShelf(section: YouTubeSection, layout: HomeLayout, compact: Bool
                 }
             }
             HomeLayout.FEATURE -> {
-                Spotlight(records.first(), m, about, contentGutter)
+                Spotlight(records.first(),m,contentGutter,compact,showSubtitles,showPlayButtons)
                 if (records.size > 1) LazyRow(state=recordScroll,contentPadding = PaddingValues(horizontal = contentGutter),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(records.drop(1), key = { it.id }) { HomeShelfCard(it, m, Modifier.width(cardWidth), compact, showSubtitles, showPlayButtons) }
@@ -822,23 +880,49 @@ private fun HomeShelf(section: YouTubeSection, layout: HomeLayout, compact: Bool
                 items(records, key = { it.id }) { HomeShelfCard(it, m, Modifier.width(cardWidth), compact, showSubtitles, showPlayButtons) }
             }
         }
-        if (section.destinations.isNotEmpty()) {
-            if (actual == HomeLayout.GRID || actual == HomeLayout.VERTICAL) {
-                Column(Modifier.padding(horizontal = contentGutter), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    val columns = if (actual == HomeLayout.VERTICAL) 1 else 2
-                    section.destinations.chunked(columns).forEach { group ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                            group.forEach { mood -> HomeDestination(mood, m, Modifier.weight(1f)) }
-                            repeat(columns - group.size) { Spacer(Modifier.weight(1f)) }
+        if(destinations.isNotEmpty()) when(actual) {
+            HomeLayout.GRID -> BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal=contentGutter)) {
+                val columns=(maxWidth.value/150f).toInt().coerceIn(1,4)
+                Column(verticalArrangement=Arrangement.spacedBy(9.dp)) {
+                    destinations.chunked(columns).forEach { group ->
+                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(9.dp)) {
+                            group.forEach { HomeDestination(it,m,Modifier.weight(1f),showSubtitles=showSubtitles) }
+                            repeat(columns-group.size){Spacer(Modifier.weight(1f))}
                         }
                     }
                 }
-            } else LazyRow(state=destinationScroll,contentPadding = PaddingValues(horizontal = contentGutter), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                items(section.destinations, key = { it.endpoint.browseId + "|" + it.title }) { mood ->
-                    HomeDestination(mood, m, Modifier.width(172.dp))
+            }
+            HomeLayout.VERTICAL -> Column(Modifier.fillMaxWidth().padding(horizontal=contentGutter),
+                verticalArrangement=Arrangement.spacedBy(9.dp)) {
+                destinations.forEach { HomeDestination(it,m,Modifier.fillMaxWidth(),showSubtitles=showSubtitles) }
+            }
+            HomeLayout.LIST -> LazyRow(state=destinationScroll,contentPadding=PaddingValues(horizontal=contentGutter),
+                horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                items(destinations.chunked(if(compact)5 else 4),key={it.first().endpoint.browseId+"|"+it.first().endpoint.params.orEmpty()}) { group ->
+                    Column(Modifier.width(if(compact)240.dp else 280.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                        group.forEach { HomeDestination(it,m,Modifier.fillMaxWidth(),height=if(compact)56.dp else 64.dp,showSubtitles=showSubtitles) }
+                    }
+                }
+            }
+            HomeLayout.FEATURE -> {
+                HomeDestination(destinations.first(),m,Modifier.padding(horizontal=contentGutter).fillMaxWidth(),height=142.dp,showSubtitles=showSubtitles)
+                if(destinations.size>1)LazyRow(state=destinationScroll,contentPadding=PaddingValues(horizontal=contentGutter),
+                    horizontalArrangement=Arrangement.spacedBy(9.dp)) {
+                    items(destinations.drop(1),key={it.endpoint.browseId+"|"+it.endpoint.params.orEmpty()}) {
+                        HomeDestination(it,m,Modifier.width(172.dp),showSubtitles=showSubtitles)
+                    }
+                }
+            }
+            else -> LazyRow(state=destinationScroll,contentPadding=PaddingValues(horizontal=contentGutter),
+                horizontalArrangement=Arrangement.spacedBy(9.dp)) {
+                items(destinations,key={it.endpoint.browseId+"|"+it.endpoint.params.orEmpty()}) {
+                    HomeDestination(it,m,Modifier.width(if(actual==HomeLayout.WIDE)248.dp else 172.dp),
+                        height=if(actual==HomeLayout.WIDE)100.dp else 76.dp,showSubtitles=showSubtitles)
                 }
             }
         }
+        if(records.isEmpty() && destinations.isEmpty() && !isSpeedDial && !isRecent && !isDailyMix)
+            Text("No items yet",Modifier.padding(horizontal=contentGutter),color=Muted,fontSize=13.sp)
     }
 }
 
@@ -932,11 +1016,11 @@ private fun HomeShelfRow(r: Record, compact: Boolean, m: RoomModel, showSubtitle
 }
 
 @Composable
-private fun HomeDestination(mood: YouTubeMoodGenre, m: RoomModel, modifier: Modifier) {
+private fun HomeDestination(mood: YouTubeMoodGenre, m: RoomModel, modifier: Modifier,height:Dp=76.dp,showSubtitles:Boolean=true) {
     val session=SessionMood.fromEndpoint(mood.endpoint.browseId)
     if(session!=null) {
         var open by remember(mood.endpoint.browseId,m.youtubeAccountRevision){mutableStateOf(false)}
-        Row(modifier.height(76.dp).glass(18).clickable{open=true}.padding(12.dp),
+        Row(modifier.height(height).glass(18).clickable{open=true}.padding(12.dp),
             verticalAlignment=Alignment.CenterVertically) {
             Box(Modifier.size(28.dp).clip(CircleShape).background(Color(session.color).copy(alpha=.35f)),contentAlignment=Alignment.Center) {
                 Icon(RecordIcons.Equalizer,null,tint=Color(session.color),modifier=Modifier.size(18.dp))
@@ -944,14 +1028,14 @@ private fun HomeDestination(mood: YouTubeMoodGenre, m: RoomModel, modifier: Modi
             Spacer(Modifier.width(9.dp))
             Column(Modifier.weight(1f)) {
                 Text(session.label,color=Ink,fontWeight=FontWeight.Medium,maxLines=1)
-                Text(session.description,color=Muted,fontSize=11.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+                if(showSubtitles)Text(session.description,color=Muted,fontSize=11.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
             }
             Icon(RecordIcons.Chevron,null,tint=Muted,modifier=Modifier.size(16.dp))
         }
         if(open)MoodSessionDialog(m,session,onDismiss={open=false})
         return
     }
-    Row(modifier.height(70.dp).glass(18).clickable { m.openBrowse(mood.endpoint, mood.title) }.padding(12.dp),
+    Row(modifier.height(height).glass(18).clickable { m.openBrowse(mood.endpoint, mood.title) }.padding(12.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Text(mood.title, Modifier.weight(1f), color = Ink, fontWeight = FontWeight.Medium,
             maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -1007,8 +1091,8 @@ private fun HomeHeading(title:String,subtitle:String,modifier:Modifier=Modifier)
 }
 
 @Composable
-private fun Spotlight(r:Record,m:RoomModel,about:()->Unit,contentGutter:Dp=gutter) {
-    Box(Modifier.padding(horizontal=contentGutter).fillMaxWidth().height(265.dp).clip(RoundedCornerShape(28.dp)).songClickable(m,r) { m.open(r) }) {
+private fun Spotlight(r:Record,m:RoomModel,contentGutter:Dp=gutter,compact:Boolean=false,showSubtitles:Boolean=true,showPlayButtons:Boolean=true) {
+    Box(Modifier.padding(horizontal=contentGutter).fillMaxWidth().height(if(compact)210.dp else 265.dp).clip(RoundedCornerShape(24.dp)).songClickable(m,r) { m.open(r) }) {
         Cover(r,Modifier.matchParentSize(),r.title)
         Box(Modifier.matchParentSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha=.2f),.32f to Color.Transparent,.65f to Color.Black.copy(alpha=.55f),1f to Color(0xf5100d13))))
         Row(Modifier.align(Alignment.TopStart).fillMaxWidth().padding(14.dp),verticalAlignment=Alignment.CenterVertically) {
@@ -1016,8 +1100,6 @@ private fun Spotlight(r:Record,m:RoomModel,about:()->Unit,contentGutter:Dp=gutte
                 ProviderIcon(r.source,Modifier.size(15.dp))
                 Eyebrow(r.kindLabel().uppercase(),Ink)
             }
-            Spacer(Modifier.weight(1f))
-            GlassIcon(RecordIcons.Info,"About Vesper",size=40,onClick=about)
         }
         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(18.dp)) {
             Eyebrow("IN THE SPOTLIGHT",Ink)
@@ -1025,11 +1107,12 @@ private fun Spotlight(r:Record,m:RoomModel,about:()->Unit,contentGutter:Dp=gutte
             Text(r.title,color=Ink,fontSize=30.sp,lineHeight=32.sp,fontWeight=FontWeight.SemiBold,maxLines=1,minLines=1,overflow=TextOverflow.Ellipsis)
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment=Alignment.CenterVertically) {
-                Text(r.artist,Modifier.weight(1f),color=Ink.copy(alpha=.85f),fontSize=14.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+                if(showSubtitles)Text(r.artist,Modifier.weight(1f),color=Ink.copy(alpha=.85f),fontSize=14.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+                else Spacer(Modifier.weight(1f))
                 GlassIcon(RecordIcons.Heart,"Save",selected=r.id in m.liked,size=44){m.toggleLike(r)}
                 Spacer(Modifier.width(8.dp))
                 val artist=r.remoteKind==YouTubeKind.ARTIST
-                Box(Modifier.size(52.dp).clip(CircleShape).background(Ink).clickable { if(artist)m.open(r) else m.play(r) },contentAlignment=Alignment.Center) {
+                if(showPlayButtons || artist)Box(Modifier.size(52.dp).clip(CircleShape).background(Ink).clickable { if(artist)m.open(r) else m.play(r) },contentAlignment=Alignment.Center) {
                     Icon(if(artist)RecordIcons.Chevron else RecordIcons.Play,if(artist)"Open artist" else "Play",tint=Night,modifier=Modifier.size(25.dp))
                 }
             }

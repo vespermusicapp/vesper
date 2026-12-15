@@ -1,4 +1,6 @@
 package `in`.nishantapps.vesper.ui.settings
+import `in`.nishantapps.vesper.ui.localization.uiText
+
 
 import `in`.nishantapps.vesper.core.model.*
 import `in`.nishantapps.vesper.core.state.RoomModel
@@ -27,7 +29,7 @@ internal fun PlayerLayoutOptions(m:RoomModel,onDone:()->Unit) {
     var draft by remember{mutableStateOf(m.playerLayout)}
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=20.dp).padding(bottom=24.dp),
         verticalArrangement=Arrangement.spacedBy(12.dp)) {
-        Headline("Player layout",28)
+        Headline(uiText("Player layout"),28)
         Text("Choose how your now-playing screen looks. Immersive focuses on the current lyric; playback controls stay the same.",color=Muted,fontSize=13.sp)
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
             PlayerLayout.entries.forEach { layout->

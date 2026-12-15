@@ -1,4 +1,6 @@
 package `in`.nishantapps.vesper.ui.settings
+import `in`.nishantapps.vesper.ui.localization.uiText
+
 
 import `in`.nishantapps.vesper.core.model.*
 import `in`.nishantapps.vesper.core.state.RoomModel
@@ -27,7 +29,7 @@ internal fun MiniPlayerStyleOptions(m:RoomModel,onDone:()->Unit) {
     var draft by remember{mutableStateOf(m.miniPlayerStyle)}
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=20.dp).padding(bottom=24.dp),
         verticalArrangement=Arrangement.spacedBy(16.dp)) {
-        Headline("Mini-player style",28)
+        Headline(uiText("Mini-player style"),28)
         Text("Choose the floating player above navigation. Tap it to open the full player.",color=Muted,fontSize=13.sp)
         MiniPlayerStyle.entries.forEach { style ->
             val chosen=draft==style

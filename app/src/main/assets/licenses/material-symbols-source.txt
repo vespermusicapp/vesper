@@ -1,3 +1,8 @@
 Google Material Symbols Rounded, Apache-2.0
 https://github.com/google/material-design-icons
 SVG paths used unmodified, with viewport translation for Compose.
+Settings icons: Google Material Symbols Rounded, weight 600, optical size 48.
+Source: https://github.com/marella/material-symbols/tree/0dd4448aedc75495351abfba00db7cce0f931f7d/svg/600/rounded
+Category icons use FILL=1; navigation/search icons use FILL=0. Converted SVG paths to Compose vectors.
+Song menu: selected Rounded weight-600 vectors from the same pinned source; existing RecordIcons retained for unavailable or duplicate glyphs.
+Share sheet: additional rounded weight-600 link, share, movie and nearby-share glyphs from the same pinned source where available.

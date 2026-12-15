@@ -835,26 +835,31 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
      * native/synced/captions), shared cache, LyricsAggregator (Better Lyrics,
      * Paxsenix, Unison, SimpMusic, QQ, KuGou, then LyricsPlus mirrors),
      * LRCLIB synced lyrics, YouTube captions transcript, native YouTube Music
-     * timed lyrics. Returns the cues and a short source label, or an empty
+     * timed lyrics. Returns the cues, available word timing and source label, or an empty
      * list with a null label when no timed lyrics are available.
      */
-    suspend fun fetchClipLyrics(record: Record, track: Track): Pair<List<YouTubeTranscriptCue>, String?> {
+    internal suspend fun fetchClipLyrics(record: Record, track: Track): LyricLines {
         val seconds = when {
             track.id == currentRecord?.tracks?.getOrNull(trackIndex)?.id && duration in 1000L..3600000L ->
                 ((duration + 500) / 1000).toInt()
             track.seconds in 1..3600 -> track.seconds
             else -> 0
         }
-        if (seconds !in 1..3600) return Pair<List<YouTubeTranscriptCue>, String?>(emptyList(), null)
+        if (seconds !in 1..3600) return LyricLines(emptyList(),"",0)
         val scope = playbackScope(app)
         // 1) Lyrics already loaded for the player (no extra network call).
-        wordLyricsFor(track.id)?.let { rich ->
-            val shared = richLyricLines(rich)
-            if (shared.cues.isNotEmpty()) return shared.cues to shared.source
-        }
-        captionsFor(track.id).takeIf { it.isNotEmpty() }?.let { return it to timingSource(track.id) }
-        // 2) Shared cache (populated by the player or a previous clip fetch).
-        SharedLyricLines.get(LyricLineKey(scope, track.id, seconds))?.let { return it.cues to it.source }
+        val key=LyricLineKey(scope,track.id,seconds)
+        val loaded=wordLyricsFor(track.id)?.let(::richLyricLines)?.takeIf{it.cues.isNotEmpty()}
+        val cached=SharedLyricLines.get(key)
+        val savedId=savedCopyIdFor(track)
+        val saved=withContext(Dispatchers.IO) {
+            savedId?.let{DownloadLyrics.read(app,scope,it,seconds)} ?: offlineLyrics.read(key)
+        }?.let(::richLyricLines)
+        val existing=listOfNotNull(loaded,cached,saved).maxByOrNull{it.priority}
+        if(existing?.rich?.hasWordTiming==true)return existing
+        val playerLines=captionsFor(track.id).takeIf{it.isNotEmpty()}?.let{LyricLines(it,timingSource(track.id),30)}
+        val fallback=listOfNotNull(existing,playerLines).maxByOrNull{it.priority}
+        // Do not let a cached plain line result prevent a word-timed lookup.
         val origin = track.queueOrigin(record)
         val artist = track.artist ?: origin.artist
         // 3) LyricsAggregator: the same providers as the in-player word lyrics.
@@ -877,14 +882,15 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         bestLyrics(results.values.toList(), lyricProviderOrder)?.let { rich ->
             val shared = richLyricLines(rich)
             SharedLyricLines.put(LyricLineKey(scope, track.id, seconds), shared)
-            return shared.cues to shared.source
+            if(rich.hasWordTiming || fallback==null || shared.priority>=fallback.priority)return shared
         }
+        if(fallback!=null)return fallback
         // 4) LRCLIB synced lyrics (same lookup as loadSyncedLyrics).
         try {
             val synced = lookupSyncedLyrics(track.title, artist, seconds)
             if (synced.isNotEmpty()) {
                 SharedLyricLines.put(LyricLineKey(scope, track.id, seconds), LyricLines(synced, "LRCLIB", 25))
-                return synced to "LRCLIB"
+                return LyricLines(synced,"LRCLIB",25)
             }
         } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
         catch (error: Exception) { ErrorReporter.report("share_clip", "synced_lyrics", error) }
@@ -896,7 +902,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
                     val cues = orderedPlaybackCues(youtube.transcript(videoId))
                     if (cues.isNotEmpty()) {
                         SharedLyricLines.put(LyricLineKey(scope, track.id, seconds), LyricLines(cues, "YouTube captions", 10))
-                        return cues to "YouTube captions"
+                        return LyricLines(cues,"YouTube captions",10)
                     }
                 } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
                 catch (error: Exception) { ErrorReporter.report("share_clip", "transcript", error) }
@@ -905,13 +911,13 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
                     val native = orderedPlaybackCues(page.lyrics?.let { youtube.lyrics(it) }?.cues.orEmpty())
                     if (native.isNotEmpty()) {
                         SharedLyricLines.put(LyricLineKey(scope, track.id, seconds), LyricLines(native, "YouTube Music", 30))
-                        return native to "YouTube Music"
+                        return LyricLines(native,"YouTube Music",30)
                     }
                 } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
                 catch (error: Exception) { ErrorReporter.report("share_clip", "native_lyrics", error) }
             }
         }
-        return Pair<List<YouTubeTranscriptCue>, String?>(emptyList(), null)
+        return LyricLines(emptyList(),"",0)
     }
 
     fun loadSyncedLyrics(force:Boolean=false) {
@@ -1592,7 +1598,15 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     // Ignore old saved Spotify/Both selections. YouTube Music is the only remote provider.
     val source: Source get() = Source.YOUTUBE
     private val homePrefs = app.getSharedPreferences("home_layout",0)
-    internal var homePreferences by mutableStateOf(HomePreferences.decode(homePrefs.getString("settings",null))); private set
+    internal var homePreferences by mutableStateOf(run {
+        val raw=homePrefs.getString("settings",null)
+        // Pinning a song was an explicit Speed Dial opt-in in older builds.
+        val pinned=SpeedDialCodec.decode(homePrefs.getString(speedDialPreferenceKey(),null)).isNotEmpty()
+        HomePreferences.decode(raw,if(pinned)setOf(SPEED_DIAL_KEY) else emptySet()).also { value ->
+            val encoded=value.encode()
+            if(raw!=encoded)homePrefs.edit().putString("settings",encoded).apply()
+        }
+    }); private set
     internal fun updateHomePreferences(value:HomePreferences) {
         homePreferences=value
         homePrefs.edit().putString("settings",value.encode()).apply()

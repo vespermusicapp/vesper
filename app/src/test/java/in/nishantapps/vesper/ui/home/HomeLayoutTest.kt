@@ -49,6 +49,60 @@ class HomeLayoutTest {
         assertEquals(up, HomePreferences.decode(up.encode()))
     }
 
+    @Test fun personalWidgetsAreOptInAndResetRestoresDefaults() {
+        val sections=listOf(
+            YouTubeSection("Speed Dial",emptyList(),YouTubeEndpoint("vesper-speed-dial")),
+            YouTubeSection("Recently played",emptyList(),YouTubeEndpoint("vesper-recent-history")),
+            YouTubeSection("Made for you",emptyList(),YouTubeEndpoint("vesper-daily-mixes")),
+            YouTubeSection("Mood sessions",emptyList()),
+            YouTubeSection("Quick picks",emptyList())
+        )
+        val keys=sections.map{it.homeKey()}
+        val defaults=HomePreferences.decode(null)
+        assertEquals(keys.take(4).toSet(),defaults.hidden)
+        assertEquals(listOf(keys.last()),defaults.ordered(keys).filterNot{it in defaults.hidden})
+        val added=defaults.addWidget(keys,keys[1],HomeLayout.AUTO)
+        assertFalse(keys[1] in added.hidden)
+        assertEquals(added,HomePreferences.decode(added.encode()))
+        assertTrue(keys[1] in HomePreferences().hidden)
+    }
+
+    @Test fun legacySettingsMigrateOnlyExplicitPersonalWidgets() {
+        val recent="recently played|vesper-recent-history"
+        val mixes="made for you|vesper-daily-mixes"
+        val mood="mood sessions|"
+        val raw=JSONObject().put("order",org.json.JSONArray(listOf(SPEED_DIAL_KEY,recent,mixes,mood)))
+            .put("layouts",JSONObject().put(recent,"AUTO").put(mood,"GRID"))
+            .put("hidden",org.json.JSONArray(listOf(mood,"other"))).toString()
+        val migrated=HomePreferences.decode(raw,setOf(SPEED_DIAL_KEY))
+        assertEquals(setOf(mixes,mood,"other"),migrated.hidden)
+        assertEquals(HomeLayout.AUTO,migrated.layouts[recent])
+        assertEquals(migrated,HomePreferences.decode(migrated.encode()))
+        assertTrue(SPEED_DIAL_KEY in HomePreferences.decode(raw).hidden)
+    }
+
+    @Test fun automaticUsesShelfDefaultAndNeverReturnsAuto() {
+        val plain=YouTubeSection("Listen again",emptyList())
+        val mood=YouTubeSection("Mood sessions",emptyList(),destinations=listOf(YouTubeMoodGenre("Focus",YouTubeEndpoint("focus"),null)))
+        assertEquals(HomeLayout.CAROUSEL,resolveHomeLayout(plain,HomeLayout.AUTO))
+        assertEquals(HomeLayout.GRID,resolveHomeLayout(mood,HomeLayout.AUTO))
+        for(layout in HomeLayout.entries.filter{it!=HomeLayout.AUTO}) {
+            assertEquals(layout,resolveHomeLayout(plain.copy(layout=layout),HomeLayout.AUTO))
+            assertEquals(layout,resolveHomeLayout(plain,layout))
+            assertEquals(layout,resolveHomeLayout(mood,layout))
+        }
+    }
+
+    @Test fun railCountsMatchPartialPagesAndFeaturedTail() {
+        for(compact in listOf(false,true))for(n in 0..33) {
+            val page=if(compact)5 else 4
+            assertEquals((0 until n).chunked(page).size,homeRailCount(HomeLayout.LIST,n,compact))
+            assertEquals((0 until n).drop(1).size,homeRailCount(HomeLayout.FEATURE,n,compact))
+            for(layout in listOf(HomeLayout.GRID,HomeLayout.VERTICAL,HomeLayout.WIDE,HomeLayout.CAROUSEL))
+                assertEquals(n,homeRailCount(layout,n,compact))
+        }
+    }
+
     @Test fun continuationMergesWithoutDuplicatingTracks() {
         val first = YouTubeSection("Quick picks", listOf(song("abcdefghijk")), layout = HomeLayout.GRID)
         val second = first.copy(records = first.records + song("12345678901"))

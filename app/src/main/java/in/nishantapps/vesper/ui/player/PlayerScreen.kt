@@ -1,4 +1,6 @@
 package `in`.nishantapps.vesper.ui.player
+import `in`.nishantapps.vesper.ui.localization.uiText
+
 
 import `in`.nishantapps.vesper.core.model.*
 import `in`.nishantapps.vesper.core.state.*
@@ -100,7 +102,6 @@ internal fun PlayerScreen(m:RoomModel,chooseCover:(Record)->Unit,more:(String)->
     BackHandler(lyricsMode && m.screen==Screen.PLAYER && !qualitySheetOpen) { lyricsMode=false }
     val transition=updateTransition(lyricsMode,label="artwork to lyrics")
     val progress by transition.animateFloat(transitionSpec={tween(460,easing=FastOutSlowInEasing)},label="player layout") { if(it)1f else 0f }
-    val fraction=(m.position.toFloat()/m.duration.coerceAtLeast(1)).coerceIn(0f,1f)
     val smoothState=rememberSmoothProgress(track.id,m)
     val openQuality:()->Unit={more("Playback quality")}
     val seek by rememberUpdatedState<(Float)->Unit>(m::seek)
@@ -110,7 +111,7 @@ internal fun PlayerScreen(m:RoomModel,chooseCover:(Record)->Unit,more:(String)->
     var ringStartRotation by remember(track.id){mutableFloatStateOf(0f)}
     val previewRing:(Float)->Unit={ value ->
         if(ringDraft==null)ringStartRotation=ringRotation
-        ringRotation+=vinylSeekDelta(ringDraft ?: fraction,value)
+        ringRotation+=vinylSeekDelta(ringDraft ?: smoothState.value,value)
         ringDraft=value
     }
     val commitRing:(Float)->Unit={ value ->
@@ -126,9 +127,16 @@ internal fun PlayerScreen(m:RoomModel,chooseCover:(Record)->Unit,more:(String)->
     val swipeDirections=remember { setOf(PlayerGesture.NEXT,PlayerGesture.PREVIOUS,PlayerGesture.MINIMIZE) }
     var motion by remember { mutableStateOf(Offset.Zero) }
     var minimizing by remember { mutableStateOf(false) }
-    val motionX by animateFloatAsState(motion.x,if(motion.x!=0f)snap() else spring(dampingRatio=.8f,stiffness=Spring.StiffnessMedium),label="player swipe x")
-    val motionY by animateFloatAsState(motion.y,if(motion.y!=0f)snap() else spring(dampingRatio=.8f,stiffness=Spring.StiffnessMedium),label="player swipe y")
-    var direction by remember { mutableIntStateOf(1) }
+    val motionX=animateFloatAsState(motion.x,if(motion.x!=0f)snap() else spring(dampingRatio=.8f,stiffness=Spring.StiffnessMedium),label="player swipe x")
+    val motionY=animateFloatAsState(motion.y,if(motion.y!=0f)snap() else spring(dampingRatio=.8f,stiffness=Spring.StiffnessMedium),label="player swipe y")
+    var requestedDirection by remember { mutableIntStateOf(1) }
+    var requestedTrack by remember { mutableStateOf<String?>(null) }
+    var requestedAt by remember { mutableLongStateOf(0L) }
+    val direction=remember(track.id){
+        if(requestedTrack!=null && requestedTrack!=track.id &&
+            android.os.SystemClock.elapsedRealtime()-requestedAt in 0..3000L)requestedDirection else 1
+    }
+    LaunchedEffect(track.id) { if(requestedTrack!=track.id)requestedTrack=null }
     LaunchedEffect(m.screen) {
         if(m.screen==Screen.PLAYER && minimizing) {
             minimizing=false;motion=Offset.Zero
@@ -136,7 +144,9 @@ internal fun PlayerScreen(m:RoomModel,chooseCover:(Record)->Unit,more:(String)->
     }
     val reportMotion:(Offset)->Unit={ if(!minimizing)motion=it }
     fun changeSong(next:Boolean,strictPrevious:Boolean=true) {
-        direction=if(next)1 else -1
+        requestedDirection=if(next)1 else -1
+        requestedTrack=track.id
+        requestedAt=android.os.SystemClock.elapsedRealtime()
         if(next)m.next() else if(strictPrevious)m.previousSong() else m.previous()
     }
     fun minimize() {
@@ -157,52 +167,37 @@ internal fun PlayerScreen(m:RoomModel,chooseCover:(Record)->Unit,more:(String)->
     val responsive=LocalAdaptiveLayout.current
     BoxWithConstraints(Modifier.fillMaxSize()) {
     val short=maxHeight<480.dp || responsive.short
+    // Reserve a calm control rhythm on phones without sacrificing short-screen usability.
+    val spacious=maxHeight>=620.dp && !responsive.short
+    val sectionGap=if(spacious)16.dp else if(short)4.dp else 10.dp
+    val bottomGap=if(spacious)16.dp else 6.dp
     val scroll=rememberScrollState()
     val contentHeight=if(short)maxOf(maxHeight,480.dp) else maxHeight
     Column(Modifier.fillMaxWidth().then(if(short)Modifier.verticalScroll(scroll) else Modifier)
         .height(contentHeight).graphicsLayer {
-        translationY=motionY
+        translationY=motionY.value
     }.padding(horizontal=if(responsive.compact)8.dp else 20.dp),horizontalAlignment=Alignment.CenterHorizontally) {
         Box(Modifier.fillMaxWidth().height(48.dp)) {
-            Box(Modifier.fillMaxSize().padding(horizontal=56.dp)
-                .playerGestureSurface(track.id,gestures,swipeDirections,onGesture,animate=false,onDragMotion=reportMotion))
-
-            GlassIcon(if(lyricsMode)RecordIcons.Close else RecordIcons.Down,if(lyricsMode)"Close lyrics" else "Minimize player",
-                Modifier.align(Alignment.CenterStart).tourTarget(TourTarget.PLAYER_MINIMIZE),size=42,themed=!vinyl) {
+            Box(Modifier.fillMaxSize().padding(horizontal=54.dp)
+                .playerGestureSurface(track.id,gestures,swipeDirections,onGesture,animate=false,onDragMotion=reportMotion),
+                contentAlignment=Alignment.Center) {
+                Box(Modifier.width(30.dp).height(3.dp).clip(RoundedCornerShape(2.dp))
+                    .background(Ink.copy(alpha=.20f)))
+            }
+            PlayerAction(if(lyricsMode)RecordIcons.Close else RecordIcons.Down,if(lyricsMode)"Close lyrics" else "Minimize player",
+                Modifier.align(Alignment.CenterStart).tourTarget(TourTarget.PLAYER_MINIMIZE)) {
                 if(lyricsMode) lyricsMode=false else minimize()
             }
-            GlassIcon(RecordIcons.More,"Song options",Modifier.align(Alignment.CenterEnd),size=42,themed=!vinyl) { m.openSongMenu(record,track) }
+            PlayerAction(RecordIcons.More,"Song options",Modifier.align(Alignment.CenterEnd)) { m.openSongMenu(record,track) }
         }
         Spacer(Modifier.height(8.dp))
         if(immersive) {
-            Column(Modifier.weight(1f).fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                PlayerLyrics(m,Modifier.weight(1f).fillMaxWidth(),visible=wantsLyrics,focused=!lyricsMode,immersive=true,
-                    onExpand={lyricsMode=true})
-                Row(Modifier.fillMaxWidth().height(76.dp).glass(22,.95f)
-                    .background(Brush.horizontalGradient(listOf(Accent.copy(alpha=.11f),Accent.copy(alpha=.025f))))
-                    .padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically) {
-                    Box(Modifier.size(60.dp).playerGestureSurface(track.id,gestures,swipeDirections,onGesture,
-                        doubleTap=true,onDragMotion=reportMotion)) {
-                        TrackArtworkExchange(track.id,r,direction,false,Modifier.fillMaxSize().then(artHandoff),motionX) { item ->
-                            Cover(item,Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp)),description="Album artwork")
-                        }
-                    }
-                    Column(Modifier.weight(1f).playerGestureSurface(track.id,gestures,swipeDirections,onGesture,onDragMotion=reportMotion).padding(horizontal=12.dp).then(metadataHandoff),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-                        TrackTextExchange(track.id,track.title,track.artist ?: r.artist,direction) { frameId,title,artist ->
-                            Column {
-                                Text(title,color=Ink,fontSize=23.sp,fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Ellipsis)
-                                PlaybackArtistRow(artist,14.sp,audio?.takeIf { it.trackId==frameId },openQuality)
-                            }
-                        }
-                    }
-                    val song=SongMenuTarget(record,track).song
-                    GlassIcon(if(song.id in m.liked)RecordIcons.HeartFilled else RecordIcons.Heart,
-                        if(song.id in m.liked)"Remove saved song" else "Save song",size=42,selected=song.id in m.liked,themed=!vinyl){m.toggleLike(song)}
-                }
-            }
+            PlayerLyrics(m,Modifier.weight(1f).fillMaxWidth(),visible=wantsLyrics,focused=!lyricsMode,immersive=true,
+                onExpand={lyricsMode=true})
+            Spacer(Modifier.height(8.dp))
         } else BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
-            val metadataHeight=86.dp.coerceAtMost(maxHeight*.32f)
-            val largeSize=minOf(336.dp,maxWidth,(maxHeight-metadataHeight-12.dp).coerceAtLeast(1.dp))
+            val metadataHeight=92.dp.coerceAtMost(maxHeight*.34f)
+            val largeSize=minOf(420.dp,maxWidth,(maxHeight-metadataHeight-14.dp).coerceAtLeast(1.dp))
             val smallSize=minOf(78.dp,maxWidth*.26f,(maxHeight*.32f).coerceAtLeast(1.dp))
             val smallRow=maxOf(smallSize,66.dp).coerceAtMost(maxHeight)
             fun between(a:Dp,b:Dp)=a+(b-a)*progress
@@ -227,15 +222,15 @@ internal fun PlayerScreen(m:RoomModel,chooseCover:(Record)->Unit,more:(String)->
                     ringSeek=if(vinyl && m.duration>0)commitRing else null,onDragMotion=reportMotion,
                     onRingPreview=previewRing,onRingCancel=cancelRing),
                 contentAlignment=Alignment.Center) {
-                TrackArtworkExchange(track.id,r,direction,vinyl,Modifier.fillMaxSize().then(artHandoff),motionX) { item ->
+                TrackArtworkExchange(track.id,r,direction,vinyl,Modifier.fillMaxSize().then(artHandoff).then(if(vinyl)Modifier else Modifier.clipToBounds()),motionX) { item ->
                 if(vinyl) {
                     VinylSeekFace(item,m.playing && item.id==r.id,ringDraft ?: smoothState.value,ringDraft!=null,
-                        ringRotation,onSeek={ value -> previewRing(value);commitRing(value) },enabled=m.duration>0)
+                        ringRotation,onSeek={ value -> previewRing(value);commitRing(value) },enabled=m.duration>0,artworkDecodeSize=largeSize*.40f)
                 } else {
-                    val corner=between(22.dp,12.dp)
+                    val corner=between(24.dp,13.dp)
                     val shape=RoundedCornerShape(corner)
                     Box(Modifier.fillMaxSize().shadow(8.dp*(1f-progress),shape,clip=false).clip(shape)) {
-                        Cover(item,Modifier.fillMaxSize(),description="Album artwork")
+                        Cover(item,Modifier.fillMaxSize(),description="Album artwork",decodeSize=largeSize)
                     }
                 }
                 }
@@ -248,73 +243,103 @@ internal fun PlayerScreen(m:RoomModel,chooseCover:(Record)->Unit,more:(String)->
                 Column(Modifier.weight(1f).playerGestureSurface(track.id,gestures,swipeDirections,onGesture,onDragMotion=reportMotion).padding(end=8.dp).then(metadataHandoff)) {
                     TrackTextExchange(track.id,track.title,r.artist,direction) { frameId,title,artist ->
                         Column {
-                            Text(title,color=Ink,fontSize=(36f-19f*progress).sp,
-                                fontWeight=if(lyricsMode)FontWeight.SemiBold else FontWeight.Light,
-                                letterSpacing=(-1.6f*(1f-progress)).sp,maxLines=1,overflow=TextOverflow.Ellipsis)
-                            PlaybackArtistRow(artist,(17f-4f*progress).sp,audio?.takeIf { it.trackId==frameId },openQuality)
+                            Text(title,color=Ink,fontSize=(27f-10f*progress).sp,
+                                lineHeight=(31f-11f*progress).sp,fontWeight=FontWeight.SemiBold,
+                                letterSpacing=(-.8f*(1f-progress)).sp,maxLines=if(progress<.1f && metadataHeight>=88.dp)2 else 1,overflow=TextOverflow.Ellipsis)
+                            Spacer(Modifier.height(6.dp*(1f-progress)))
+                            PlaybackArtistRow(artist,(15f-2f*progress).sp,audio?.takeIf { it.trackId==frameId },openQuality)
                         }
                     }
                 }
                 val song=SongMenuTarget(record,track).song
-                GlassIcon(if(song.id in m.liked)RecordIcons.HeartFilled else RecordIcons.Heart,
-                    if(song.id in m.liked)"Remove saved song" else "Save song",size=42,selected=song.id in m.liked,themed=!vinyl){m.toggleLike(song)}
+                PlayerAction(if(song.id in m.liked)RecordIcons.HeartFilled else RecordIcons.Heart,
+                    if(song.id in m.liked)"Remove saved song" else "Save song",selected=song.id in m.liked){m.toggleLike(song)}
             }
         }
+        Column(Modifier.fillMaxWidth().then(if(immersive)
+            Modifier.immersiveFooterSmoke(Accent,if(responsive.compact)8.dp else 20.dp)
+            else Modifier)) {
+        if(immersive) {
+                Row(Modifier.fillMaxWidth().height(76.dp)
+                    .padding(horizontal=4.dp),verticalAlignment=Alignment.CenterVertically) {
+                    Box(Modifier.size(60.dp).playerGestureSurface(track.id,gestures,swipeDirections,onGesture,
+                        doubleTap=true,onDragMotion=reportMotion)) {
+                        TrackArtworkExchange(track.id,r,direction,false,Modifier.fillMaxSize().then(artHandoff),motionX) { item ->
+                            Cover(item,Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp)),description="Album artwork")
+                        }
+                    }
+                    Column(Modifier.weight(1f).playerGestureSurface(track.id,gestures,swipeDirections,onGesture,onDragMotion=reportMotion).padding(horizontal=12.dp).then(metadataHandoff),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                        TrackTextExchange(track.id,track.title,track.artist ?: r.artist,direction) { frameId,title,artist ->
+                            Column {
+                                Text(title,color=Ink,fontSize=21.sp,fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Ellipsis)
+                                PlaybackArtistRow(artist,14.sp,audio?.takeIf { it.trackId==frameId },openQuality)
+                            }
+                        }
+                    }
+                    val song=SongMenuTarget(record,track).song
+                    PlayerAction(if(song.id in m.liked)RecordIcons.HeartFilled else RecordIcons.Heart,
+                        if(song.id in m.liked)"Remove saved song" else "Save song",selected=song.id in m.liked){m.toggleLike(song)}
+                }
+        }
+        Spacer(Modifier.height(sectionGap))
         // Keep the original circular seek wheel for Vinyl; other layouts use a linear seek bar.
         if(!vinyl) {
             SmoothPlayerSeek(track.id,m,smoothState,seek)
-        } else Row(Modifier.fillMaxWidth().height(26.dp),verticalAlignment=Alignment.CenterVertically,
-            horizontalArrangement=Arrangement.Center) {
-            Text("${time(ringDraft?.let{(it*m.duration).toLong()} ?: m.position)}  /  ${time(m.duration)}",fontSize=12.sp,color=Accent)
+        } else Row(Modifier.fillMaxWidth().height(22.dp).padding(horizontal=4.dp),
+            verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
+            Text(time(ringDraft?.let{(it*m.duration).toLong()} ?: m.position),fontSize=11.sp,color=Muted)
+            Text(time(m.duration),fontSize=11.sp,color=Muted)
         }
         if(m.remotePlaybackError!=null) {
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                 Text(m.remotePlaybackError.orEmpty(),Modifier.weight(1f),fontSize=11.sp,color=Accent,maxLines=1,overflow=TextOverflow.Ellipsis)
-                GlassActionButton(onClick=m::retryNativePlayback) { Text("Retry") }
+                GlassActionButton(onClick=m::retryNativePlayback) { Text(uiText("Retry")) }
             }
         }
-        Row(Modifier.fillMaxWidth().height(68.dp).then(if(responsive.compact)Modifier.horizontalScroll(rememberScrollState()) else Modifier),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
-            if(vinyl) {
-                ShuffleControl(m,true)
-                IconButton(onClick={changeSong(false,false)}){Icon(RecordIcons.Previous,"Previous",Modifier.size(29.dp),tint=Ink)}
-            } else {
-                ShuffleControl(m,false)
-                GlassIcon(RecordIcons.Previous,"Previous",size=48,glyphSize=27,themed=true,onClick={changeSong(false,false)})
-            }
-            GlassIcon(if(m.playing||m.buffering)RecordIcons.Pause else RecordIcons.Play,
-                if(m.playing||m.buffering)"Pause" else "Play",size=64,selected=m.playing||m.buffering,themed=!vinyl,animateGlyph=true,onClick=m::toggle)
-            if(vinyl) {
-                IconButton(onClick={changeSong(true)}){Icon(RecordIcons.Next,"Next",Modifier.size(29.dp),tint=Ink)}
-                IconButton(onClick=m::toggleRepeat){Icon(if(m.repeatOne)RecordIcons.RepeatOne else RecordIcons.Repeat,
-                    if(m.repeatOne)"Repeat one" else if(m.repeat)"Repeat all" else "Repeat off",tint=if(m.repeat)Accent else Ink)}
-            } else {
-                GlassIcon(RecordIcons.Next,"Next",size=48,glyphSize=27,themed=true,onClick={changeSong(true)})
-                GlassIcon(if(m.repeatOne)RecordIcons.RepeatOne else RecordIcons.Repeat,
-                    if(m.repeatOne)"Repeat one" else if(m.repeat)"Repeat all" else "Repeat off",size=42,
-                    selected=m.repeat,themed=true,animateGlyph=true,onClick=m::toggleRepeat)
+        Spacer(Modifier.height(sectionGap))
+        BoxWithConstraints(Modifier.fillMaxWidth().height(76.dp)) {
+            val compactControls=maxWidth<300.dp
+            val sideSize=if(compactControls)44 else 48
+            val playSize=if(compactControls)62 else 70
+            val minimumWidth=(4*sideSize+playSize).dp
+            Row(Modifier.fillMaxWidth().then(if(maxWidth<minimumWidth)Modifier.horizontalScroll(rememberScrollState()) else Modifier)
+                .widthIn(min=minimumWidth),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
+                ShuffleControl(m,sideSize)
+                PlayerAction(RecordIcons.Previous,"Previous",size=sideSize,glyph=28,onClick={changeSong(false,false)})
+                GlassIcon(if(m.playing||m.buffering)RecordIcons.Pause else RecordIcons.Play,
+                    uiText(if(m.playing||m.buffering)"Pause" else "Play"),size=playSize,glyphSize=34,
+                    selected=true,themed=true,animateGlyph=true,onClick=m::toggle)
+                PlayerAction(RecordIcons.Next,"Next",size=sideSize,glyph=28,onClick={changeSong(true)})
+                PlayerAction(if(m.repeatOne)RecordIcons.RepeatOne else RecordIcons.Repeat,
+                    if(m.repeatOne)"Repeat one" else if(m.repeat)"Repeat all" else "Repeat off",
+                    selected=m.repeat,size=sideSize,onClick=m::toggleRepeat)
             }
         }
-        Row(Modifier.fillMaxWidth().height(56.dp),verticalAlignment=Alignment.CenterVertically,
-            horizontalArrangement=Arrangement.SpaceEvenly) {
-            GlassIcon(RecordIcons.Lyrics,if(lyricsMode)"Close lyrics" else if(immersive)"Expand lyrics" else "Lyrics",modifier=Modifier.tourTarget(TourTarget.PLAYER_LYRICS),selected=lyricsMode,size=44,themed=!vinyl){lyricsMode=!lyricsMode}
-            GlassIcon(RecordIcons.Album,if(vinyl)"Vinyl player" else if(immersive)"Current lyric" else "Artwork player",selected=!lyricsMode,size=44,themed=!vinyl){lyricsMode=false}
-            GlassIcon(RecordIcons.Queue,"Queue",modifier=Modifier.tourTarget(TourTarget.PLAYER_QUEUE),size=44,themed=!vinyl){m.loadRemotePlaybackContext();more("Queue")}
+        Spacer(Modifier.height(sectionGap))
+        Row(Modifier.fillMaxWidth().padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically,
+            horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+            if(!immersive) {
+                PlayerViewTab(RecordIcons.Album,"Player",!lyricsMode,Modifier.weight(1f)){lyricsMode=false}
+            }
+            PlayerViewTab(RecordIcons.Lyrics,"Lyrics",immersive || lyricsMode,Modifier.weight(1f).tourTarget(TourTarget.PLAYER_LYRICS)){lyricsMode=!lyricsMode}
+            PlayerViewTab(RecordIcons.Queue,"Queue",false,Modifier.weight(1f).tourTarget(TourTarget.PLAYER_QUEUE)){
+                m.loadRemotePlaybackContext();more("Queue")
+            }
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(bottomGap))
+        }
     }
     }
 }
 
 
 @Composable
-private fun ShuffleControl(m:RoomModel,vinyl:Boolean) {
+private fun ShuffleControl(m:RoomModel,size:Int) {
     var expanded by remember{mutableStateOf(false)}
     val mode=m.shuffleChoice
     val selected=mode!=ShuffleChoice.OFF
     Box {
-        if(vinyl) IconButton(onClick={expanded=true}) {
-            Icon(RecordIcons.Shuffle,mode.label,tint=if(selected)Accent else Ink)
-        } else GlassIcon(RecordIcons.Shuffle,mode.label,size=42,selected=selected,themed=true,onClick={expanded=true})
+        PlayerAction(RecordIcons.Shuffle,mode.label,size=size,selected=selected,onClick={expanded=true})
         if(m.smartShuffle)Text("S",color=Accent,fontSize=9.sp,fontWeight=FontWeight.Bold,
             modifier=Modifier.align(Alignment.TopEnd).padding(2.dp))
         DropdownMenu(expanded=expanded,onDismissRequest={expanded=false}) {

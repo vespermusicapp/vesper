@@ -5,6 +5,7 @@
         <exclude domain="file" path="updates/"/>
         <exclude domain="sharedpref" path="youtube_account.xml"/>
         <exclude domain="sharedpref" path="assistant_access.xml"/>
+        <exclude domain="sharedpref" path="app_font.xml"/>
         <exclude domain="sharedpref" path="last_playback.xml"/>
         <exclude domain="sharedpref" path="listening_history.xml"/>
     </cloud-backup>
@@ -13,6 +14,7 @@
         <exclude domain="file" path="updates/"/>
         <exclude domain="sharedpref" path="youtube_account.xml"/>
         <exclude domain="sharedpref" path="assistant_access.xml"/>
+        <exclude domain="sharedpref" path="app_font.xml"/>
         <exclude domain="sharedpref" path="last_playback.xml"/>
         <exclude domain="sharedpref" path="listening_history.xml"/>
     </device-transfer>

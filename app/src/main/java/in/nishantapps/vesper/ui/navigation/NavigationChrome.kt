@@ -1,4 +1,6 @@
 package `in`.nishantapps.vesper.ui.navigation
+import `in`.nishantapps.vesper.ui.localization.uiText
+
 
 import `in`.nishantapps.vesper.R
 import `in`.nishantapps.vesper.core.model.*
@@ -144,7 +146,8 @@ internal fun NavBar(m:RoomModel,route:Screen,modifier:Modifier=Modifier,backdrop
                         else->null
                     }
                     val target=if(mark!=null)Modifier.tourTarget(mark) else Modifier
-                    Box(Modifier.weight(1f).fillMaxHeight().then(target).semantics { selected=route==t;contentDescription=t.name.lowercase().replaceFirstChar{it.uppercase()} }.adaptiveFocusOutline(22).clickable(role=Role.Tab){m.navigate(t)},contentAlignment=Alignment.Center) {
+                    val tabLabel=uiText(t.name.lowercase(java.util.Locale.ROOT).replaceFirstChar{it.uppercase(java.util.Locale.ROOT)})
+                    Box(Modifier.weight(1f).fillMaxHeight().then(target).semantics { selected=route==t;contentDescription=tabLabel }.adaptiveFocusOutline(22).clickable(role=Role.Tab){m.navigate(t)},contentAlignment=Alignment.Center) {
                         Icon(icons[i],null,tint=Ink.copy(alpha=if(route==t)1f else .82f))
                     }
                 }
@@ -206,7 +209,7 @@ internal fun MiniPlayerSurface(style:MiniPlayerStyle,record:Record?,title:String
             Icon(RecordIcons.Note,null,Modifier.size(22.dp),tint=Ink)
         }
         val playIcon=if(playing)RecordIcons.Pause else RecordIcons.Play
-        val playLabel=if(playing)"Pause" else "Play"
+        val playLabel=uiText(if(playing)"Pause" else "Play")
         if(expanded) {
             // Reserve space for the glass lens to expand without overlapping the transport buttons.
             Column(Modifier.weight(1f).fillMaxHeight().padding(start=16.dp,top=12.dp,bottom=12.dp),

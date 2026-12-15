@@ -102,8 +102,9 @@ class InnerTubeClient(context: Context) {
             throw RemoteAudioUnavailable("YouTube Music session expired. Reconnect your account.")
         return cookie
     }
-    private var language = Locale.getDefault().language.ifBlank { "en" }
-    private var country = Locale.getDefault().country.ifBlank { "IN" }
+    private val deviceLocale = android.content.res.Resources.getSystem().configuration.locales[0] ?: Locale.ENGLISH
+    private var language = deviceLocale.language.ifBlank { "en" }
+    private var country = deviceLocale.country.ifBlank { "IN" }
     private var networkProxy: Proxy? = null
     private data class Profile(val version: String, val key: String?, val visitor: String?, val fetchedAt: Long)
     private var profile: Profile? = null

@@ -5,7 +5,7 @@ import `in`.nishantapps.vesper.data.catalog.YouTubeTranscriptCue
 /** A small process-local cache of successful timed results. Scope the data to
  * the account revision and track identity; never persist lyrics or credentials. */
 internal data class LyricLineKey(val scope:String,val trackId:String,val seconds:Int)
-internal data class LyricLines(val cues:List<YouTubeTranscriptCue>,val source:String,val priority:Int)
+internal data class LyricLines(val cues:List<YouTubeTranscriptCue>,val source:String,val priority:Int,val rich:RichLyrics?=null)
 internal object SharedLyricLines {
     private data class Entry(val result:LyricLines,val saved:Long)
     private val cache=object:LinkedHashMap<LyricLineKey,Entry>(16,.75f,true) {
@@ -26,7 +26,7 @@ internal object SharedLyricLines {
 
 internal fun richLyricLines(result:RichLyrics):LyricLines =
     LyricLines(result.cues,result.provider.label+(result.upstream?.let{" · "+it} ?: ""),
-        if(result.hasWordTiming)40+result.granularity() else 20)
+        if(result.hasWordTiming)40+result.granularity() else 20,result)
 
 internal fun lyricDurationSeconds(duration:Long,metadataSeconds:Int=0):Int =
     if(duration in 1000L..3600000L)((duration+500L)/1000L).toInt() else metadataSeconds
