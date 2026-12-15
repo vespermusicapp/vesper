@@ -1,6 +1,10 @@
 package `in`.nishantapps.vesper.ui.settings
 
 import `in`.nishantapps.vesper.BuildConfig
+import `in`.nishantapps.vesper.integrations.*
+import androidx.compose.ui.platform.LocalContext
+import android.os.Build
+import kotlinx.coroutines.launch
 import `in`.nishantapps.vesper.core.model.*
 import `in`.nishantapps.vesper.core.state.*
 import `in`.nishantapps.vesper.data.downloads.formatBytes
@@ -123,6 +127,38 @@ internal fun SettingsScreen(
             SettingsToggle("Smart downloads","Save the songs you replay most",m.smartDownloadsEnabled,m::setSmartDownloadsEnabled)
             SettingsDivider()
             SettingsToggle("Wi-Fi only","Avoid mobile data for downloads",m.downloadWifiOnly,m::setDownloadWifiOnly)
+        }
+        if(Build.VERSION.SDK_INT>=36) {
+            val context=LocalContext.current.applicationContext
+            if(remember(context){AppFunctionAvailability.supported(context)}) {
+                var enabled by remember { mutableStateOf(AssistantAccess.enabled(context)) }
+                var syncing by remember { mutableStateOf(false) }
+                var status by remember { mutableStateOf("") }
+                val scope=rememberCoroutineScope()
+                fun sync(value:Boolean) {
+                    AssistantAccess.setEnabled(context,value)
+                    enabled=value
+                    syncing=true
+                    scope.launch {
+                        try {
+                            status=if(AppFunctionAvailability.synchronize(context)) {
+                                if(value)"Available to authorized Android assistants." else "AI access disabled."
+                            } else "Android registration is not ready. Reopen Settings to retry."
+                        } finally { syncing=false }
+                    }
+                }
+                LaunchedEffect(Unit) {
+                    if(enabled)sync(true)
+                }
+                SettingsGroup("AI & integrations") {
+                    SettingsToggle("AI playback access",
+                        "Allow supported Android assistants to control playback and read the current queue.",
+                        enabled) { value -> if(!syncing)sync(value) }
+                    Text(if(syncing)"Updating Android registration…" else status.ifBlank {
+                        "Off by default. No account credentials or listening history are shared."
+                    },Modifier.padding(horizontal=15.dp,vertical=10.dp),color=Muted,fontSize=12.sp)
+                }
+            }
         }
         SettingsGroup("Listening insights") {
             SettingsLink("Vesper Insights","Listening time, top songs, artists and albums",openInsights)

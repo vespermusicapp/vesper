@@ -1,6 +1,7 @@
 package `in`.nishantapps.vesper.playback
 
 import `in`.nishantapps.vesper.*
+import `in`.nishantapps.vesper.integrations.PlaybackFunctionBridge
 import `in`.nishantapps.vesper.core.diagnostics.*
 import `in`.nishantapps.vesper.data.catalog.*
 import `in`.nishantapps.vesper.data.lossless.MonochromeMatchLog
@@ -607,6 +608,7 @@ class PlaybackService : MediaSessionService() {
         val activity = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         session = MediaSession.Builder(this, player).setSessionActivity(activity).build()
+        PlaybackFunctionBridge.attach(player)
         catalogLogScope.launch {
             MonochromeMatchLog.newMatches.collect { id ->
                 refreshLosslessOption()
@@ -664,7 +666,7 @@ class PlaybackService : MediaSessionService() {
         debugHaptics?.close()
         debugHaptics=null
         crossfade.release()
-        session?.let { insights.sample(it.player);lastPlayback.save(it.player); WidgetUpdates.publish(applicationContext,it.player,stopped=true); it.player.release(); it.release() }
+        session?.let { PlaybackFunctionBridge.detach(it.player);insights.sample(it.player);lastPlayback.save(it.player); WidgetUpdates.publish(applicationContext,it.player,stopped=true); it.player.release(); it.release() }
         session = null
         ActiveAudioQuality.publish(null)
         PlaybackQualitySelection.setBusy(false)
