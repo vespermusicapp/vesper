@@ -96,8 +96,9 @@ internal fun SongMenuContent(m:RoomModel,target:SongMenuTarget,dismiss:()->Unit,
                             Icon(RecordIcons.Done,null,Modifier.size(19.dp),tint=green)
                         }
                         Spacer(Modifier.width(17.dp))
-                        Text("Downloaded",color=Ink,fontSize=17.sp,modifier=Modifier.weight(1f))
-                        IconButton(onClick={m.removeSongDownload(song)}){Icon(RecordIcons.Close,"Remove download",tint=Muted)}
+                        val appDownload=song.id in m.appDownloadedIds || target.track.isRemoteTrack && song.id in m.downloadedSourceIds
+                        Text(if(appDownload)"Downloaded" else "Saved device copy",color=Ink,fontSize=17.sp,modifier=Modifier.weight(1f))
+                        IconButton(onClick={m.removeSongDownload(song)}){Icon(RecordIcons.Close,if(appDownload)"Remove download" else "Remove saved copy",tint=Muted)}
                     }
                 } else if(m.downloadProgress?.sourceKey==song.id) {
                     val activeTask=m.downloadTasks.firstOrNull{it.source==song.id || it.id==m.downloadProgress?.taskId}
@@ -122,7 +123,7 @@ internal fun SongMenuContent(m:RoomModel,target:SongMenuTarget,dismiss:()->Unit,
                         if(waiting)"Paused · resume" else "Queued · cancel") {
                         if(waiting)queued?.let{m.resumeDownload(it.id)} else m.cancelQueuedDownload(song.id)
                     }
-                } else SongAction(RecordIcons.Download,"Download"){m.saveOfflineCopy(song)}
+                } else if(target.track.isRemoteTrack)SongAction(RecordIcons.Download,"Download"){m.saveOfflineCopy(song)}
                 if(!downloaded && m.failedDownloads.any{it.id==song.id})m.downloadError?.let { Text(it,color=Muted,fontSize=12.sp,modifier=Modifier.padding(start=49.dp)) }
             }
             SongAction(RecordIcons.Bookmark,if(m.isPinned(song))"Remove from Speed Dial" else "Pin to Speed Dial"){m.toggleSpeedDial(song);dismiss()}

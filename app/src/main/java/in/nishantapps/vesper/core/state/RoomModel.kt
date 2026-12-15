@@ -1780,14 +1780,24 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     }
     internal var downloadedIds by mutableStateOf(prefs.getStringSet("downloaded_audio",emptySet())!!.toSet()); private set
     /** Source song id → saved copy id, so a song that already has an offline copy isn't duplicated. */
-    private var downloadSources:Map<String,String> = runCatching {
+    private var downloadSources by mutableStateOf(runCatching {
         val obj=JSONObject(prefs.getString("downloaded_sources","{}")!!)
         obj.keys().asSequence().associateWith { obj.getString(it) }
-    }.getOrDefault(emptyMap())
+    }.getOrDefault(emptyMap()))
     internal var downloadedSourceIds by mutableStateOf(downloadSources.filterValues {
         it in downloadedIds && savedAudioFile(File(app.noBackupFilesDir,"downloads"),it)!=null
     }.keys); private set
-    internal val downloadedRecords get()=localRecords.filter { it.id in downloadedIds }
+    // Keep managed copy IDs for integrity checks, deletion and offline playback.
+    internal val managedCopyRecords get()=localRecords.filter { it.id in downloadedIds }
+    internal val appDownloadedIds get()=appDownloadIds(downloadedIds,downloadSources)
+    internal val downloadedRecords get():List<Record> {
+        val ids=appDownloadedIds
+        return localRecords.filter { it.id in ids }
+    }
+    internal val deviceRecords get():List<Record> {
+        val ids=appDownloadedIds
+        return localRecords.filterNot { it.id in ids }
+    }
 
     // ---- Download state ----------------------------------------------------
     internal var downloadTasks by mutableStateOf<List<DownloadTask>>(emptyList()); private set
@@ -1899,10 +1909,10 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     internal fun saveOfflineCopy(song:Record,trigger:DownloadTrigger=DownloadTrigger.MANUAL,collection:String?=null) {
         if(!FeatureFlags.DOWNLOADS)return
         val t=song.tracks.singleOrNull() ?: return
-        if(song.id in downloadedIds || song.id in downloadedSourceIds){message="Already in Downloads";return}
-        if(!t.isRemoteTrack && !t.uri.startsWith("content://") && !t.uri.startsWith("file://")) {
+        if(!t.isRemoteTrack) {
             message="This song is already on your device.";return
         }
+        if(song.id in downloadedIds || song.id in downloadedSourceIds){message="Already in Downloads";return}
         val task=DownloadTask(UUID.randomUUID().toString(),song.title,song.artist,
             if(t.isRemoteTrack)t.id else t.uri,song.id,t.artUri ?: song.artUri,downloadQuality,
             if(t.isRemoteTrack)playbackScope(app) else null,trigger=trigger,collection=collection,
@@ -2709,13 +2719,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
             saveOfflineCopy(record,DownloadTrigger.LIKED)
     }
 
-    fun importAudio(uri: Uri, downloaded:Boolean=false) {
-        if(downloaded) {
-            if(!FeatureFlags.DOWNLOADS)return
-            runCatching{app.contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)}
-            DownloadQueue.enqueue(app,DownloadTask(UUID.randomUUID().toString(),"Saving audio","",uri.toString(),null,null,downloadQuality,null))
-            return
-        }
+    fun importAudio(uri: Uri) {
         viewModelScope.launch {
             val record=withContext(Dispatchers.IO) { runCatching {
                 app.contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)

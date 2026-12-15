@@ -69,6 +69,15 @@ internal fun downloadKey(uri:String,scope:String?):String = when {
     else -> "link:"+uri.trim()
 }
 
+/** Managed files include old device imports. Only network-origin copies belong in Downloads.
+ * Historical registrations use yt-song or link source keys; local source keys and
+ * source-less saved copies came from device audio. Do not delete or move their files. */
+internal fun appDownloadIds(managedIds:Set<String>,sources:Map<String,String>):Set<String> =
+    sources.asSequence().filter { (key,id) ->
+        id in managedIds && (key.startsWith("link:https://") ||
+            (key.startsWith("yt-song-") && key.removePrefix("yt-song-").matches(REMOTE_TRACK_ID)))
+    }.map { it.value }.toSet()
+
 /** A song already saved (or already queued) must never be downloaded twice. */
 internal fun isDuplicateDownload(task:DownloadTask,tasks:List<DownloadTask>,downloadedSources:Set<String>,downloadedIds:Set<String>):Boolean =
     (task.source!=null && task.source in downloadedSources) || task.id in downloadedIds ||

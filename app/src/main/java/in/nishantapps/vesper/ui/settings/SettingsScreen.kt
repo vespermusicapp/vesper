@@ -1,10 +1,10 @@
 package `in`.nishantapps.vesper.ui.settings
 
 import `in`.nishantapps.vesper.BuildConfig
-import `in`.nishantapps.vesper.integrations.*
+import `in`.nishantapps.vesper.integrations.AssistantAccess
+import vesper.appfunctions.AppFunctionAvailability
 import androidx.compose.ui.platform.LocalContext
 import android.os.Build
-import kotlinx.coroutines.launch
 import `in`.nishantapps.vesper.core.model.*
 import `in`.nishantapps.vesper.core.state.*
 import `in`.nishantapps.vesper.data.downloads.formatBytes
@@ -134,26 +134,23 @@ internal fun SettingsScreen(
                 var enabled by remember { mutableStateOf(AssistantAccess.enabled(context)) }
                 var syncing by remember { mutableStateOf(false) }
                 var status by remember { mutableStateOf("") }
-                val scope=rememberCoroutineScope()
-                fun sync(value:Boolean) {
-                    AssistantAccess.setEnabled(context,value)
-                    enabled=value
+                // Revocation takes effect immediately at the service gate, even if
+                // the OS metadata index is busy. Reconcile on every settings visit.
+                LaunchedEffect(enabled) {
                     syncing=true
-                    scope.launch {
-                        try {
-                            status=if(AppFunctionAvailability.synchronize(context)) {
-                                if(value)"Available to authorized Android assistants." else "AI access disabled."
-                            } else "Android registration is not ready. Reopen Settings to retry."
-                        } finally { syncing=false }
-                    }
-                }
-                LaunchedEffect(Unit) {
-                    if(enabled)sync(true)
+                    try {
+                        status=if(AppFunctionAvailability.synchronize(context)) {
+                            if(enabled)"Available to authorized Android assistants." else "AI access disabled."
+                        } else "Android registration is not ready. Reopen Settings to retry."
+                    } finally { syncing=false }
                 }
                 SettingsGroup("AI & integrations") {
                     SettingsToggle("AI playback access",
                         "Allow supported Android assistants to control playback and read the current queue.",
-                        enabled) { value -> if(!syncing)sync(value) }
+                        enabled) { value ->
+                            AssistantAccess.setEnabled(context,value)
+                            enabled=value
+                        }
                     Text(if(syncing)"Updating Android registration…" else status.ifBlank {
                         "Off by default. No account credentials or listening history are shared."
                     },Modifier.padding(horizontal=15.dp,vertical=10.dp),color=Muted,fontSize=12.sp)

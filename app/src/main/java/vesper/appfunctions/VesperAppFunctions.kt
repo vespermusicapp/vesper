@@ -1,10 +1,13 @@
-package `in`.nishantapps.vesper.integrations
+package vesper.appfunctions
 
 import android.content.Context
 import androidx.annotation.RequiresApi
 import androidx.appfunctions.*
 import androidx.media3.common.Player
 import `in`.nishantapps.vesper.playback.playbackScope
+import `in`.nishantapps.vesper.integrations.AssistantAccess
+import `in`.nishantapps.vesper.integrations.PlaybackFunctionBridge
+import `in`.nishantapps.vesper.integrations.assistantQueueRange
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -108,7 +111,7 @@ abstract class BaseVesperAppFunctionService:AppFunctionService() {
 @RequiresApi(36)
 internal object AppFunctionAvailability {
     private val ids=listOf("getNowPlaying","getQueue","resumePlayback","pausePlayback","nextTrack","previousTrack")
-        .map { "in.nishantapps.vesper.integrations.BaseVesperAppFunctionService#"+it }
+        .map { "vesper.appfunctions.BaseVesperAppFunctionService#"+it }
     fun supported(context:Context)=AppFunctionManager.getInstance(context)!=null
     suspend fun synchronize(context:Context):Boolean {
         val manager=AppFunctionManager.getInstance(context) ?: return false

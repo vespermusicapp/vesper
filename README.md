@@ -188,7 +188,7 @@ Choose a spinning vinyl record, a timeless classic player or an immersive layout
 3. Open the downloaded APK and follow Android's installation confirmation.
 4. Launch Vesper and start listening.
 
-You can also import your own audio through **Library → Add to library → Upload music**.
+You can also import your own audio through **Library → Add to library → Import music**.
 
 Vesper supports in-app update downloads. Downloaded updates are verified before Android presents the installation confirmation.
 

@@ -238,7 +238,6 @@ internal fun RecordRoom(m:RoomModel,updates:UpdateController) {
 @Composable
 private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedFluid?,updates:UpdateController) {
     val audio=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){ it?.let { uri->m.importAudio(uri) } }
-    val offlineAudio=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){ it?.let { uri->m.importAudio(uri,downloaded=true) } }
     val playlistImport=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(m::importPlaylistFile) }
     var exportId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     val exportJson=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
@@ -591,8 +590,6 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
                                 Screen.SEARCH -> SearchScreen(m,searchScroll,if(searchKeyboardVisible)0.dp else chromeClearance,topClearance)
                                 Screen.LIBRARY -> LibraryScreen(m,libraryScroll,{sheet="Add to library"},chromeClearance,topClearance,
                                     onLayout={target->libraryLayoutTarget=target;sheet="Library layout"},
-                                    importDownload={offlineAudio.launch(arrayOf("audio/*"))},downloadAudio={m.clearDownloadError();sheet="Download audio"},
-                                    manageDownloads={sheet="Downloads"},
                                     clearHistory={sheet="Clear listening history"},
                                     refreshPlaylists={sheet="Sync playlists"},openMixes={sheet="Made for you"})
                                 Screen.BROWSE -> BrowseScreen(m,browseScroll,chromeClearance,topClearance)
@@ -762,7 +759,7 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
                 "sheet:Download audio" -> if(FeatureFlags.DOWNLOADS)DownloadAudioContent(m) {sheet=null}
                 "sheet:Downloads" -> if(FeatureFlags.DOWNLOADS)DownloadsManagerContent(m,
                     onDownloadAudio={m.clearDownloadError();sheet="Download audio"},
-                    onImport={sheet=null;offlineAudio.launch(arrayOf("audio/*"))},onClose={sheet=null})
+                    onClose={sheet=null})
                 "sheet:Add to playlist" -> playlistSong?.let { target ->
                     Box(Modifier.fillMaxWidth()) {
                         AddToPlaylistContent(m,target,onNew={sheet="New playlist"},onDone={sheet=null})

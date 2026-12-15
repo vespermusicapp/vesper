@@ -4,6 +4,12 @@ Notable user-facing changes to Vesper are recorded here. Versions follow the app
 
 ## [Unreleased]
 
+### Library
+- Separate in-app network downloads from imported device music, and simplify the Downloads section.
+
+### Experimental integrations
+- Opt-in Android AppFunctions for the existing playback session: current track, upcoming queue, resume, pause, next and previous. Requires a supported Android 16+ device and an authorized assistant.
+
 ## [0.2.5.0] — 2026-12-14
 
 ### Performance and startup

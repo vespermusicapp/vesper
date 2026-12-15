@@ -115,12 +115,12 @@ internal fun libraryGroups(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun LibraryScreen(m:RoomModel,scroll:LazyListState,openAddMenu:()->Unit,bottomClearance:Dp,topClearance:Dp,onLayout:(LibraryLayoutTarget)->Unit,importDownload:()->Unit,downloadAudio:()->Unit,manageDownloads:()->Unit,clearHistory:()->Unit,refreshPlaylists:()->Unit,openMixes:()->Unit) {
+internal fun LibraryScreen(m:RoomModel,scroll:LazyListState,openAddMenu:()->Unit,bottomClearance:Dp,topClearance:Dp,onLayout:(LibraryLayoutTarget)->Unit,clearHistory:()->Unit,refreshPlaylists:()->Unit,openMixes:()->Unit) {
     val filter=m.libraryFilter.takeUnless{!FeatureFlags.DOWNLOADS && it==LibraryFilter.DOWNLOADS} ?: LibraryFilter.ALL
     val layouts=m.libraryViews
     val saved=m.records.filter { it.id in m.liked }
     val groups=libraryGroups(m.nativePlaylistRecords+m.remoteLikedPlaylists,saved,
-        if(FeatureFlags.DOWNLOADS && filter==LibraryFilter.ALL)m.localRecords.filterNot { it.id in m.downloadedIds } else m.localRecords,filter)
+        if(FeatureFlags.DOWNLOADS)m.deviceRecords else m.localRecords,filter)
     val history=m.listeningHistory
     val downloads=m.downloadedRecords
     val preview=filter==LibraryFilter.ALL
@@ -251,14 +251,18 @@ internal fun LibraryScreen(m:RoomModel,scroll:LazyListState,openAddMenu:()->Unit
                 if(showDownloads) {
                     item("downloads-heading") {
                         LibraryHeading("Downloads",downloads.size,
-                            onLayout={onLayout(LibraryLayoutTarget.DOWNLOADS)},
+                            onLayout=if(downloads.isNotEmpty()) {{onLayout(LibraryLayoutTarget.DOWNLOADS)}} else null,
                             onViewAll=if(preview && downloads.isNotEmpty()) {{m.libraryFilter=LibraryFilter.DOWNLOADS}} else null)
                     }
-                    if(downloads.isNotEmpty())libraryLayoutItems(LibraryGroup(LibraryLayoutTarget.DOWNLOADS,
-                        libraryPage(downloads,preview,page)),
-                        layouts.layout(LibraryLayoutTarget.DOWNLOADS),m)
-                    item("downloads-actions") {
-                        DownloadsSection(m,manage=manageDownloads,onDownloadAudio=downloadAudio,onImport=importDownload)
+                    if(downloads.isEmpty()) {
+                        item("downloads-empty") {
+                            Text("No downloads",Modifier.fillMaxWidth().padding(horizontal=4.dp,vertical=12.dp),
+                                color=Muted,fontSize=14.sp)
+                        }
+                    } else {
+                        libraryLayoutItems(LibraryGroup(LibraryLayoutTarget.DOWNLOADS,
+                            libraryPage(downloads,preview,page)),
+                            layouts.layout(LibraryLayoutTarget.DOWNLOADS),m)
                     }
                 }
                 // Keep the sync action available even with no playlists yet.
@@ -293,6 +297,13 @@ internal fun LibraryScreen(m:RoomModel,scroll:LazyListState,openAddMenu:()->Unit
                     if(visible.isNotEmpty())libraryLayoutItems(group.copy(records=visible),layouts.layout(group.target),m)
 
                 }
+                if((preview || filter==LibraryFilter.DEVICE) && groups.none { it.target==LibraryLayoutTarget.DEVICE }) {
+                    item("device-empty-heading") { LibraryHeading(LibraryLayoutTarget.DEVICE.label,0) }
+                    item("device-empty") {
+                        Text("No music on device",Modifier.fillMaxWidth().padding(horizontal=4.dp,vertical=12.dp),
+                            color=Muted,fontSize=14.sp)
+                    }
+                }
                 if(!preview && lastPage>0)item("library-pagination") {
                     Row(Modifier.fillMaxWidth().padding(vertical=10.dp),verticalAlignment=Alignment.CenterVertically,
                         horizontalArrangement=Arrangement.SpaceBetween) {
@@ -301,7 +312,7 @@ internal fun LibraryScreen(m:RoomModel,scroll:LazyListState,openAddMenu:()->Unit
                         GlassActionButton(enabled=page<lastPage,onClick={page++}){Text("Next")}
                     }
                 }
-                if(groups.isEmpty() && !waiting && !showHistory && !showDownloads) {
+                if(groups.isEmpty() && !waiting && !showHistory && !showDownloads && filter!=LibraryFilter.DEVICE) {
                     item("empty") {
                         val title=when(filter) {
                             LibraryFilter.HISTORY,LibraryFilter.DOWNLOADS,LibraryFilter.ALL -> "Your library is empty"
@@ -484,6 +495,6 @@ internal fun LibraryAddContent(onCreate:()->Unit,onImportPlaylist:()->Unit,onUpl
         LibraryShortcut(RecordIcons.File,"Import playlist","Open a Vesper JSON, M3U or M3U8 file.",
             if(importBusy)null else onImportPlaylist)
         if(FeatureFlags.DOWNLOADS)LibraryShortcut(RecordIcons.Download,"Download audio","Save a direct audio-file link.",onDownload)
-        LibraryShortcut(RecordIcons.Note,"Upload music","Choose an audio file from your device.",onUpload)
+        LibraryShortcut(RecordIcons.Note,"Import music","Add an audio file to On your device.",onUpload)
     }
 }
