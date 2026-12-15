@@ -4,6 +4,9 @@ Notable user-facing changes to Vesper are recorded here. Versions follow the app
 
 ## [Unreleased]
 
+### Extensions
+- Experimental opt-in native UI extensions: import declarative JS/JSON files, preview, install, enable, reorder and remove them. Add Home and Library cards and reversible Home shelf changes without running arbitrary code.
+
 ### Library
 - Separate in-app network downloads from imported device music, and simplify the Downloads section.
 

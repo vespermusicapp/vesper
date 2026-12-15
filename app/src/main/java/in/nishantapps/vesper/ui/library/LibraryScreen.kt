@@ -8,6 +8,7 @@ import `in`.nishantapps.vesper.playback.history.*
 import `in`.nishantapps.vesper.ui.components.*
 import `in`.nishantapps.vesper.ui.home.*
 import `in`.nishantapps.vesper.ui.search.*
+import `in`.nishantapps.vesper.extensions.*
 
 import androidx.compose.foundation.*
 import org.json.JSONObject
@@ -124,6 +125,7 @@ internal fun LibraryScreen(m:RoomModel,scroll:LazyListState,openAddMenu:()->Unit
     val history=m.listeningHistory
     val downloads=m.downloadedRecords
     val preview=filter==LibraryFilter.ALL
+    val extensions=rememberExtensions()
     var page by remember(filter) { mutableIntStateOf(0) }
     var historyQuery by remember(m.youtubeAccountRevision){mutableStateOf("")}
     var historyKind by remember(m.youtubeAccountRevision){mutableStateOf(HistoryKind.ALL)}
@@ -302,6 +304,13 @@ internal fun LibraryScreen(m:RoomModel,scroll:LazyListState,openAddMenu:()->Unit
                     item("device-empty") {
                         Text("No music on device",Modifier.fillMaxWidth().padding(horizontal=4.dp,vertical=12.dp),
                             color=Muted,fontSize=14.sp)
+                    }
+                }
+                if(preview) for(extension in extensions.filter{it.enabled}) {
+                    for(card in extension.spec.cards.filter{it.slot==ExtensionSlot.LIBRARY}) {
+                        item("extension:"+extension.spec.id+":"+card.id) {
+                            ExtensionCardContent(extension,card,m)
+                        }
                     }
                 }
                 if(!preview && lastPage>0)item("library-pagination") {

@@ -26,6 +26,7 @@ import `in`.nishantapps.vesper.ui.player.share.ClipShareTarget
 import `in`.nishantapps.vesper.ui.playlists.*
 import `in`.nishantapps.vesper.ui.search.*
 import `in`.nishantapps.vesper.ui.settings.*
+import `in`.nishantapps.vesper.extensions.ExtensionManagerContent
 import `in`.nishantapps.vesper.ui.theme.*
 
 import android.content.Intent
@@ -630,7 +631,7 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
                                     account={sheet="YouTube Music account"},
                                     customize={m.navigate(Screen.HOME);homeEditing=true},
                                     playback={sheet="Playback settings"},resetHome={confirmHomeReset=true},
-                                    background={sheet="Background"},openInsights={sheet="Insights"},playerAppearance={sheet="Player layout"},miniAppearance={sheet="Mini-player style"},lyricsAppearance={sheet="Lyrics appearance"},replayTour={tour.replay();m.navigate(Screen.HOME)},checkUpdates={sheet="Software update"},changelog={sheet="Changelog"},playerSettings={sheet="Player settings"},downloads={sheet="Downloads"})
+                                    background={sheet="Background"},openInsights={sheet="Insights"},playerAppearance={sheet="Player layout"},miniAppearance={sheet="Mini-player style"},lyricsAppearance={sheet="Lyrics appearance"},replayTour={tour.replay();m.navigate(Screen.HOME)},checkUpdates={sheet="Software update"},changelog={sheet="Changelog"},playerSettings={sheet="Player settings"},downloads={sheet="Downloads"},extensions={sheet="Extensions"})
                             }
                         }
                     }
@@ -757,6 +758,7 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
                     })
                 }
                 "sheet:Download audio" -> if(FeatureFlags.DOWNLOADS)DownloadAudioContent(m) {sheet=null}
+                "sheet:Extensions" -> ExtensionManagerContent()
                 "sheet:Downloads" -> if(FeatureFlags.DOWNLOADS)DownloadsManagerContent(m,
                     onDownloadAudio={m.clearDownloadError();sheet="Download audio"},
                     onClose={sheet=null})

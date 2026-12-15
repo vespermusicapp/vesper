@@ -7,6 +7,7 @@ import `in`.nishantapps.vesper.data.home.*
 import `in`.nishantapps.vesper.playback.insights.*
 import `in`.nishantapps.vesper.ui.insights.MoodSessionDialog
 import `in`.nishantapps.vesper.ui.components.*
+import `in`.nishantapps.vesper.extensions.*
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -192,8 +193,10 @@ internal fun HomeScreen(m: RoomModel, state: LazyListState, about: () -> Unit, b
     val sections by remember(m) { derivedStateOf { homeSections(m) } }
     val byKey=remember(sections){sections.associateBy { it.homeKey() }}
     val keys=remember(sections){sections.map { it.homeKey() }}
-    val visible=remember(sections,options) {
-        options.ordered(keys).filterNot { it in options.hidden }.mapNotNull(byKey::get)
+    val extensions=rememberExtensions()
+    val visible=remember(sections,options,extensions,editing) {
+        val ordered=options.ordered(keys).filterNot { it in options.hidden }
+        (if(editing)ordered else extensionHomeOrder(ordered,extensions)).mapNotNull(byKey::get)
     }
     val lifecycle=LocalLifecycleOwner.current.lifecycle
     var restored by remember(viewport) { mutableStateOf(false) }
@@ -400,6 +403,13 @@ internal fun HomeScreen(m: RoomModel, state: LazyListState, about: () -> Unit, b
                 Text(if (sections.isEmpty()) "Nothing on the deck yet" else "All sections are hidden", color = Ink, fontSize = 19.sp)
                 if (!editing) Text(if (sections.isEmpty()) "Pull down to try again." else "Hold for 5 seconds to edit.",
                     color = Muted, fontSize = 13.sp)
+            }
+        }
+        if(!editing) for(extension in extensions.filter{it.enabled}) {
+            for(card in extension.spec.cards.filter{it.slot==ExtensionSlot.HOME}) {
+                item(key="extension:"+extension.spec.id+":"+card.id) {
+                    ExtensionCardContent(extension,card,m,Modifier.padding(horizontal=gutter))
+                }
             }
         }
         if (m.includesYouTube && m.homeContinuation != null) item(key = "home-more") {

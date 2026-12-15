@@ -28,7 +28,7 @@ import androidx.compose.ui.unit.sp
 @Composable
 internal fun SettingsScreen(
     m:RoomModel, scroll:ScrollState, topClearance:Dp,bottomClearance:Dp,
-    account:()->Unit,customize:()->Unit,playback:()->Unit,resetHome:()->Unit,background:()->Unit,openInsights:()->Unit,playerAppearance:()->Unit,miniAppearance:()->Unit,lyricsAppearance:()->Unit,replayTour:()->Unit,checkUpdates:()->Unit,changelog:()->Unit,playerSettings:()->Unit,downloads:()->Unit
+    account:()->Unit,customize:()->Unit,playback:()->Unit,resetHome:()->Unit,background:()->Unit,openInsights:()->Unit,playerAppearance:()->Unit,miniAppearance:()->Unit,lyricsAppearance:()->Unit,replayTour:()->Unit,checkUpdates:()->Unit,changelog:()->Unit,playerSettings:()->Unit,downloads:()->Unit,extensions:()->Unit
 ) {
     val options=m.homePreferences
     Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal=20.dp)
@@ -156,6 +156,9 @@ internal fun SettingsScreen(
                     },Modifier.padding(horizontal=15.dp,vertical=10.dp),color=Muted,fontSize=12.sp)
                 }
             }
+        }
+        SettingsGroup("Extensions") {
+            SettingsLink("Manage extensions","Install and arrange native UI extensions",extensions)
         }
         SettingsGroup("Listening insights") {
             SettingsLink("Vesper Insights","Listening time, top songs, artists and albums",openInsights)
