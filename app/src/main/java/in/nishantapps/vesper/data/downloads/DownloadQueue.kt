@@ -71,7 +71,7 @@ internal object DownloadQueue {
 
     fun start(c:Context) {
         init(c)
-        if(tasks.value.none{it.ready})return
+        if(pausedAll.value || tasks.value.none{it.ready || (it.wifiHold && !it.paused && it.error==null)})return
         runCatching{ContextCompat.startForegroundService(c,Intent(c,DownloadService::class.java))}
             .onFailure{DownloadLog.failure("service_start_failed",it);error.value="Open Vesper to resume downloads."}
     }
@@ -217,10 +217,16 @@ internal object DownloadQueue {
         if(next!=tasks.value){update(c,next);DownloadLog.info("wifi_hold","count="+next.count{it.wifiHold})}
     }
 
-    @Synchronized fun releaseWifiHold(c:Context) {
-        val next=tasks.value.map{ if(it.wifiHold)it.copy(wifiHold=false) else it }
-        if(next!=tasks.value){update(c,next);DownloadLog.info("wifi_hold_released")}
-        if(next.any{it.ready})start(c)
+    @Synchronized fun reconcileNetworkHolds(c:Context,metered:Boolean) {
+        val next=`in`.nishantapps.vesper.playback.reconcileDownloadHolds(tasks.value,
+            `in`.nishantapps.vesper.playback.DataSaverPolicy.read(c),metered,wifiOnly(c))
+        if(next!=tasks.value)update(c,next)
+    }
+
+    fun releaseWifiHold(c:Context) {
+        init(c)
+        reconcileNetworkHolds(c,`in`.nishantapps.vesper.playback.meteredConnection(c))
+        start(c)
     }
 
     fun refreshStorage(c:Context) {

@@ -1,4 +1,6 @@
 package `in`.nishantapps.vesper.ui.components
+import `in`.nishantapps.vesper.ui.theme.LocalAppFont
+
 
 import `in`.nishantapps.vesper.ui.adaptive.adaptiveFocusOutline
 import androidx.compose.animation.core.*
@@ -34,7 +36,7 @@ internal fun GlassActionButton(onClick:()->Unit,modifier:Modifier=Modifier,enabl
         .adaptiveFocusOutline(20).clickable(interactionSource=interaction,indication=null,enabled=enabled,role=Role.Button,onClick=onClick)
         .padding(horizontal=14.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically,
         horizontalArrangement=Arrangement.Center) {
-        CompositionLocalProvider(LocalContentColor provides Ink,LocalTextStyle provides TextStyle(
+        CompositionLocalProvider(LocalContentColor provides Ink,LocalTextStyle provides TextStyle(fontFamily=LocalAppFont.current,
             fontSize=14.sp,fontWeight=FontWeight.Medium)) { content() }
     }
 }
@@ -52,7 +54,7 @@ internal fun GlassChoiceChip(selected:Boolean,onClick:()->Unit,label:@Composable
         .semantics{this.selected=selected}.padding(horizontal=10.dp,vertical=8.dp),
         horizontalArrangement=Arrangement.Center,verticalAlignment=Alignment.CenterVertically) {
         CompositionLocalProvider(LocalContentColor provides if(selected)accent else Ink,
-            LocalTextStyle provides TextStyle(fontSize=13.sp,fontWeight=FontWeight.Medium)) {
+            LocalTextStyle provides TextStyle(fontFamily=LocalAppFont.current,fontSize=13.sp,fontWeight=FontWeight.Medium)) {
             if(leadingIcon!=null){leadingIcon();Spacer(Modifier.width(6.dp))}
             label()
         }
@@ -68,14 +70,14 @@ internal fun GlassTextField(value:String,onValueChange:(String)->Unit,modifier:M
     val color=if(isError)Color(0xffffaaa8) else Ink
     Column(modifier,verticalArrangement=Arrangement.spacedBy(4.dp)) {
         if(label!=null)CompositionLocalProvider(LocalContentColor provides Muted,
-            LocalTextStyle provides TextStyle(fontSize=12.sp)){label()}
+            LocalTextStyle provides TextStyle(fontFamily=LocalAppFont.current,fontSize=12.sp)){label()}
         BasicTextField(value,onValueChange,Modifier.fillMaxWidth().glass(18,if(isError)1.4f else .85f),
             singleLine=singleLine,minLines=minLines,maxLines=maxLines,keyboardOptions=keyboardOptions,
-            textStyle=TextStyle(color=color,fontSize=15.sp),cursorBrush=SolidColor(Accent),
+            textStyle=TextStyle(fontFamily=LocalAppFont.current,color=color,fontSize=15.sp),cursorBrush=SolidColor(Accent),
             decorationBox={field->
                 Row(Modifier.fillMaxWidth().heightIn(min=48.dp).padding(horizontal=13.dp,vertical=10.dp),
                     verticalAlignment=Alignment.CenterVertically) {
-                    CompositionLocalProvider(LocalContentColor provides Muted,LocalTextStyle provides TextStyle(fontSize=14.sp)) {
+                    CompositionLocalProvider(LocalContentColor provides Muted,LocalTextStyle provides TextStyle(fontFamily=LocalAppFont.current,fontSize=14.sp)) {
                         if(leadingIcon!=null){leadingIcon();Spacer(Modifier.width(9.dp))}
                         Box(Modifier.weight(1f)) {
                             if(value.isEmpty() && placeholder!=null)placeholder()

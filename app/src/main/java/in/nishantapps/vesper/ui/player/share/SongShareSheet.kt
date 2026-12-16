@@ -9,7 +9,20 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.widget.Toast
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -22,18 +35,23 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import `in`.nishantapps.vesper.core.model.Record
 import `in`.nishantapps.vesper.core.model.isRemoteTrack
-import `in`.nishantapps.vesper.ui.components.RecordIcons
+import `in`.nishantapps.vesper.ui.components.*
+import `in`.nishantapps.vesper.ui.adaptive.adaptiveFocusOutline
+import `in`.nishantapps.vesper.ui.localization.uiText
 
 internal fun songShareLink(song:Record,position:Long,atTime:Boolean):String? {
     val id=song.tracks.singleOrNull()?.takeIf{it.isRemoteTrack}?.id?.removePrefix("yt-track-") ?: return null
@@ -41,28 +59,27 @@ internal fun songShareLink(song:Record,position:Long,atTime:Boolean):String? {
     return "https://music.youtube.com/watch?v=$id"+if(atTime && position>=1000)"&t=${position/1000}s" else ""
 }
 
-internal data class ClipShareTarget(val component:ComponentName,val story:Boolean=false)
-private data class ShareDestination(val label:String,val component:ComponentName,val video:Boolean,val story:Boolean=false)
-
-private fun discoverShareDestinations(context:Context,hasLink:Boolean):List<ShareDestination> {
+internal data class ClipShareTarget(val component:ComponentName?,val story:Boolean=false,
+    val packageName:String?=component?.packageName)
+private fun ShareOption.component():ComponentName?=activityName?.let{ComponentName(packageName,it)}
+private fun discoverShareDestinations(context:Context,hasLink:Boolean):List<ShareRoute> {
     val pm=context.packageManager
-    fun targets(action:String,mime:String,video:Boolean,story:Boolean=false):List<ShareDestination> {
+    fun targets(action:String,mime:String,kind:ShareKind):List<ShareRoute> {
         val probe=Intent(action).setType(mime)
-        if(story)probe.setPackage("com.instagram.android")
+        if(kind==ShareKind.INSTAGRAM_STORY)probe.setPackage("com.instagram.android")
         return pm.queryIntentActivities(probe,PackageManager.MATCH_DEFAULT_ONLY).mapNotNull { result ->
             val info=result.activityInfo ?: return@mapNotNull null
             if(!info.exported || !info.enabled || !info.applicationInfo.enabled || info.packageName==context.packageName ||
                 (!info.permission.isNullOrEmpty() && context.checkSelfPermission(info.permission)!=PackageManager.PERMISSION_GRANTED))return@mapNotNull null
-            val label=if(story)"Stories" else result.loadLabel(pm).toString().ifBlank { info.applicationInfo.loadLabel(pm).toString() }
-            ShareDestination(label,ComponentName(info.packageName,info.name),video,story)
-        }.distinctBy { it.component }
+            val appLabel=info.applicationInfo.loadLabel(pm).toString().ifBlank{info.packageName}
+            val activityLabel=result.loadLabel(pm).toString().ifBlank{appLabel}
+            ShareRoute(info.packageName,info.name,appLabel,activityLabel,kind)
+        }
     }
-    val links=if(hasLink)targets(Intent.ACTION_SEND,"text/plain",false) else emptyList()
-    val videos=targets(Intent.ACTION_SEND,"video/mp4",true)
-    val stories=targets("com.instagram.share.ADD_TO_STORY","video/mp4",true,true)
-    return (links+videos.filter { video->links.none { it.component==video.component } }+stories)
-        .distinctBy { Triple(it.component,it.video,it.story) }
-        .sortedWith(compareBy<ShareDestination>({it.label.lowercase()},{it.component.flattenToString()}))
+    val links=if(hasLink)targets(Intent.ACTION_SEND,"text/plain",ShareKind.LINK) else emptyList()
+    val videos=targets(Intent.ACTION_SEND,"video/mp4",ShareKind.VIDEO)
+    val stories=targets("com.instagram.share.ADD_TO_STORY","video/mp4",ShareKind.INSTAGRAM_STORY)
+    return links+videos+stories
 }
 
 @Composable
@@ -72,12 +89,23 @@ internal fun SongShareSheet(song:Record,position:Long,onDismiss:()->Unit,onClip:
     var atTime by remember(song.id){mutableStateOf(false)}
     val link=songShareLink(song,position,atTime)
     val hasLink=link!=null
-    var destinations by remember(song.id,hasLink) { mutableStateOf(discoverShareDestinations(context,hasLink)) }
+    var destinations by remember(song.id,hasLink) { mutableStateOf<List<ShareRoute>>(emptyList()) }
+    var generation by remember { mutableIntStateOf(0) }
+    var loading by remember { mutableStateOf(true) }
+    var selectedPackage by remember(song.id){mutableStateOf<String?>(null)}
+    LaunchedEffect(context,song.id,hasLink,generation) {
+        loading=true
+        try {
+            destinations=withContext(Dispatchers.IO){discoverShareDestinations(context,hasLink)}
+        } catch(e:kotlinx.coroutines.CancellationException){throw e}
+        catch(_:Exception){destinations=emptyList()}
+        finally{loading=false}
+    }
     // Refresh on package changes while this sheet is open. No broad package visibility permission.
     DisposableEffect(context,song.id,hasLink) {
         val receiver=object:android.content.BroadcastReceiver() {
             override fun onReceive(ctx:Context?,intent:Intent?) {
-                destinations=discoverShareDestinations(context,hasLink)
+                generation++
             }
         }
         val filter=android.content.IntentFilter().apply {
@@ -89,65 +117,146 @@ internal fun SongShareSheet(song:Record,position:Long,onDismiss:()->Unit,onClip:
             androidx.core.content.ContextCompat.RECEIVER_EXPORTED)
         onDispose { context.unregisterReceiver(receiver) }
     }
-    fun send(component:ComponentName?=null) {
+    fun send(component:ComponentName?=null,packageName:String?=null) {
         val value=link ?: return
         val intent=Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,value)
         try {
-            context.startActivity(if(component==null)Intent.createChooser(intent,"Share song") else intent.setComponent(component))
+            val target=when {
+                component!=null->intent.setComponent(component)
+                packageName!=null->Intent.createChooser(intent.setPackage(packageName),"Share song")
+                else->Intent.createChooser(intent,"Share song")
+            }
+            context.startActivity(target)
             onDismiss()
         } catch(_:Exception) { Toast.makeText(context,"Sharing app unavailable",Toast.LENGTH_SHORT).show() }
     }
-    val quick=destinations.firstOrNull { !it.video && (it.label.equals("Quick Share",true)||it.label.equals("Nearby Share",true)) }
-    Column(Modifier.fillMaxWidth().background(Color(0xff222222)).padding(bottom=16.dp)) {
-        Box(Modifier.align(Alignment.CenterHorizontally).padding(top=4.dp,bottom=14.dp).width(38.dp).height(4.dp).clip(CircleShape).background(Color(0xff555555)))
-        Row(Modifier.fillMaxWidth().padding(horizontal=18.dp),verticalAlignment=Alignment.CenterVertically) {
-            Text("Share",fontSize=22.sp,fontWeight=FontWeight.Bold,color=Color.White)
-            Spacer(Modifier.weight(1f))
-            if(link!=null) {
-                Text("%d:%02d".format(position/60000,position/1000%60),color=Color.White,fontSize=15.sp)
-                Spacer(Modifier.width(12.dp))
-                Switch(atTime,{atTime=it},enabled=position>=1000,modifier=Modifier.semantics { contentDescription="Share at current playback time" },
-                    colors=SwitchDefaults.colors(checkedThumbColor=Color.White,checkedTrackColor=Color(0xff777777)))
+    val quick=destinations.firstOrNull { it.kind==ShareKind.LINK &&
+        (it.activityLabel.equals("Quick Share",true)||it.activityLabel.equals("Nearby Share",true)) }
+    val apps=remember(destinations,quick){groupShareRoutes(destinations.filter{it!=quick})}
+    val selected=apps.firstOrNull{it.packageName==selectedPackage}
+    LaunchedEffect(apps,loading) {
+        if(!loading && selectedPackage!=null && selected==null)selectedPackage=null
+    }
+    BackHandler(selected!=null){selectedPackage=null}
+    fun openOption(option:ShareOption) {
+        if(option.kind==ShareKind.LINK)send(option.component(),option.packageName)
+        else onClip(ClipShareTarget(option.component(),option.kind==ShareKind.INSTAGRAM_STORY,option.packageName))
+    }
+    // VesperSheet supplies the actual frosted material; do not cover it with
+    // another opaque panel. Keep the header fixed and the destinations scrollable.
+    Column(Modifier.fillMaxWidth().padding(bottom=20.dp)) {
+        Row(Modifier.fillMaxWidth().padding(start=24.dp,end=24.dp,top=8.dp,bottom=12.dp),
+            verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(14.dp)) {
+            Cover(song,Modifier.size(56.dp).clip(RoundedCornerShape(14.dp)),description=null)
+            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(5.dp)) {
+                Text(uiText("Share"),fontSize=24.sp,fontWeight=FontWeight.SemiBold,color=Ink)
+                Text(song.title,color=Muted,fontSize=13.sp,maxLines=2,overflow=TextOverflow.Ellipsis)
             }
         }
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal=10.dp,vertical=18.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-            for(dest in destinations.filter { it!=quick }) {
-                val image=remember(dest.component) { runCatching {
-                    val icon=pm.getActivityIcon(dest.component)
-                    Bitmap.createBitmap(128,128,Bitmap.Config.ARGB_8888).also { icon.setBounds(0,0,128,128);icon.draw(Canvas(it)) }.asImageBitmap()
-                }.getOrNull() }
-                Column(Modifier.width(79.dp).clip(RoundedCornerShape(12.dp)).clickable {
-                    if(dest.video)onClip(ClipShareTarget(dest.component,dest.story)) else send(dest.component)
-                }.padding(vertical=4.dp),horizontalAlignment=Alignment.CenterHorizontally) {
-                    if(image!=null)Image(image,null,Modifier.size(54.dp).clip(CircleShape))
-                    else Icon(RecordIcons.Share,null,Modifier.size(54.dp),tint=Color.White)
-                    Spacer(Modifier.height(8.dp))
-                    Text(dest.label,color=Color(0xffbbbbbb),fontSize=12.sp,maxLines=1)
+        Column(Modifier.weight(1f,fill=false).verticalScroll(rememberScrollState())) {
+        if(link!=null && position>=1000) {
+            Row(Modifier.fillMaxWidth().padding(start=24.dp,end=18.dp,top=2.dp,bottom=12.dp),
+                verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                Icon(RecordIcons.History,null,Modifier.size(21.dp),tint=Muted)
+                Text(uiText("Start at")+" "+ "%d:%02d".format(position/60000,position/1000%60),
+                    Modifier.weight(1f),color=if(atTime)Accent else Muted,fontSize=13.sp)
+                LiquidGlassSwitch(atTime,{atTime=it},Modifier.semantics{contentDescription="Share at current playback time"})
+            }
+        }
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal=20.dp,vertical=12.dp),
+            horizontalArrangement=Arrangement.spacedBy(14.dp)) {
+            for(app in apps) {
+                key(app.packageName) {
+                    val image=remember(app.packageName,generation) { runCatching {
+                        val icon=pm.getApplicationIcon(app.packageName)
+                        Bitmap.createBitmap(128,128,Bitmap.Config.ARGB_8888).also {
+                            icon.setBounds(0,0,128,128);icon.draw(Canvas(it))
+                        }.asImageBitmap()
+                    }.getOrNull() }
+                    ShareDestinationTile(app.label,selected=selectedPackage==app.packageName,onClick={
+                        selectedPackage=if(selectedPackage==app.packageName)null else app.packageName
+                    }) {
+                        if(image!=null)Image(image,null,Modifier.size(52.dp).clip(CircleShape))
+                        else Icon(SongMenuIcons.Share,null,Modifier.size(30.dp),tint=Ink)
+                    }
                 }
             }
-            Column(Modifier.width(79.dp).clip(RoundedCornerShape(12.dp)).clickable{onClip(null)}.padding(vertical=4.dp),horizontalAlignment=Alignment.CenterHorizontally) {
-                Box(Modifier.size(54.dp).background(Color(0xff454545),CircleShape),contentAlignment=Alignment.Center){Icon(RecordIcons.Image,null,tint=Color.White)}
-                Spacer(Modifier.height(8.dp));Text("Music clip",fontSize=12.sp,color=Color(0xffbbbbbb))
+            ShareDestinationTile("Music clip",onClick={onClip(null)}) {
+                Icon(SongMenuIcons.MusicClip,null,Modifier.size(32.dp),tint=Ink)
             }
         }
-        HorizontalDivider(color=Color(0xff444444))
+        if(loading)LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal=24.dp),color=Accent)
+        AnimatedVisibility(selected!=null,enter=expandVertically()+fadeIn(),exit=shrinkVertically()+fadeOut()) {
+            val displayed=selected ?: return@AnimatedVisibility
+            Column(Modifier.fillMaxWidth()) {
+                HorizontalDivider(Modifier.padding(horizontal=24.dp,vertical=8.dp),color=Ink.copy(alpha=.075f))
+                Row(Modifier.fillMaxWidth().padding(start=26.dp,end=16.dp),
+                    verticalAlignment=Alignment.CenterVertically) {
+                    Text(displayed.label,Modifier.weight(1f),fontSize=17.sp,color=Ink,fontWeight=FontWeight.SemiBold)
+                    IconButton(onClick={selectedPackage=null}){Icon(SongMenuIcons.Close,"Close app options",tint=Muted)}
+                }
+                displayed.options.forEach { option ->
+                    val icon=when(option.kind){
+                        ShareKind.LINK->SongMenuIcons.Link
+                        ShareKind.VIDEO->SongMenuIcons.MusicClip
+                        ShareKind.INSTAGRAM_STORY->RecordIcons.Image
+                    }
+                    // The activity label is provided by the receiving app. Include the
+                    // payload type where the same activity accepts both link and video.
+                    val label=if(option.generic)option.label else option.label+
+                        if(option.kind==ShareKind.LINK)" · Link" else " · Clip"
+                    ShareRow(label,icon,subtitle=if(option.generic)"Choose destination in ${displayed.label}" else null) {
+                        openOption(option)
+                    }
+                }
+            }
+        }
+        HorizontalDivider(Modifier.padding(horizontal=24.dp,vertical=12.dp),color=Ink.copy(alpha=.075f))
         if(link!=null) {
-            ShareRow("Copy link",RecordIcons.File) {
+            ShareRow("Copy link",SongMenuIcons.Link) {
                 context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Song link",link))
                 Toast.makeText(context,"Link copied",Toast.LENGTH_SHORT).show();onDismiss()
             }
-            if(quick!=null)ShareRow("Quick Share",RecordIcons.Sync){send(quick.component)}
-            ShareRow("Share with other apps",RecordIcons.Share){send()}
+            if(quick!=null)ShareRow("Quick Share",SongMenuIcons.QuickShare){send(ComponentName(quick.packageName,quick.activityName))}
+            ShareRow("Share with other apps",SongMenuIcons.ShareExternal){send()}
         }
-        ShareRow("Create music clip",RecordIcons.Image){onClip(null)}
+        ShareRow("Create music clip",SongMenuIcons.MusicClip){onClip(null)}
+        }
     }
 }
 
-@Composable private fun ShareRow(label:String,icon:ImageVector,action:()->Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick=action).padding(horizontal=18.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically) {
-        Box(Modifier.size(48.dp).background(Color(0xff404040),CircleShape),contentAlignment=Alignment.Center) {
-            Icon(icon,null,Modifier.size(25.dp),tint=Color.White)
+@Composable
+private fun ShareDestinationTile(label:String,selected:Boolean=false,onClick:()->Unit,content:@Composable ()->Unit) {
+    val interaction=remember{MutableInteractionSource()}
+    val pressed by interaction.collectIsPressedAsState()
+    val amount by animateFloatAsState(if(pressed)1f else 0f,spring(dampingRatio=.8f,stiffness=450f),label="share destination press")
+    Column(Modifier.width(82.dp).heightIn(min=100.dp).adaptiveFocusOutline(16).clip(RoundedCornerShape(16.dp))
+        .background(Ink.copy(alpha=if(selected).10f else .07f*amount))
+        .clickable(interactionSource=interaction,indication=null,role=Role.Button,onClick=onClick)
+        .padding(horizontal=3.dp,vertical=10.dp),horizontalAlignment=Alignment.CenterHorizontally,
+        verticalArrangement=Arrangement.spacedBy(10.dp)) {
+        Box(Modifier.size(52.dp).graphicsLayer{scaleX=1f-.10f*amount;scaleY=scaleX},
+            contentAlignment=Alignment.Center){content()}
+        Text(label,color=Muted,fontSize=12.sp,lineHeight=16.sp,textAlign=TextAlign.Center,maxLines=2,overflow=TextOverflow.Ellipsis)
+    }
+}
+
+@Composable private fun ShareRow(label:String,icon:ImageVector,subtitle:String?=null,action:()->Unit) {
+    val interaction=remember{MutableInteractionSource()}
+    val pressed by interaction.collectIsPressedAsState()
+    val amount by animateFloatAsState(if(pressed)1f else 0f,spring(dampingRatio=.85f,stiffness=450f),label="share action press")
+    Row(Modifier.fillMaxWidth().padding(horizontal=24.dp).heightIn(min=62.dp)
+        .adaptiveFocusOutline(12).clip(RoundedCornerShape(12.dp))
+        .background(Ink.copy(alpha=.065f*amount))
+        .clickable(interactionSource=interaction,indication=null,role=Role.Button,onClick=action)
+        .padding(horizontal=2.dp,vertical=16.dp),verticalAlignment=Alignment.CenterVertically) {
+        Box(Modifier.size(30.dp),contentAlignment=Alignment.Center) {
+            Icon(icon,null,Modifier.size(26.dp).graphicsLayer{scaleX=1f-.075f*amount;scaleY=scaleX},tint=Ink)
         }
-        Spacer(Modifier.width(14.dp));Text(label,color=Color.White,fontSize=17.sp)
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
+            Text(uiText(label),color=Ink,fontSize=16.sp,fontWeight=FontWeight.Medium)
+            if(subtitle!=null)Text(subtitle,color=Muted,fontSize=12.sp)
+        }
     }
 }

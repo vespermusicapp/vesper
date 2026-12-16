@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AppFunctionAppMetadata xmlns:appfn="http://schemas.android.com/apk/androidx.appfunctions"
+    appfn:instructions="Vesper is a music player. Read the current song or upcoming queue, pause, resume, and skip songs only when the user requests. Do not claim a song is playing until playback status confirms it. Functions require user opt-in and an existing playback session."/>

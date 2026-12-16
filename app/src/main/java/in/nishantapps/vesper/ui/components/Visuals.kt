@@ -45,6 +45,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -122,7 +123,7 @@ fun ProviderIcon(source: Source, modifier: Modifier = Modifier, color:Color=Ink)
 private data class CoverDisplay(val image: ImageBitmap?, val loading: Boolean)
 
 @Composable
-fun Cover(record:Record,modifier:Modifier=Modifier, description:String?=null, scale:ContentScale=ContentScale.Crop) {
+fun Cover(record:Record,modifier:Modifier=Modifier, description:String?=null, scale:ContentScale=ContentScale.Crop,decodeSize:Dp?=null) {
     if(record.art!=0) {
         Image(painterResource(record.art),description,modifier,contentScale=scale);return
     }
@@ -130,7 +131,7 @@ fun Cover(record:Record,modifier:Modifier=Modifier, description:String?=null, sc
     val uri=record.artUri?.takeIf { it.isNotBlank() }
     BoxWithConstraints(modifier,contentAlignment=Alignment.Center) {
         val edge=with(LocalDensity.current) {
-            artworkSizeBucket(maxOf(maxWidth.value,maxHeight.value).let {
+            artworkSizeBucket((decodeSize?.value ?: maxOf(maxWidth.value,maxHeight.value)).let {
                 if(it.isFinite()) (it*density).toInt() else 512
             })
         }
@@ -222,7 +223,7 @@ fun FluidAtmosphere(record:Record, active:Boolean, modifier:Modifier=Modifier) {
 }
 
 @Composable
-fun Vinyl(record: Record, spinning:Boolean, modifier:Modifier=Modifier, glow:Boolean=false,rotationOffset:Float=0f) {
+fun Vinyl(record: Record, spinning:Boolean, modifier:Modifier=Modifier, glow:Boolean=false,rotationOffset:Float=0f,artworkDecodeSize:Dp?=null) {
     var rotation by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(spinning) {
         if(spinning) {
@@ -247,7 +248,7 @@ fun Vinyl(record: Record, spinning:Boolean, modifier:Modifier=Modifier, glow:Boo
                 drawCircle(Brush.sweepGradient(listOf(Color.Transparent,Color.White.copy(alpha=.12f),Color.Transparent,Color.Transparent,Color.White.copy(alpha=.13f),Color.Transparent)))
             }
         }
-        Cover(record,Modifier.fillMaxSize(.45f).clip(CircleShape).graphicsLayer { rotationZ=rotation+rotationOffset })
+        Cover(record,Modifier.fillMaxSize(.45f).clip(CircleShape).graphicsLayer { rotationZ=rotation+rotationOffset },decodeSize=artworkDecodeSize)
         Box(Modifier.size(7.dp).background(Color(0xff18151b),CircleShape).border(1.dp,Color.White.copy(alpha=.15f),CircleShape))
     }
 }

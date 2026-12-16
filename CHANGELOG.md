@@ -4,6 +4,68 @@ Notable user-facing changes to Vesper are recorded here. Versions follow the app
 
 ## [Unreleased]
 
+### Account
+- Redesigned the existing YouTube Music connection as a dedicated native screen with provider origin, loading progress and contextual actions. Retains the original session verification and explicit account confirmation.
+
+### Settings
+- Full-height wide Settings sidebar, keyboard-safe scroll clearance and fixed-height search field.
+- Wide-window Settings uses a compact searchable category sidebar and independently scrolling details. Narrow windows retain the original navigation.
+
+### Tablet layout
+- Removed the floating player’s visible rim and redundant embedded footer wash; the player uses one continuous translucent surface with rounded corners.
+- Reuse the full customizable player inside the floating tablet card, including Classic, Vinyl and Immersive, gestures, actual audio quality and queue sheets. Balanced safe-area margins, soft glass shadow and footer clearance.
+- Tablet side player opens with artwork, hides queue/lyrics until requested, and smoothly reserves a bounded panel width. Both panes use the selected artwork-reactive or custom background. Wide Featured cards use square artwork and a capped text-and-cover layout.
+- Use the full window when no track is selected and on the dedicated player, album and Settings routes. The optional active side player uses shared Vesper transport controls, queue/lyrics tabs and a hide action, without a duplicate mini-player.
+
+### Library & settings
+- Added opt-in MediaStore music discovery with permission-aware, foreground refresh and stable track identities. Automatic discovery remains separate from manual imports and private downloads.
+- Added selectable portable JSON backup and previewable merge restore for supported preferences, native playlists, liked songs and optional song history. Account credentials, cached audio and local file paths are excluded.
+
+### Playback
+- Added bounded automatic recovery for recognized temporary remote playback failures, waiting for validated connectivity and preserving the queue, position and play intent. Includes a Settings toggle; account denials and other terminal failures are not retried by this policy.
+- Added opt-in, bounded in-memory reuse of eligible FLAC byte ranges across playback decks, requiring fresh authorized responses and strong representation validators. No FLAC disk cache; incompatible or unverified responses are not reused.
+- Added opt-in metered-network Data Saver with optional lower default streaming quality, reduced remote speculative work, deferred automatic lossless upgrades and liked/smart download holds. Manual choices and in-flight downloads remain supported.
+- Adaptive network-aware buffering and native playlist preload targets based on connection validation, metering, passive upstream read measurements, audio bitrate and playback speed. Settings toggle restores fixed buffering; local playback thresholds and selected quality are preserved.
+- Experimental, opt-in shared bounded audio-byte cache for eligible versioned progressive audio, reused by primary playback, preloading and crossfade. Configurable 128 MiB–1 GiB, off by default, clear controls, explicit freshness checks and cache-read counters. HLS, SABR, FLAC and temporary clip export retain their existing transports.
+- Fixed streaming cache response-header forwarding, added per-resource cleanup and byte-exact disk-failure fallback, and verified the shared cache using isolated Android instrumentation tests.
+
+### Home
+- Removed the About popup and information icon from Home. Settings → About is the dedicated app information page, with branding, version, project links, licensing and update controls.
+- Refined the Home and Library layout picker with distinct previews, accessible selection, press animations and a separate removal action. Automatic follows shelf defaults; mood and genre widgets support every concrete layout, with adaptive grids and safe partial pages.
+- Speed Dial, Recently played, Made for you and Mood sessions are opt-in widgets. Add them from Customize Home; existing explicit widget choices and pins are preserved on upgrade. Reset restores the new defaults.
+
+### Now playing
+- Swipe upcoming queue songs left or right to remove them. Retain the reorder grip and accessibility removal action; protect the current song and leave playlist editing unchanged.
+- Music clips now support up to 60 seconds, including reactive audio analysis. Lyrics-only exports use animated text and a subtle song-title watermark without artwork; Hybrid shows artwork and lyrics together throughout.
+- Refined music clip editor with compact icon controls and a Liquid Glass trim bar. Preview and MP4 share eased lyric scrolling, provider-timed word highlights, artwork-tinted backgrounds and cleaner story typography.
+- Group sharing by installed application, with dynamically discovered link, clip and supported story destinations; no duplicate app icons or guessed private activity names.
+- Share sheet inherits the frosted Vesper material, with artwork header, Liquid Glass timestamp switch, unboxed action icons and animated feedback. Dedicated link, external share and video icons, a separate timestamp row and more generous spacing. Android sharing targets remain intact.
+- Redesigned song options with a fixed artwork header, flat action strip, grouped actions, bold rounded Material Symbols and animated press/expand feedback. All existing actions remain accessible.
+- Replaced the Immersive metadata card with an edge-free smoky artwork-tinted wash extending down behind the controls.
+- Immersive player shows only Lyrics and Queue in the bottom mode selector.
+- Cleaner player controls with a prominent play/pause lens, flat secondary actions, icon-first player/lyrics/queue tabs with active-only labels, larger adaptive artwork and clearer track typography.
+- Refined track motion and stable artwork decode sizing during the artwork-to-lyrics transition. Compact codec-only quality badge and adaptive spacing around transport controls. Retains the vinyl seek wheel, immersive layout, gestures and existing playback behavior.
+
+### Languages
+- Initial offline localization for English, Hindi, Marathi and Spanish, with system default and Android per-app language support. Settings, navigation and selected Home, Library, Search and font-picker labels are translated; remaining screens use English.
+
+### Appearance
+- Optional Google Fonts picker with a searchable catalog, full license review before downloads, local license records and offline app typography. Refresh the full open-source Google Fonts catalog, including Noto families, without an API key; use the saved list offline.
+
+### Settings
+- Reorganized Settings into a searchable category directory and dedicated pages with quieter native rows. Existing settings, dialogs, playback and extension controls are preserved.
+- Refined Settings with bold rounded Material Symbols, unboxed category icons, stronger typography and animated press feedback.
+- Smooth directional Settings entry, category and Back transitions with independent page scroll positions and restored directory search. Existing animated option sheets remain available.
+
+### Extensions
+- Experimental opt-in native UI extensions: import declarative JS/JSON files, preview, install, enable, reorder and remove them. Add Home and Library cards and reversible Home shelf changes without running arbitrary code.
+
+### Library
+- Separate in-app network downloads from imported device music, and simplify the Downloads section.
+
+### Experimental integrations
+- Opt-in Android AppFunctions for the existing playback session: current track, upcoming queue, resume, pause, next and previous. Requires a supported Android 16+ device and an authorized assistant.
+
 ## [0.2.5.0] — 2026-12-14
 
 ### Performance and startup

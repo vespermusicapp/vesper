@@ -1,4 +1,6 @@
 package `in`.nishantapps.vesper.ui.settings
+import `in`.nishantapps.vesper.ui.localization.uiText
+
 
 import `in`.nishantapps.vesper.BuildConfig
 import `in`.nishantapps.vesper.data.updates.*
@@ -78,7 +80,7 @@ internal fun ChangelogContent(previousVersion:String?=null,automatic:Boolean=fal
                 if(!all && notes.isNotEmpty())GlassActionButton({all=true},Modifier.fillMaxWidth()){Text("View all versions")}
                 if(all && BuildConfig.DEBUG && previous!=null)GlassActionButton({all=false},Modifier.fillMaxWidth()){Text("Previous release preview")}
             }
-            GlassActionButton(onDone,Modifier.fillMaxWidth()){Text("Done")}
+            GlassActionButton(onDone,Modifier.fillMaxWidth()){Text(uiText("Done"))}
         }
     }
 }

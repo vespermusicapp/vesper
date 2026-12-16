@@ -9,6 +9,25 @@ import `in`.nishantapps.vesper.R
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
+import `in`.nishantapps.vesper.ui.adaptive.adaptiveFocusOutline
+import `in`.nishantapps.vesper.ui.localization.uiText
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -73,25 +92,23 @@ internal fun ShareClipContent(m:RoomModel,song:Record,storyTarget:ClipShareTarge
     var seconds by remember { mutableIntStateOf(15) }
     var mode by remember { mutableStateOf(ClipMode.BOTH) }
     var ratio by remember { mutableStateOf(ClipRatio.STORY) }
-    var consent by remember { mutableStateOf(false) }
     // Timed lyrics come automatically from the lyrics APIs (see
     // RoomModel.fetchClipLyrics). The user never uploads an LRC file.
     var apiCues by remember(song.id) { mutableStateOf<List<ClipCue>?>(null) }
-    var lyricsSource by remember(song.id) { mutableStateOf<String?>(null) }
     var lyricsLoading by remember(song.id) { mutableStateOf(true) }
-    LaunchedEffect(song.id,track.id) {
+    LaunchedEffect(song.id,track.id,m.youtubeAccountRevision) {
+        apiCues=null
         lyricsLoading=true
         try {
             val result=m.fetchClipLyrics(song,track)
-            apiCues=result.first.map { ClipCue(it.startOffsetMs,it.text) }
-            lyricsSource=result.second
+            apiCues=clipCues(result)
         } catch(e:CancellationException){throw e}
-        catch(e:Exception){apiCues=emptyList();lyricsSource=null}
+        catch(e:Exception){apiCues=emptyList()}
         finally { lyricsLoading=false }
     }
     val cues=apiCues.orEmpty()
     val needsLyrics=mode!=ClipMode.PLAYER
-    val length=minOf(seconds*1000L,duration)
+    val length=minOf(seconds*1000L,duration,MAX_CLIP_DURATION_MS).coerceAtLeast(0L)
     val maxStart=(duration-length).coerceAtLeast(0)
     val startMs=start.coerceIn(0,maxStart)
     val reactive=m.motionBackground && m.backgroundPreferences.mode.fluid
@@ -102,14 +119,14 @@ internal fun ShareClipContent(m:RoomModel,song:Record,storyTarget:ClipShareTarge
     var retryAudio by remember { mutableIntStateOf(0) }
     val accountRevision=m.youtubeAccountRevision
     val matching=analysis?.takeIf { it.start==startMs && it.length==length &&
-        it.revision==accountRevision && it.file.isFile && consent }
+        it.revision==accountRevision && it.file.isFile }
     val energyReady=matching!=null
     val energy=matching?.values.orEmpty()
     // One clipped AAC input for analysis, preview and final muxing. No full-track
     // copy, no new network extraction path, and no file in the Downloads library.
-    LaunchedEffect(sourceItem,startMs,length,reactive,prepared,consent,retryAudio,accountRevision) {
+    LaunchedEffect(sourceItem,startMs,length,reactive,prepared,retryAudio,accountRevision) {
         analysis?.file?.delete();analysis=null;analysisError=null
-        if(!prepared || length<=0 || !consent) { preparingAudio=false;return@LaunchedEffect }
+        if(!prepared || length<=0) { preparingAudio=false;return@LaunchedEffect }
         preparingAudio=true
         var temp:File?=null
         var retained=false
@@ -122,7 +139,7 @@ internal fun ShareClipContent(m:RoomModel,song:Record,storyTarget:ClipShareTarge
             val clipped=sourceItem.buildUpon().setClippingConfiguration(
                 MediaItem.ClippingConfiguration.Builder().setStartPositionMs(startMs)
                     .setEndPositionMs(startMs+length).build()).build()
-            val result=withTimeout(90_000L) { prepareClipAudio(context,clipped,remoteAudio,temp) }
+            val result=withTimeout(if(length>30_000L)150_000L else 90_000L) { prepareClipAudio(context,clipped,remoteAudio,temp) }
             require(temp.isFile && temp.length()>0 && result.audioMimeType!=null) { "No audio output" }
             // Prevent accidental use of an untrimmed source. The encoder may
             // add a little AAC padding, but the segment must be the requested length.
@@ -158,7 +175,7 @@ internal fun ShareClipContent(m:RoomModel,song:Record,storyTarget:ClipShareTarge
         }
     }
     val style=ClipStyle(song,m.playerLayout,m.backgroundPreferences,m.motionBackground,m.lyricsAppearance,mode,ratio,
-        startMs,length,duration,if(consent)cues else emptyList(),energy)
+        startMs,length,duration,cues,energy)
     var preview by remember { mutableStateOf<ExoPlayer?>(null) }
     var previewTime by remember { mutableLongStateOf(0L) }
     var image by remember { mutableStateOf<Bitmap?>(null) }
@@ -188,8 +205,11 @@ internal fun ShareClipContent(m:RoomModel,song:Record,storyTarget:ClipShareTarge
                     .setDataAndType(content,"video/mp4").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     .apply { clipData=ClipData.newRawUri("Vesper clip",content) }
                     else Intent(send)
-                target.component=storyTarget.component
-                try { context.startActivity(target) } catch(_:android.content.ActivityNotFoundException) {
+                val component=storyTarget.component
+                val destination=if(component!=null)target.setComponent(component)
+                    else if(storyTarget.packageName!=null)Intent.createChooser(target.setPackage(storyTarget.packageName),"Share music clip")
+                    else Intent.createChooser(target,"Share music clip")
+                try { context.startActivity(destination) } catch(_:android.content.ActivityNotFoundException) {
                     context.startActivity(Intent.createChooser(send,"Share music clip"))
                 } catch(_:SecurityException) {
                     context.startActivity(Intent.createChooser(send,"Share music clip"))
@@ -248,8 +268,9 @@ internal fun ShareClipContent(m:RoomModel,song:Record,storyTarget:ClipShareTarge
     // The preview uses the exact same renderer as the encoded video.
     LaunchedEffect(style,cover,prepared,preview) {
         if(!prepared || length<=0)return@LaunchedEffect
-        val renderer=withContext(Dispatchers.Default){ClipRender(style,cover,brand)}
+        val renderer=withContext(Dispatchers.Default){ClipRender(style,cover,brand,preview=true)}
         while(isActive) {
+            val frameStarted=android.os.SystemClock.elapsedRealtime()
             val player=preview
             val elapsed=(player?.currentPosition ?: 0L).coerceIn(0,length)
             previewTime=elapsed
@@ -257,7 +278,7 @@ internal fun ShareClipContent(m:RoomModel,song:Record,storyTarget:ClipShareTarge
             if(player==null)break
             if(player.playerError!=null) { error="Couldn't preview this clip.";stopPreview();break }
             if(player.playbackState==Player.STATE_ENDED || elapsed>=length) { stopPreview();break }
-            delay(66)
+            delay((33L-(android.os.SystemClock.elapsedRealtime()-frameStarted)).coerceAtLeast(1L))
         }
     }
     LaunchedEffect(export) {
@@ -270,71 +291,104 @@ internal fun ShareClipContent(m:RoomModel,song:Record,storyTarget:ClipShareTarge
     }
     fun mediaClip()=MediaItem.Builder().setUri(Uri.fromFile(requireNotNull(matching).file)).build()
     val busy=export!=null
-    val valid=prepared && energyReady && length>0 && consent && (mode!=ClipMode.LYRICS || (!lyricsLoading && cues.isNotEmpty()))
-    Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-        Text("Story card · ${m.backgroundPreferences.mode.label} · ${if(m.motionBackground)"Motion on" else "Motion off"}${if(isRemote)" · YouTube Music (streaming)" else ""}",color=Muted)
-        image?.let {
-            Box(Modifier.fillMaxWidth().heightIn(max=330.dp),contentAlignment=Alignment.Center) {
-                Image(it.asImageBitmap(),"Clip preview",Modifier.heightIn(max=330.dp).aspectRatio(ratio.w.toFloat()/ratio.h))
+    val valid=prepared && energyReady && length>0 && (mode!=ClipMode.LYRICS || (!lyricsLoading && cues.isNotEmpty()))
+    fun togglePreview() {
+        if(preview!=null)stopPreview()
+        else try {
+            if(m.playing)m.toggle()
+            preview=ExoPlayer.Builder(context).build().apply {
+                setMediaItem(mediaClip());prepare();playWhenReady=true
+            }
+        } catch(e:Exception){stopPreview();error="Couldn't preview this clip."}
+    }
+    fun time(ms:Long)="%d:%02d".format(ms/60000,ms/1000%60)
+    Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(14.dp)) {
+        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+            Cover(song,Modifier.size(46.dp).clip(RoundedCornerShape(12.dp)),description=null)
+            Column(Modifier.weight(1f)) {
+                Text(song.title,color=Ink,fontSize=16.sp,fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Ellipsis)
+                Text(song.artist,color=Muted,fontSize=12.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+            }
+            Text("720p · 30 fps",color=Muted,fontSize=11.sp)
+        }
+        Box(Modifier.fillMaxWidth().heightIn(min=100.dp,max=350.dp),contentAlignment=Alignment.Center) {
+            val bitmap=image
+            if(bitmap!=null) {
+                Image(bitmap.asImageBitmap(),"Clip preview",Modifier.heightIn(max=350.dp)
+                    .aspectRatio(ratio.w.toFloat()/ratio.h).clip(RoundedCornerShape(18.dp)))
+            } else if(error==null)CircularProgressIndicator(Modifier.size(28.dp),color=Accent)
+        }
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,
+            horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+            Text("${time(startMs)} – ${time(startMs+length)}",Modifier.weight(1f),color=Ink,fontSize=13.sp,fontWeight=FontWeight.Medium)
+            Text(time(duration),color=Muted,fontSize=12.sp)
+        }
+        LiquidGlassSeekBar(if(maxStart>0)startMs.toFloat()/maxStart else 0f,
+            {stopPreview();start=(it*maxStart).roundToLong()},onValueChangeFinished={},
+            enabled=!busy && maxStart>0,modifier=Modifier.fillMaxWidth(),compact=true,description="Clip start position")
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,
+            horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+            Icon(RecordIcons.History,"Clip duration",Modifier.size(22.dp),tint=Muted)
+            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                listOf(listOf(5,10,15),listOf(30,45,60)).forEach { durations ->
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                        durations.forEach { n ->
+                            ClipChoice(if(n==60)"1 min" else "${n}s",seconds==n,!busy,Modifier.weight(1f)){
+                                stopPreview();seconds=n
+                            }
+                        }
+                    }
+                }
             }
         }
-        if(!prepared && error==null)LinearProgressIndicator(Modifier.fillMaxWidth())
-        if(preparingAudio) {
-            LinearProgressIndicator(Modifier.fillMaxWidth())
-            Text("Preparing clip audio and background motion…",color=Muted)
-        }
-        analysisError?.let {
-            Text(it,color=MaterialTheme.colorScheme.error)
-            OutlinedButton(onClick={stopPreview();retryAudio++},enabled=!busy && !preparingAudio){Text("Retry audio preparation")}
-        }
-        if(reactive && energyReady && energy.isEmpty())Text("Audio decoded, but energy analysis failed; using gentle fluid motion.",color=Muted)
-        if(reactive && energyReady && energy.isNotEmpty())Text("Audio-reactive motion ready · ${energy.size} energy samples",color=Muted)
-        Text("Clip duration",color=Ink)
-        Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-            listOf(5,10,15,30).forEach { n ->
-                FilterChip(selected=seconds==n,onClick={stopPreview();seconds=n},enabled=!busy,label={Text("${n}s")})
-            }
-        }
-        fun time(ms:Long)="%d:%02d".format(ms/60000,ms/1000%60)
-        Text("${time(startMs)} – ${time(startMs+length)}  /  ${time(duration)}",color=Muted)
-        Slider(value=if(maxStart>0)startMs.toFloat()/maxStart else 0f,onValueChange={stopPreview();start=(it*maxStart).roundToLong()},enabled=!busy && maxStart>0)
-        Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(7.dp)) {
             ClipRatio.entries.forEach { value ->
-                FilterChip(selected=ratio==value,onClick={stopPreview();ratio=value},enabled=!busy,label={Text(value.label)})
+                ClipChoice(value.label,ratio==value,!busy,Modifier.weight(1f),ratio=value){stopPreview();ratio=value}
             }
         }
-        Row(horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(7.dp)) {
             ClipMode.entries.forEach { value ->
-                FilterChip(selected=mode==value,onClick={stopPreview();mode=value},enabled=!busy,label={Text(value.label)})
+                val icon=when(value){ClipMode.PLAYER->SongMenuIcons.Album;ClipMode.LYRICS->RecordIcons.Lyrics;ClipMode.BOTH->RecordIcons.Radio}
+                ClipChoice(value.label,mode==value,!busy,Modifier.weight(1f),icon=icon){stopPreview();mode=value}
             }
         }
         if(needsLyrics) {
-            Text(when {
-                lyricsLoading -> "Fetching timed lyrics from the lyrics API…"
-                cues.isEmpty() -> "No timed lyrics found. Hybrid can still export a clean story card."
-                else -> "${cues.size} timed lyric lines · from ${lyricsSource ?: "lyrics API"} · uses your lyrics appearance"
-            },color=Muted)
+            val hasWords=cues.any{it.words.isNotEmpty()}
+            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                if(lyricsLoading)CircularProgressIndicator(Modifier.size(16.dp),strokeWidth=2.dp,color=Accent)
+                else Icon(if(hasWords)RecordIcons.QualityWave else RecordIcons.Lyrics,null,Modifier.size(19.dp),tint=Muted)
+                Text(when {
+                    lyricsLoading->"Loading lyrics…"
+                    cues.isEmpty()->"No timed lyrics. Minimal and Hybrid remain available."
+                    hasWords->"Word-timed lyrics"
+                    else->"Line-timed lyrics"
+                },color=Muted,fontSize=12.sp)
+            }
         }
-        Row(verticalAlignment=Alignment.CenterVertically) {
-            Checkbox(checked=consent,onCheckedChange={stopPreview();consent=it},enabled=!busy)
-            Text("I have permission to share this audio, artwork and any included lyrics.",color=Muted)
+        if(preparingAudio) {
+            LinearProgressIndicator(Modifier.fillMaxWidth(),color=Accent)
+            Text("Preparing audio…",color=Muted,fontSize=12.sp)
         }
-        if(preview!=null)Text("Preview ${time(previewTime)} / ${time(length)}",color=Muted)
-        GlassActionButton(onClick={
-            if(preview!=null)stopPreview()
-            else try {
-                if(m.playing)m.toggle()
-                preview=ExoPlayer.Builder(context).build().apply {
-                    setMediaItem(mediaClip());prepare();playWhenReady=true
-                }
-            } catch(e:Exception){stopPreview();error="Couldn't preview this clip."}
-        },enabled=valid && !busy,modifier=Modifier.fillMaxWidth()) {Text(if(preview!=null)"Stop preview" else "Preview clip with audio")}
+        analysisError?.let {
+            Text(it,color=MaterialTheme.colorScheme.error,fontSize=12.sp)
+            GlassActionButton(onClick={stopPreview();retryAudio++},enabled=!busy && !preparingAudio){
+                Icon(RecordIcons.Sync,null,Modifier.size(18.dp));Spacer(Modifier.width(6.dp));Text("Retry")
+            }
+        }
+        if(preview!=null)Text("${time(previewTime)} / ${time(length)}",color=Muted,fontSize=12.sp)
         if(busy) {
-            LinearProgressIndicator(progress={progress/100f},modifier=Modifier.fillMaxWidth())
-            Text("Exporting video · ${progress}%",color=Muted)
-            OutlinedButton(onClick={cancelExport()}){Text("Cancel export")}
+            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                LinearProgressIndicator(progress={progress/100f},modifier=Modifier.weight(1f),color=Accent)
+                Text("${progress}%",color=Muted,fontSize=12.sp)
+                IconButton(onClick={cancelExport()}){Icon(SongMenuIcons.Close,"Cancel export",tint=Ink)}
+            }
         } else {
-            GlassActionButton(enabled=valid,modifier=Modifier.fillMaxWidth(),onClick={
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+            GlassActionButton(onClick={togglePreview()},enabled=valid,modifier=Modifier.width(58.dp)
+                .semantics{contentDescription=if(preview!=null)"Stop preview" else "Preview with audio"}) {
+                Icon(if(preview!=null)RecordIcons.Pause else RecordIcons.Play,null,Modifier.size(23.dp),tint=Ink)
+            }
+            GlassActionButton(enabled=valid,modifier=Modifier.weight(1f),onClick={
                 stopPreview();error=null;progress=0
                 try {
                     val dir=File(context.cacheDir,"shared-clips").apply{mkdirs()}
@@ -380,12 +434,46 @@ internal fun ShareClipContent(m:RoomModel,song:Record,storyTarget:ClipShareTarge
                     export=transformer
                     transformer.start(composition,output.absolutePath)
                 } catch(e:Exception){cancelExport();error="Couldn't start video export (${e.javaClass.simpleName})."}
-            }) {Text("Export & share MP4")}
+            }) {
+                Icon(SongMenuIcons.ShareExternal,null,Modifier.size(20.dp));Spacer(Modifier.width(8.dp))
+                Text("Export & share")
+            }
+            }
             completedFile?.takeIf{it.exists()}?.let{file ->
-                OutlinedButton(onClick={share(file)},modifier=Modifier.fillMaxWidth()){Text("Share last exported video")}
+                GlassActionButton(onClick={share(file)},modifier=Modifier.fillMaxWidth()){Icon(SongMenuIcons.Share,null,Modifier.size(18.dp));Spacer(Modifier.width(8.dp));Text("Share last clip")}
             }
         }
         error?.let{Text(it,color=MaterialTheme.colorScheme.error)}
-        Text("720p · 30 fps · H.264 video + AAC audio. Keep this sheet open until export finishes."+(if(isRemote)" Only the selected audio segment is prepared temporarily in private cache, not saved to Downloads." else ""),color=Muted,style=MaterialTheme.typography.bodySmall)
+        if(busy)Text("Keep this sheet open while exporting.",color=Muted,fontSize=12.sp)
+    }
+}
+
+@Composable
+private fun ClipChoice(label:String,active:Boolean,enabled:Boolean,modifier:Modifier=Modifier,
+                       icon:ImageVector?=null,ratio:ClipRatio?=null,onClick:()->Unit) {
+    val interaction=remember{MutableInteractionSource()}
+    val pressed by interaction.collectIsPressedAsState()
+    val amount by animateFloatAsState(if(pressed)1f else 0f,spring(dampingRatio=.82f,stiffness=450f),label="clip choice")
+    val tint=if(active)Accent else Muted
+    Column(modifier.heightIn(min=if(icon!=null || ratio!=null)64.dp else 44.dp)
+        .graphicsLayer{alpha=if(enabled)1f else .45f;scaleX=1f-.035f*amount;scaleY=scaleX}
+        .adaptiveFocusOutline(14).clip(RoundedCornerShape(14.dp))
+        .background(Ink.copy(alpha=if(active).10f else .035f+.045f*amount))
+        .semantics{selected=active}
+        .clickable(enabled=enabled,interactionSource=interaction,indication=null,role=Role.RadioButton,onClick=onClick)
+        .padding(horizontal=3.dp,vertical=9.dp),
+        horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
+        if(icon!=null)Icon(icon,null,Modifier.size(22.dp),tint=tint)
+        if(ratio!=null) {
+            val scale=24f/maxOf(ratio.w,ratio.h)
+            Box(Modifier.height(25.dp),contentAlignment=Alignment.Center) {
+                androidx.compose.foundation.Canvas(Modifier.size((ratio.w*scale).dp,(ratio.h*scale).dp)) {
+                    drawRoundRect(tint,cornerRadius=androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()),
+                        style=androidx.compose.ui.graphics.drawscope.Stroke(1.5.dp.toPx()))
+                }
+            }
+        }
+        if(icon!=null || ratio!=null)Spacer(Modifier.height(4.dp))
+        Text(uiText(label),color=if(active)Accent else Ink,fontSize=12.sp,fontWeight=FontWeight.Medium,maxLines=1)
     }
 }

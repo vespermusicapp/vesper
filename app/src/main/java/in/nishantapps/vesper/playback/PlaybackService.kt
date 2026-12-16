@@ -1,6 +1,7 @@
 package `in`.nishantapps.vesper.playback
 
 import `in`.nishantapps.vesper.*
+import `in`.nishantapps.vesper.integrations.PlaybackFunctionBridge
 import `in`.nishantapps.vesper.core.diagnostics.*
 import `in`.nishantapps.vesper.data.catalog.*
 import `in`.nishantapps.vesper.data.lossless.MonochromeMatchLog
@@ -30,7 +31,6 @@ import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.session.MediaSession
@@ -186,11 +186,14 @@ class PlaybackService : MediaSessionService() {
     private var deviceEqMonitor:DeviceEqMonitor?=null
     private var deviceEqObserver:((EqRouteSnapshot)->Unit)?=null
     private lateinit var crossfade:CrossfadeEngine
+    private var networkBuffers:BufferNetworkMonitor?=null
+    private var networkRecovery:NetworkRecovery?=null
     private var audioListener:android.content.SharedPreferences.OnSharedPreferenceChangeListener?=null
     private val checkpointHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val checkpoint = object : Runnable {
         override fun run() {
             session?.player?.let {
+                networkRecovery?.checkpoint()
                 publishActiveAudioQuality(it)
                 if(it.isPlaying)it.currentMediaItem?.mediaId?.let(::refreshMatchedCurrentTrack)
                 if(it.isPlaying) {
@@ -223,6 +226,10 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun logCatalogPlayback(player: androidx.media3.common.Player) {
+        if(networkBuffers?.savingData==true) {
+            catalogLogJob?.cancel();catalogLogJob=null;catalogLogItem=null
+            return
+        }
         if (!BuildConfig.AUTHORIZED_FLAC_ENABLED) return
         val item = player.currentMediaItem
         MonochromeMatchLog.onPlayback(item?.mediaId,player.currentMediaItemIndex,player.isPlaying)
@@ -281,6 +288,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun refreshMatchedCurrentTrack(trackId: String) {
+        if(networkBuffers?.savingData==true)return
         val player=session?.player ?: return
         val active=player.currentMediaItem ?: return
         if(!BuildConfig.AUTHORIZED_FLAC_ENABLED || !player.isPlaying || active.mediaId!=trackId ||
@@ -397,50 +405,87 @@ class PlaybackService : MediaSessionService() {
         val youtube = InnerTubeClient(applicationContext)
         val provider = InnerTubeXAudioProvider(youtube)
         audioProvider = provider
-        val http = DefaultHttpDataSource.Factory().setUserAgent(youtube.agent)
+        var updateNativePreload:()->Unit={}
+        var wasSavingData=false
+        val network=BufferNetworkMonitor(applicationContext){
+            updateNativePreload()
+            networkRecovery?.networkChanged()
+            val saving=networkBuffers?.savingData==true
+            if(saving && !wasSavingData) {
+                catalogLogJob?.cancel();catalogLogJob=null;catalogLogItem=null
+                if(::crossfade.isInitialized)crossfade.deferAutomaticUpgrade()
+            }
+            wasSavingData=saving
+        }
+        networkBuffers=network
+        network.start()
+        val httpFactory = DefaultHttpDataSource.Factory().setUserAgent(youtube.agent)
             .setConnectTimeoutMs(10000).setReadTimeoutMs(15000)
+        val http=androidx.media3.datasource.DataSource.Factory{network.observe(httpFactory.createDataSource())}
         val sources = RemoteMediaSourceFactory(
-            applicationContext, provider, DefaultMediaSourceFactory(DefaultDataSource.Factory(this, http)), http
+            applicationContext, provider, DefaultMediaSourceFactory(DefaultDataSource.Factory(this, http)), http,
+            observeNetwork=network::observe
         )
         qualitySources=sources
         val player = ExoPlayer.Builder(this, renderers(false))
             .setMediaSourceFactory(sources.setLoadErrorHandlingPolicy(
                 object : DefaultLoadErrorHandlingPolicy() {
                     override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
-                        val causes = generateSequence<Throwable>(loadErrorInfo.exception) { it.cause }.toList()
-                        if (causes.any { it is RemoteAudioUnavailable || it is AuthorizedFlacFailure }) return C.TIME_UNSET
-                        val responseCode = causes.filterIsInstance<MediaHttpFailure>().firstOrNull()?.status
+                        val causes = generateSequence<Throwable>(loadErrorInfo.exception) { it.cause }.take(16).toList()
+                        // Move known remote transport failures to the bounded
+                        // service-level recovery path; don't repeatedly load a
+                        // stale manifest or wait in a retry loop while offline.
+                        if(causes.any{it is RemoteAudioUnavailable || it is AuthorizedFlacFailure ||
+                                it is MediaTransientFailure})return C.TIME_UNSET
+                        val responseCode=causes.filterIsInstance<MediaHttpFailure>().firstOrNull()?.status
                             ?: causes.filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode
-                        // Rebuild the source rather than retry a stale HLS manifest or SABR store.
-                        if (responseCode == 403 || responseCode == 401 ||
-                            responseCode == 410 || causes.any { it is MediaTransientFailure }) {
-                            return C.TIME_UNSET
-                        }
+                        if(responseCode!=null && responseCode>=400)return C.TIME_UNSET
+                        if(recoveryFailure(loadErrorInfo.exception)==RecoveryFailure.TRANSIENT)return C.TIME_UNSET
                         return super.getRetryDelayMsFor(loadErrorInfo)
                     }
                 }
             ))
-            .setLoadControl(DefaultLoadControl.Builder()
-                .setBufferDurationsMs(15_000,30_000,1_000,2_000)
-                .setPrioritizeTimeOverSizeThresholds(true).build())
+            .setBandwidthMeter(network.bandwidthMeter)
+            .setLoadControl(NetworkAwareLoadControl({network.snapshot},{network.enabled},sourceInfo=sources::preparedSource,savingData={network.savingData}))
             .setAudioAttributes(AudioAttributes.DEFAULT, true)
             .setHandleAudioBecomingNoisy(true)
             .build()
         // Native playlist preloading reuses the next media period, avoiding a second decoder
         // and preserving encoder delay/padding for supported gapless formats.
-        player.setPreloadConfiguration(ExoPlayer.PreloadConfiguration(10_000_000L))
+        var preloadTargetMs=-1
+        updateNativePreload=update@{
+            if(networkBuffers!==network)return@update
+            val next=player.nextMediaItemIndex.takeIf{it in 0 until player.mediaItemCount}
+                ?.let(player::getMediaItemAt)
+            val target=if(network.savingData && next!=null && bufferMedia(next,sources.preparedSource(next)).remote)0
+                else if(!network.enabled || next==null)10_000 else
+                NetworkBufferPolicy.profile(network.snapshot,bufferMedia(next,sources.preparedSource(next)),
+                    player.playbackParameters.speed,android.os.SystemClock.elapsedRealtime()).preloadMs
+            if(target!=preloadTargetMs) {
+                preloadTargetMs=target
+                player.setPreloadConfiguration(if(target==0)ExoPlayer.PreloadConfiguration.DEFAULT
+                    else ExoPlayer.PreloadConfiguration(target*1000L))
+                debugPlayback("native_preload_target_ms="+target)
+            }
+        }
+        player.addListener(object:androidx.media3.common.Player.Listener {
+            override fun onEvents(player:androidx.media3.common.Player,events:androidx.media3.common.Player.Events) {
+                updateNativePreload()
+            }
+        })
+        updateNativePreload()
         // The crossfade deck mirrors the primary audio chain but never takes audio focus or noisy routing:
         // it only overlaps the incoming track while the primary player keeps the MediaSession.
         crossfade = CrossfadeEngine(deckFactory = {
             ExoPlayer.Builder(this, renderers(true))
                 .setMediaSourceFactory(sources)
-                .setLoadControl(DefaultLoadControl.Builder()
-                    .setBufferDurationsMs(8_000,16_000,750,1_500)
-                    .setPrioritizeTimeOverSizeThresholds(true).build())
+                .setBandwidthMeter(network.bandwidthMeter)
+                .setLoadControl(NetworkAwareLoadControl({network.snapshot},{network.enabled},secondary=true,sourceInfo=sources::preparedSource,savingData={network.savingData}))
                 .setAudioAttributes(AudioAttributes.DEFAULT, false)
                 .setHandleAudioBecomingNoisy(false)
                 .build()
-        },onAudibleGains=pulses::gains,analyze=AdaptiveAudioAnalysis(applicationContext)::plan,
+        },allowSpeculativeDeck={item->!network.savingData || !bufferMedia(item,sources.preparedSource(item)).remote},
+            onAudibleGains=pulses::gains,analyze=AdaptiveAudioAnalysis(applicationContext)::plan,
             downloadedEdge={from,to->adaptiveCrossfadeReady(applicationContext,from,to)},
             onSourceUpgradeAudio={ bridge ->
                 val audible=bridge ?: session?.player
@@ -484,6 +529,18 @@ class PlaybackService : MediaSessionService() {
                 player.repeatMode = saved.repeatMode
             }
         }
+        networkRecovery=NetworkRecovery(player,
+            connected={network.snapshot.connected && network.snapshot.validated},
+            enabled={bufferingPreferences(applicationContext).getBoolean(NETWORK_RECOVERY_KEY,true)},
+            validAccount={item,revision->provider.sessionRevision==revision &&
+                item.mediaMetadata.extras?.getString("vesper.scope")==playbackScope(applicationContext)},
+            revision={provider.sessionRevision},
+            retry={_,index,position->
+                sources.invalidate()
+                player.stop()
+                player.seekTo(index,position)
+                player.prepare()
+            })
         val history=ListeningHistory(applicationContext)
         player.addListener(object : androidx.media3.common.Player.Listener {
             private var recordedItem: androidx.media3.common.MediaItem? = null
@@ -524,8 +581,6 @@ class PlaybackService : MediaSessionService() {
                 WidgetUpdates.publish(applicationContext,player)
                 ensureWidgetTick()
             }
-            private var recoveredItem: androidx.media3.common.MediaItem? = null
-            private var recoveredIndex = -1
             private var lastToneTrack:Pair<String,Int>?=null
             override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
                 val key=mediaItem?.let{it.mediaId to player.currentMediaItemIndex}
@@ -534,10 +589,6 @@ class PlaybackService : MediaSessionService() {
                     " upgrade_active="+crossfade.sourceUpgradeActive)
                 primaryTones.forEach{it.newTrack()}
                 lastToneTrack=key
-                if (mediaItem != recoveredItem || player.currentMediaItemIndex != recoveredIndex) {
-                    recoveredItem = null
-                    recoveredIndex = -1
-                }
             }
             override fun onPlaybackStateChanged(state: Int) {
                 debugPlayback("state_" + when (state) {
@@ -560,15 +611,22 @@ class PlaybackService : MediaSessionService() {
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                 publishActiveAudioQuality(player)
                 val active = player.currentMediaItem
+                val flac=active?.let(sources::preparedSource)?.origin==PlaybackOrigin.MONOCHROME
+                if(!crossfade.sourceUpgradeActive &&
+                    (!flac || recoveryFailure(error)==RecoveryFailure.TRANSIENT) &&
+                    networkRecovery?.request(error)==true)return
                 if (active != null && sources.preparedSource(active)?.origin==PlaybackOrigin.MONOCHROME &&
                     sources.fallbackFromFlac(active.mediaId)) {
                     refreshLosslessOption()
                     val index=player.currentMediaItemIndex
                     val position=player.currentPosition
                     val shouldPlay=player.playWhenReady
+                    val revision=provider.sessionRevision
                     debugPlayback("authorized_flac_fallback playback_error_" + error.errorCode)
                     android.os.Handler(player.applicationLooper).post {
-                        if(player.currentMediaItem != active || player.currentMediaItemIndex != index || player.playerError !== error) return@post
+                        if(player.currentMediaItem != active || player.currentMediaItemIndex != index || player.playerError !== error ||
+                            provider.sessionRevision!=revision || active.mediaMetadata.extras?.getString("vesper.scope")!=playbackScope(applicationContext) ||
+                            player.playWhenReady!=shouldPlay) return@post
                         val fallback=active.buildUpon().setTag("vesper-flac-fallback").build()
                         if(crossfade.recoverUpgradePrimary(fallback))return@post
                         player.stop()
@@ -582,31 +640,13 @@ class PlaybackService : MediaSessionService() {
                 }
                 debugPlayback("player_error_" + error.errorCode)
                 ErrorReporter.report("playback", "player_error", error, error.errorCode)
-                val item = player.currentMediaItem ?: return
-                if (item.localConfiguration?.uri?.scheme != "vesper-yt" ||
-                    !canReprepareMedia(error)) return
-                val index = player.currentMediaItemIndex
-                if (recoveredItem == item && recoveredIndex == index) return
-                recoveredItem = item
-                recoveredIndex = index
-                val revision = provider.sessionRevision
-                val position = player.currentPosition
-                val shouldPlay = player.playWhenReady
-                android.os.Handler(player.applicationLooper).post {
-                    if (player.currentMediaItem != item || player.currentMediaItemIndex != index ||
-                        provider.sessionRevision != revision || player.playerError !== error) return@post
-                    debugPlayback("transport_recovery_reprepare")
-                    sources.invalidate()
-                    player.stop()
-                    player.seekTo(index, position)
-                    player.prepare()
-                    player.playWhenReady = shouldPlay
-                }
+
             }
         })
         val activity = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         session = MediaSession.Builder(this, player).setSessionActivity(activity).build()
+        PlaybackFunctionBridge.attach(player)
         catalogLogScope.launch {
             MonochromeMatchLog.newMatches.collect { id ->
                 refreshLosslessOption()
@@ -654,6 +694,10 @@ class PlaybackService : MediaSessionService() {
     override fun onDestroy() {
         checkpointHandler.removeCallbacks(checkpoint)
         checkpointHandler.removeCallbacks(widgetTick)
+        networkRecovery?.close()
+        networkRecovery=null
+        networkBuffers?.close()
+        networkBuffers=null
         audioListener?.let(audioPrefs::unregisterOnSharedPreferenceChangeListener)
         audioListener=null
         deviceEqObserver?.let{deviceEqMonitor?.unobserve(it)}
@@ -664,7 +708,7 @@ class PlaybackService : MediaSessionService() {
         debugHaptics?.close()
         debugHaptics=null
         crossfade.release()
-        session?.let { insights.sample(it.player);lastPlayback.save(it.player); WidgetUpdates.publish(applicationContext,it.player,stopped=true); it.player.release(); it.release() }
+        session?.let { PlaybackFunctionBridge.detach(it.player);insights.sample(it.player);lastPlayback.save(it.player); WidgetUpdates.publish(applicationContext,it.player,stopped=true); it.player.release(); it.release() }
         session = null
         ActiveAudioQuality.publish(null)
         PlaybackQualitySelection.setBusy(false)

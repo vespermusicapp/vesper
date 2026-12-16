@@ -13,6 +13,16 @@ import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.WebChromeClient
+import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
+import `in`.nishantapps.vesper.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -78,34 +88,46 @@ internal fun YouTubeLoginScreen(model: RoomModel,onClose: () -> Unit) {
     var navigationError by remember { mutableStateOf<String?>(null) }
     var webView by remember { mutableStateOf<WebView?>(null) }
     var capturingSession by remember { mutableStateOf(false) }
+    var progress by remember { mutableIntStateOf(0) }
+    var rendererFailed by remember { mutableStateOf(false) }
+    val busy=model.youtubeAccountBusy || capturingSession
+    val musicHandoff=host in setOf("www.youtube.com","youtube.com","m.youtube.com")
     LaunchedEffect(model.youtubeAccountConnected) { if (model.youtubeAccountConnected) onClose() }
 
-        Column(
-            Modifier.fillMaxSize()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    // Dedicated native screen, not a resizable/draggable modal sheet.
+    // Google owns all credentials, account selection and verification UI.
+    Box(Modifier.fillMaxSize().background(Night)
+        .pointerInput(Unit) { awaitPointerEventScope { while(true)awaitPointerEvent() } }
+        .windowInsetsPadding(WindowInsets.safeDrawing)
+        .semantics { paneTitle="Connect YouTube Music" }) {
+        Column(Modifier.align(Alignment.TopCenter).widthIn(max=720.dp).fillMaxWidth().fillMaxHeight(),
+            horizontalAlignment=Alignment.CenterHorizontally) {
+            Row(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=8.dp),
+                verticalAlignment=Alignment.CenterVertically,
+                horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                Image(painterResource(R.drawable.ic_vesper),null,Modifier.size(36.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("Connect YouTube Music", color = Ink, fontSize = 20.sp)
-                    Text("https://$host", color = Muted, fontSize = 12.sp, maxLines = 1,
-                        overflow = TextOverflow.Ellipsis)
+                    Text("Connect YouTube Music",color=Ink,fontSize=19.sp,fontWeight=FontWeight.SemiBold,
+                        maxLines=2,overflow=TextOverflow.Ellipsis)
+                    Text("https://$host",color=Muted,fontSize=11.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
                 }
-                GlassActionButton(onClick = { webView?.loadUrl(MUSIC_ORIGIN) },
-                    enabled = !model.youtubeAccountBusy && host in setOf("www.youtube.com", "youtube.com", "m.youtube.com")) {
-                    Text("Music")
+                IconButton(onClick=onClose,enabled=!busy) {
+                    Icon(RecordIcons.Close,"Close sign-in",tint=Ink)
                 }
-                if (onMusicPage) GlassActionButton(onClick = { webView?.reload() },
-                    enabled = !model.youtubeAccountBusy && !capturingSession) { Text("Reload") }
-                GlassActionButton(onClick = onClose, enabled = !model.youtubeAccountBusy) { Text("Close") }
             }
-            Text("Sign in on Google's own page. Vesper will use this device-only YouTube Music session for browsing and playback.",
-                color = Muted, fontSize = 12.sp)
-            AndroidView(
+            Box(Modifier.fillMaxWidth().height(2.dp)) {
+                if(progress<100)LinearProgressIndicator(progress={progress.coerceIn(0,100)/100f},
+                    modifier=Modifier.fillMaxSize(),color=Accent)
+            }
+            if(!rendererFailed)AndroidView(
                 factory = { context ->
-                    WebView(context).apply {
+                    ManagedWebView(context).apply {
                         CookieManager.getInstance().setAcceptCookie(true)
                         CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                        setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                        webChromeClient=object:WebChromeClient(){
+                            override fun onProgressChanged(view:WebView,newProgress:Int){progress=newProgress}
+                        }
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
                         settings.allowFileAccess = false
@@ -114,6 +136,16 @@ internal fun YouTubeLoginScreen(model: RoomModel,onClose: () -> Unit) {
                         settings.setSupportMultipleWindows(false)
                         settings.javaScriptCanOpenWindowsAutomatically = false
                         webViewClient = object : WebViewClient() {
+                            override fun onRenderProcessGone(view:WebView,detail:android.webkit.RenderProcessGoneDetail):Boolean {
+                                if(webView===view) {
+                                    webView=null;onMusicPage=false;capturingSession=false;progress=100
+                                    rendererFailed=true
+                                    navigationError="Sign-in page stopped. Reload to try again."
+                                }
+                                (view as ManagedWebView).dispose(rendererExited=true)
+                                ErrorReporter.report("account","login_renderer_exited")
+                                return true
+                            }
                             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                                 if (!request.isForMainFrame) return false
                                 val allowed = allowedLoginNavigation(request.url.toString())
@@ -125,6 +157,7 @@ internal fun YouTubeLoginScreen(model: RoomModel,onClose: () -> Unit) {
 
                             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                                 onMusicPage = false
+                                progress=0
                                 val address = url.orEmpty()
                                 val uri = Uri.parse(address)
                                 if (address == "about:blank") return
@@ -138,14 +171,23 @@ internal fun YouTubeLoginScreen(model: RoomModel,onClose: () -> Unit) {
                             }
 
                             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: android.webkit.WebResourceError) {
-                                if (request.isForMainFrame) ErrorReporter.report("account", "login_page_error", code=error.errorCode)
+                                if (request.isForMainFrame) {
+                                    progress=100
+                                    navigationError="Could not load the sign-in page."
+                                    ErrorReporter.report("account", "login_page_error", code=error.errorCode)
+                                }
                             }
 
                             override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: android.webkit.WebResourceResponse) {
-                                if (request.isForMainFrame) ErrorReporter.report("account", "login_http_error", code=response.statusCode)
+                                if (request.isForMainFrame) {
+                                    progress=100
+                                    navigationError="Sign-in page unavailable. Try reloading."
+                                    ErrorReporter.report("account", "login_http_error", code=response.statusCode)
+                                }
                             }
 
                             override fun onPageFinished(view: WebView, url: String?) {
+                                progress=100
                                 val address = url.orEmpty()
                                 val uri = Uri.parse(address)
                                 if (allowedLoginPage(address)) {
@@ -171,13 +213,18 @@ internal fun YouTubeLoginScreen(model: RoomModel,onClose: () -> Unit) {
                         loadUrl(MUSIC_LOGIN_URL)
                     }
                 },
-                modifier = Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(16.dp)),
+                modifier = Modifier.fillMaxWidth().weight(1f),
                 onReset = null,
-                onRelease = { view -> webView = null; view.stopLoading(); view.destroy() }
-            )
-            (navigationError ?: model.youtubeAccountError)?.let {
-                Text(it, color = Accent, fontSize = 13.sp)
-            }
+                onRelease = { view -> if(webView===view)webView=null;view.dispose() }
+            ) else Box(Modifier.fillMaxWidth().weight(1f))
+            Column(Modifier.fillMaxWidth().padding(horizontal=18.dp,vertical=12.dp),
+                verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                (navigationError ?: model.youtubeAccountError)?.let {
+                    Text(it,color=Accent,fontSize=12.sp)
+                }
+                if(onMusicPage) {
+                    Text("Connect this account",color=Ink,fontSize=17.sp,fontWeight=FontWeight.SemiBold)
+                    Text("Use this device-only YouTube Music session in Vesper.",color=Muted,fontSize=12.sp)
             GlassActionButton(
                 onClick = {
                     val view = webView
@@ -194,15 +241,28 @@ internal fun YouTubeLoginScreen(model: RoomModel,onClose: () -> Unit) {
                         }
                     } else model.reportYoutubeSessionMissing()
                 },
-                enabled = onMusicPage && !model.youtubeAccountBusy && !capturingSession,
+                enabled = onMusicPage && !busy,
                 modifier = Modifier.fillMaxWidth().height(50.dp)
             ) {
-                if (model.youtubeAccountBusy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                 else Text("Use this account")
             }
-            Text(if (host in setOf("www.youtube.com", "youtube.com", "m.youtube.com"))
-                "If sign-in leaves you on YouTube, tap Music above to finish the handoff."
-                else "If Google rejects embedded sign-in, close this window. Vesper does not override Google's verification.",
-                color = Muted, fontSize = 11.sp)
+
+                } else if(musicHandoff) {
+                    GlassActionButton(onClick={webView?.loadUrl(MUSIC_ORIGIN)},
+                        enabled=!busy,modifier=Modifier.fillMaxWidth().height(48.dp)) {
+                        Text("Continue to YouTube Music")
+                        Icon(RecordIcons.Chevron,null,Modifier.size(20.dp))
+                    }
+                } else {
+                    Text("Sign in on Google's page to continue.",color=Muted,fontSize=12.sp)
+                }
+                if(navigationError!=null || model.youtubeAccountError!=null) {
+                    GlassActionButton(onClick={navigationError=null;if(rendererFailed){rendererFailed=false;progress=0}else webView?.reload()},enabled=!busy) {
+                        Text("Reload page")
+                    }
+                }
+            }
         }
+    }
 }

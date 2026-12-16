@@ -86,7 +86,9 @@ internal object AuthorizedFlacTransport {
             " range=" + (range != null))
         for (redirectCount in 0..MAX_REDIRECTS) {
             val response = try { client.newCall(request).execute() }
-            catch (_: Exception) { throw AuthorizedFlacFailure("connection") }
+            catch (e: Exception) {
+                throw AuthorizedFlacFailure(if(recoveryFailure(e)==RecoveryFailure.TRANSIENT)"connection" else "connection_rejected")
+            }
             if (response.code == 200 || response.code == 206) return response
             if (response.code in 300..399) {
                 val target = redirectTarget(response.request.url,response.header("Location"),sessionToken)
@@ -126,7 +128,10 @@ internal object AuthorizedFlacTransport {
                     catch (_: IOException) { null }
                 val total=if(res.header("Content-Encoding").let { it==null || it.equals("identity",true) })
                     flacObjectLength(res.header("Content-Range"),body.contentLength(),res.code==200) else null
-                FlacProbeResult(metadata=FlacMetadataSnapshot(info,total))
+                val proof=if(info!=null && res.code==206)
+                    flacReuseProof(res.headers.toMultimap(),flacFingerprint(res.request.url.toString()),
+                        false,0,body.contentLength(),System.currentTimeMillis()) else null
+                FlacProbeResult(metadata=FlacMetadataSnapshot(info,total),reuseProof=proof)
             }
         } catch (e: AuthorizedFlacFailure) {
             if (e.reason == "http_401_redirect") {
@@ -136,7 +141,7 @@ internal object AuthorizedFlacTransport {
 }
 
 internal data class FlacProbeResult(val redirect:HttpUrl?=null,
-    val metadata:FlacMetadataSnapshot=FlacMetadataSnapshot())
+    val metadata:FlacMetadataSnapshot=FlacMetadataSnapshot(),val reuseProof:FlacReuseProof?=null)
 
 /** Stable, credential-free URI is exposed to Media3; signed requests stay inside this source. */
 @UnstableApi
@@ -148,6 +153,8 @@ internal class AuthorizedFlacDataSource(
     private var input: InputStream? = null
     private var spec: DataSpec? = null
     private var remaining = C.LENGTH_UNSET.toLong()
+    var reuseProof:FlacReuseProof?=null
+        private set
     override fun open(dataSpec: DataSpec): Long {
         transferInitializing(dataSpec)
         val range = if (dataSpec.position > 0 || dataSpec.length >= 0) {
@@ -164,6 +171,8 @@ internal class AuthorizedFlacDataSource(
             }
             val body = res.body
             val length = body.contentLength()
+            reuseProof=flacReuseProof(res.headers.toMultimap(),flacFingerprint(res.request.url.toString()),
+                res.code==200,dataSpec.position,length,System.currentTimeMillis())
             remaining = if(dataSpec.length >= 0 && length >= 0) min(dataSpec.length,length)
                 else if(dataSpec.length >= 0) dataSpec.length else length
             input = body.byteStream()
@@ -180,7 +189,9 @@ internal class AuthorizedFlacDataSource(
         if(length == 0) return 0
         if(remaining == 0L) return C.RESULT_END_OF_INPUT
         val count = try { checkNotNull(input).read(buffer,offset,if(remaining >= 0) min(remaining,length.toLong()).toInt() else length) }
-            catch (_: Exception) { throw AuthorizedFlacFailure("read_failed") }
+            catch (e: Exception) {
+                throw AuthorizedFlacFailure(if(recoveryFailure(e)==RecoveryFailure.TRANSIENT)"read_failed" else "read_rejected")
+            }
         if(count < 0) {
             if(remaining > 0) throw AuthorizedFlacFailure("truncated")
             return C.RESULT_END_OF_INPUT
@@ -195,7 +206,7 @@ internal class AuthorizedFlacDataSource(
     override fun getResponseHeaders(): Map<String,List<String>> = response?.headers?.toMultimap()?.filterKeys { key -> key.equals("Content-Range",true) || key.equals("Content-Length",true) || key.equals("Content-Encoding",true) }.orEmpty()
     override fun close() {
         try { response?.close() } finally {
-            response=null; input=null
+            response=null; input=null;reuseProof=null
             if(spec != null) { spec=null; transferEnded() }
         }
     }

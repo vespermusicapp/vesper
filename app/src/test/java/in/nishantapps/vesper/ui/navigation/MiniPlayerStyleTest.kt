@@ -17,4 +17,10 @@ class MiniPlayerStyleTest {
         assertEquals(170,MiniPlayerStyle.ARTWORK.albumClearance)
         MiniPlayerStyle.entries.forEach{assertTrue(it.radius<=it.height/2)}
     }
+    @Test fun floatingStylesHaveBoundedWidths() {
+        assertEquals(480,MiniPlayerStyle.CAPSULE.maxWidth)
+        assertEquals(400,MiniPlayerStyle.COMPACT.maxWidth)
+        assertEquals(520,MiniPlayerStyle.ARTWORK.maxWidth)
+        MiniPlayerStyle.entries.forEach { assertTrue(it.maxWidth in 320..560) }
+    }
 }

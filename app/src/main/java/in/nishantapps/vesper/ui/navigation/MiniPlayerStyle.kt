@@ -5,6 +5,13 @@ internal enum class MiniPlayerStyle(val label:String,val description:String,val 
     COMPACT("Compact bar","Smaller player with artwork and play / pause",52,18,12),
     ARTWORK("Artwork card","Larger cover, full transport controls and progress",156,28,18);
 
+    // A floating mini-player should never become a full-width tablet toolbar.
+    val maxWidth get()=when(this) {
+        CAPSULE -> 480
+        COMPACT -> 400
+        ARTWORK -> 520
+    }
+
     val albumClearance get()=height+14
     companion object {
         fun decode(saved:String?):MiniPlayerStyle=entries.firstOrNull{it.name==saved} ?: CAPSULE

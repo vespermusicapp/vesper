@@ -15,8 +15,23 @@ internal fun storyLyricOpacity(elapsed:Long,duration:Long,position:Long,start:Lo
     val end=min(next ?: Long.MAX_VALUE,start+12_000)
     if(position>=end)return 0f
     val line=min((position-start)/220f,(end-position)/220f).coerceIn(0f,1f)
-    if(mode!=ClipMode.BOTH)return line
-    val hold=min(1500L,duration/5)
-    val edge=min((elapsed-hold)/350f,(duration-hold-elapsed)/350f).coerceIn(0f,1f)
-    return line*edge
+    // Hybrid keeps the cover and lyrics together, without hiding lyrics at
+    // the beginning or end of the clip. Use the same cue fades in both modes.
+    return line
+}
+
+/** Smoothstep: deterministic motion, independent of render frame rate. */
+internal fun storyLineMotion(position:Long,start:Long):Float {
+    val t=((position-start)/320f).coerceIn(0f,1f)
+    return t*t*(3f-2f*t)
+}
+
+
+internal fun clipCues(result:`in`.nishantapps.vesper.playback.lyrics.LyricLines):List<ClipCue> {
+    val rich=result.rich?.lines.orEmpty().associateBy{it.cue}
+    return result.cues.map { cue ->
+        ClipCue(cue.startOffsetMs,cue.text,rich[cue]?.words.orEmpty().filter {
+            it.from>=0 && it.to>it.from && it.to<=cue.text.length && it.startMs>=0 && it.endMs>=it.startMs
+        })
+    }.sortedBy{it.ms}
 }

@@ -23,6 +23,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.LineHeightStyle
+import `in`.nishantapps.vesper.ui.theme.LocalAppFont
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -37,11 +41,23 @@ internal fun PlaybackArtistRow(artist:String, size:TextUnit, audio:ActiveAudioFo
     Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
         Text(artist,Modifier.weight(1f,fill=false),color=Muted,fontSize=size,maxLines=1,overflow=TextOverflow.Ellipsis)
         if(audio!=null) {
-            Box(Modifier.glass(7,.85f)
-                .background(Accent.copy(alpha=.12f))
-                .clickable(role=Role.Button,onClickLabel="Playback quality details",onClick=onQuality)
-                .padding(horizontal=5.dp,vertical=3.dp)) {
-                Text(audio.badge,color=Accent,fontSize=10.sp,fontWeight=FontWeight.SemiBold,maxLines=1)
+            // Do not inherit the much taller Material body line height at badge size.
+            // Keep the touch region separate from the compact visible pill.
+            Box(Modifier.heightIn(min=28.dp)
+                .semantics{contentDescription=audio.badge}
+                .clickable(role=Role.Button,onClickLabel="Playback quality details",onClick=onQuality),
+                contentAlignment=Alignment.Center) {
+                Row(Modifier.clip(RoundedCornerShape(7.dp))
+                    .background(Ink.copy(alpha=.065f))
+                    .heightIn(min=22.dp).padding(horizontal=6.dp,vertical=3.dp),
+                    verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+                    Icon(qualityIcon(audio.codec),null,Modifier.size(14.dp),tint=Muted)
+                    Text(audio.codec,color=Muted,maxLines=1,
+                        style=TextStyle(fontFamily=LocalAppFont.current,fontSize=11.sp,
+                            fontWeight=FontWeight.Medium,lineHeight=14.sp,letterSpacing=0.sp,
+                            platformStyle=PlatformTextStyle(includeFontPadding=false),
+                            lineHeightStyle=LineHeightStyle(LineHeightStyle.Alignment.Center,LineHeightStyle.Trim.None)))
+                }
             }
         }
     }

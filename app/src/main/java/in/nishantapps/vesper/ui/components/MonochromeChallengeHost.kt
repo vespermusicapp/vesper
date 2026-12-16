@@ -108,7 +108,7 @@ internal fun MonochromeChallengeHost(
 ) {
     val state by session.challenge.collectAsState()
     val scope = rememberCoroutineScope()
-    val mounted = state != MonochromeChallenge.IDLE
+    val mounted = state == MonochromeChallenge.RUNNING || state == MonochromeChallenge.INTERACTIVE
     val visible = state == MonochromeChallenge.INTERACTIVE || state == MonochromeChallenge.FAILED
 
     Box(modifier) {
@@ -146,8 +146,7 @@ internal fun MonochromeChallengeHost(
                 factory = { context -> challengeWebView(context, session) },
                 onRelease = { webView ->
                     runCatching {
-                        webView.stopLoading()
-                        webView.destroy()
+                        (webView as ManagedWebView).dispose()
                     }
                 },
                 modifier = Modifier
@@ -171,7 +170,7 @@ private fun challengeWebView(context: Context, session: MonochromeSession): WebV
     val modern = WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) &&
         WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
 
-    return WebView(context).apply {
+    return ManagedWebView(context).apply {
         setBackgroundColor(android.graphics.Color.TRANSPARENT)
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
@@ -188,6 +187,12 @@ private fun challengeWebView(context: Context, session: MonochromeSession): WebV
             addJavascriptInterface(bridge, BRIDGE_NAME)
         }
         webViewClient = object : WebViewClient() {
+            override fun onRenderProcessGone(view:WebView,detail:android.webkit.RenderProcessGoneDetail):Boolean {
+                (view as ManagedWebView).dispose(rendererExited=true)
+                session.onChallengeError()
+                return true
+            }
+
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 if (!modern) view?.evaluateJavascript(CHALLENGE_HOOK, null)
             }

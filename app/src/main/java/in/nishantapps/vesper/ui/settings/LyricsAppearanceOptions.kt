@@ -1,4 +1,6 @@
 package `in`.nishantapps.vesper.ui.settings
+import `in`.nishantapps.vesper.ui.localization.uiText
+
 
 import `in`.nishantapps.vesper.core.state.RoomModel
 import `in`.nishantapps.vesper.ui.components.*
@@ -28,7 +30,7 @@ internal fun LyricsAppearanceOptions(m:RoomModel,onDone:()->Unit) {
     var focused by remember{mutableStateOf(false)}
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=20.dp).padding(bottom=24.dp),
         verticalArrangement=Arrangement.spacedBy(16.dp)) {
-        Headline("Lyrics appearance",28)
+        Headline(uiText("Lyrics appearance"),28)
         Text("Make lyrics your own. Preview changes before applying.",color=Muted,fontSize=13.sp)
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
             LyricOption("Full lyrics",!focused,Modifier.weight(1f)){focused=false}
@@ -91,7 +93,7 @@ internal fun LyricsAppearanceOptions(m:RoomModel,onDone:()->Unit) {
             GlassActionButton(onClick={m.updateLyricsAppearance(draft);onDone()},modifier=Modifier.weight(1.5f)) {
                 Icon(RecordIcons.Done,null,Modifier.size(20.dp),tint=Accent)
                 Spacer(Modifier.width(6.dp))
-                Text("Apply",color=Accent,fontWeight=FontWeight.Medium)
+                Text(uiText("Apply"),color=Accent,fontWeight=FontWeight.Medium)
             }
         }
     }

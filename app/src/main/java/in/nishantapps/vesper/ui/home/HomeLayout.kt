@@ -10,6 +10,23 @@ enum class HomeLayout(val label: String) {
     AUTO("Automatic"), CAROUSEL("Carousel"), GRID("Grid"), LIST("Song rows"), FEATURE("Featured"), VERTICAL("Vertical list"), WIDE("Wide cards")
 }
 
+/** Automatic follows the shelf's supplied default, not a previous selection. */
+internal fun resolveHomeLayout(section:YouTubeSection,requested:HomeLayout):HomeLayout =
+    if(requested!=HomeLayout.AUTO)requested
+    else if(section.layout!=HomeLayout.AUTO)section.layout
+    else if(section.destinations.isNotEmpty() && section.records.isEmpty())HomeLayout.GRID
+    else HomeLayout.CAROUSEL
+
+/** Shared paging rules for the lazy rails and the saved viewport anchor. */
+internal fun homeRailCount(layout:HomeLayout,count:Int,compact:Boolean):Int {
+    val n=count.coerceAtLeast(0)
+    return when(layout) {
+        HomeLayout.LIST -> {val page=if(compact)5 else 4;(n+page-1)/page}
+        HomeLayout.FEATURE -> (n-1).coerceAtLeast(0)
+        else -> n
+    }
+}
+
 internal fun YouTubeSection.homeKey(): String =
     if(title=="Speed Dial" && more?.browseId=="vesper-speed-dial") `in`.nishantapps.vesper.data.home.SPEED_DIAL_KEY
     else title.trim().lowercase(Locale.ROOT) + "|" + more?.browseId.orEmpty()
@@ -40,9 +57,16 @@ internal fun refreshLoadedHome(old: YouTubePage, fresh: YouTubePage): YouTubePag
     return YouTubePage(records.values.toList(),fresh.continuation,merged)
 }
 
+internal val DEFAULT_HIDDEN_HOME_WIDGETS=setOf(
+    `in`.nishantapps.vesper.data.home.SPEED_DIAL_KEY,
+    "recently played|vesper-recent-history",
+    "made for you|vesper-daily-mixes",
+    "mood sessions|"
+)
+
 internal data class HomePreferences(
     val order: List<String> = emptyList(),
-    val hidden: Set<String> = emptySet(),
+    val hidden: Set<String> = DEFAULT_HIDDEN_HOME_WIDGETS,
     val layouts: Map<String, HomeLayout> = emptyMap(),
     val compact: Boolean = false,
     val showSubtitles: Boolean = true,
@@ -85,12 +109,12 @@ internal data class HomePreferences(
             order = ordered(keys).filterNot { it == key } + key + order.filter { it !in keys })
     }
 
-    fun encode(): String = JSONObject().put("order", JSONArray(order)).put("hidden", JSONArray(hidden.toList()))
+    fun encode(): String = JSONObject().put("version", 2).put("order", JSONArray(order)).put("hidden", JSONArray(hidden.toList()))
         .put("layouts", JSONObject().apply { layouts.forEach { (key, value) -> put(key, value.name) } })
         .put("compact", compact).put("subtitles", showSubtitles).put("playButtons", showPlayButtons).toString()
 
     companion object {
-        fun decode(raw: String?): HomePreferences = runCatching {
+        fun decode(raw: String?, legacyEnabled:Set<String> = emptySet()): HomePreferences = runCatching {
             val obj = JSONObject(raw ?: "{}")
             fun strings(key: String): List<String> {
                 val a = obj.optJSONArray(key)
@@ -100,7 +124,14 @@ internal data class HomePreferences(
             val map = layouts.keys().asSequence().take(500).mapNotNull { key ->
                 runCatching { key to HomeLayout.valueOf(layouts.optString(key)) }.getOrNull()
             }.toMap()
-            HomePreferences(strings("order"), strings("hidden").toSet(), map, obj.optBoolean("compact"), obj.optBoolean("subtitles", true), obj.optBoolean("playButtons", true))
+            val hidden=strings("hidden").toSet()
+            // Older layouts did not distinguish a default-visible widget from
+            // one explicitly added. The Add widgets action persisted a layout
+            // choice (including AUTO); reordering alone also stored unrelated keys.
+            val migrated=if(obj.optInt("version",1)<2)
+                hidden+(DEFAULT_HIDDEN_HOME_WIDGETS-map.keys-legacyEnabled)
+                else hidden
+            HomePreferences(strings("order"), migrated, map, obj.optBoolean("compact"), obj.optBoolean("subtitles", true), obj.optBoolean("playButtons", true))
         }.getOrDefault(HomePreferences())
     }
 }

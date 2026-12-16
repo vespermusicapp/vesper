@@ -8,6 +8,8 @@ import `in`.nishantapps.vesper.data.catalog.*
 import `in`.nishantapps.vesper.data.home.*
 import `in`.nishantapps.vesper.data.downloads.*
 import `in`.nishantapps.vesper.data.playlists.*
+import `in`.nishantapps.vesper.data.backup.*
+import `in`.nishantapps.vesper.data.local.*
 import `in`.nishantapps.vesper.playback.*
 import `in`.nishantapps.vesper.playback.audio.*
 import `in`.nishantapps.vesper.playback.history.*
@@ -245,6 +247,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
             currentCoroutineContext().ensureActive()
             if(screen!=Screen.ALBUM || selected?.id!=record.id || revision!=youtubeAccountRevision)return
             val target=qualityLookupFor(track) ?: continue
+            if(target.videoId!=null && `in`.nishantapps.vesper.playback.dataSaverActive(app))continue
             if(!seen.add(target.key))continue
             if(qualityCacheFresh(QualityCatalog.profile(target.key),target.videoId!=null,System.currentTimeMillis()))continue
             lookupTrackQuality(track,revision)
@@ -515,6 +518,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
 
     private fun invalidateRemoteCatalog() {
         // Continuations and personalized feeds belong to the old account context.
+        viewModelScope.launch(Dispatchers.IO){SharedAudioCache.of(app).clear()}
         homeGeneration++
         exploreGeneration++
         restoredHomeScope = null
@@ -614,17 +618,19 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         val revision = youtubeAccountRevision
         prefetchJob = viewModelScope.launch {
             delay(1200)
-            if(revision!=youtubeAccountRevision || screen!=Screen.HOME || !uiVisible)return@launch
+            if(revision!=youtubeAccountRevision || screen!=Screen.HOME || !uiVisible ||
+                `in`.nishantapps.vesper.playback.dataSaverActive(app))return@launch
             // Limit speculative work. Existing requests are shared with actual navigation.
             val likely = records.filter { it.remoteKind == YouTubeKind.ALBUM || it.remoteKind == YouTubeKind.PLAYLIST }.take(2)
             for (record in likely) {
-                if (revision != youtubeAccountRevision) break
+                if (revision != youtubeAccountRevision || `in`.nishantapps.vesper.playback.dataSaverActive(app)) break
                 try { fetchDetail(record) }
                 catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
                 catch (_: Exception) { /* Actual navigation can retry; API errors are reported centrally. */ }
             }
             for (record in records.take(5)) {
-                if (revision != youtubeAccountRevision || screen!=Screen.HOME || !uiVisible) break
+                if (revision != youtubeAccountRevision || screen!=Screen.HOME || !uiVisible ||
+                    `in`.nishantapps.vesper.playback.dataSaverActive(app)) break
                 CoverMemory.load(app, record.artUri,512)
             }
         }
@@ -835,26 +841,31 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
      * native/synced/captions), shared cache, LyricsAggregator (Better Lyrics,
      * Paxsenix, Unison, SimpMusic, QQ, KuGou, then LyricsPlus mirrors),
      * LRCLIB synced lyrics, YouTube captions transcript, native YouTube Music
-     * timed lyrics. Returns the cues and a short source label, or an empty
+     * timed lyrics. Returns the cues, available word timing and source label, or an empty
      * list with a null label when no timed lyrics are available.
      */
-    suspend fun fetchClipLyrics(record: Record, track: Track): Pair<List<YouTubeTranscriptCue>, String?> {
+    internal suspend fun fetchClipLyrics(record: Record, track: Track): LyricLines {
         val seconds = when {
             track.id == currentRecord?.tracks?.getOrNull(trackIndex)?.id && duration in 1000L..3600000L ->
                 ((duration + 500) / 1000).toInt()
             track.seconds in 1..3600 -> track.seconds
             else -> 0
         }
-        if (seconds !in 1..3600) return Pair<List<YouTubeTranscriptCue>, String?>(emptyList(), null)
+        if (seconds !in 1..3600) return LyricLines(emptyList(),"",0)
         val scope = playbackScope(app)
         // 1) Lyrics already loaded for the player (no extra network call).
-        wordLyricsFor(track.id)?.let { rich ->
-            val shared = richLyricLines(rich)
-            if (shared.cues.isNotEmpty()) return shared.cues to shared.source
-        }
-        captionsFor(track.id).takeIf { it.isNotEmpty() }?.let { return it to timingSource(track.id) }
-        // 2) Shared cache (populated by the player or a previous clip fetch).
-        SharedLyricLines.get(LyricLineKey(scope, track.id, seconds))?.let { return it.cues to it.source }
+        val key=LyricLineKey(scope,track.id,seconds)
+        val loaded=wordLyricsFor(track.id)?.let(::richLyricLines)?.takeIf{it.cues.isNotEmpty()}
+        val cached=SharedLyricLines.get(key)
+        val savedId=savedCopyIdFor(track)
+        val saved=withContext(Dispatchers.IO) {
+            savedId?.let{DownloadLyrics.read(app,scope,it,seconds)} ?: offlineLyrics.read(key)
+        }?.let(::richLyricLines)
+        val existing=listOfNotNull(loaded,cached,saved).maxByOrNull{it.priority}
+        if(existing?.rich?.hasWordTiming==true)return existing
+        val playerLines=captionsFor(track.id).takeIf{it.isNotEmpty()}?.let{LyricLines(it,timingSource(track.id),30)}
+        val fallback=listOfNotNull(existing,playerLines).maxByOrNull{it.priority}
+        // Do not let a cached plain line result prevent a word-timed lookup.
         val origin = track.queueOrigin(record)
         val artist = track.artist ?: origin.artist
         // 3) LyricsAggregator: the same providers as the in-player word lyrics.
@@ -877,14 +888,15 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         bestLyrics(results.values.toList(), lyricProviderOrder)?.let { rich ->
             val shared = richLyricLines(rich)
             SharedLyricLines.put(LyricLineKey(scope, track.id, seconds), shared)
-            return shared.cues to shared.source
+            if(rich.hasWordTiming || fallback==null || shared.priority>=fallback.priority)return shared
         }
+        if(fallback!=null)return fallback
         // 4) LRCLIB synced lyrics (same lookup as loadSyncedLyrics).
         try {
             val synced = lookupSyncedLyrics(track.title, artist, seconds)
             if (synced.isNotEmpty()) {
                 SharedLyricLines.put(LyricLineKey(scope, track.id, seconds), LyricLines(synced, "LRCLIB", 25))
-                return synced to "LRCLIB"
+                return LyricLines(synced,"LRCLIB",25)
             }
         } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
         catch (error: Exception) { ErrorReporter.report("share_clip", "synced_lyrics", error) }
@@ -896,7 +908,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
                     val cues = orderedPlaybackCues(youtube.transcript(videoId))
                     if (cues.isNotEmpty()) {
                         SharedLyricLines.put(LyricLineKey(scope, track.id, seconds), LyricLines(cues, "YouTube captions", 10))
-                        return cues to "YouTube captions"
+                        return LyricLines(cues,"YouTube captions",10)
                     }
                 } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
                 catch (error: Exception) { ErrorReporter.report("share_clip", "transcript", error) }
@@ -905,13 +917,13 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
                     val native = orderedPlaybackCues(page.lyrics?.let { youtube.lyrics(it) }?.cues.orEmpty())
                     if (native.isNotEmpty()) {
                         SharedLyricLines.put(LyricLineKey(scope, track.id, seconds), LyricLines(native, "YouTube Music", 30))
-                        return native to "YouTube Music"
+                        return LyricLines(native,"YouTube Music",30)
                     }
                 } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
                 catch (error: Exception) { ErrorReporter.report("share_clip", "native_lyrics", error) }
             }
         }
-        return Pair<List<YouTubeTranscriptCue>, String?>(emptyList(), null)
+        return LyricLines(emptyList(),"",0)
     }
 
     fun loadSyncedLyrics(force:Boolean=false) {
@@ -1380,7 +1392,82 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
                 remoteId = id, remoteParams = o.optString("params").ifBlank { null })
         }
     }.getOrDefault(emptyList())
-    var localRecords by mutableStateOf(readLocal()); private set
+    private var storedLocalRecords by mutableStateOf(readLocal())
+    private var indexedLocalRecords by mutableStateOf(emptyList<Record>())
+    val localRecords by derivedStateOf {
+        (storedLocalRecords+indexedLocalRecords).distinctBy{it.id}.distinctBy{it.tracks.singleOrNull()?.uri ?: it.id}
+    }
+    internal var deviceIndexEnabled by mutableStateOf(prefs.getBoolean(DEVICE_INDEX_KEY,false));private set
+    internal var deviceIndexPermission by mutableStateOf(hasDeviceMusicPermission(app));private set
+    internal var deviceIndexBusy by mutableStateOf(false);private set
+    internal var deviceIndexLimited by mutableStateOf(false);private set
+    internal var deviceIndexError by mutableStateOf(false);private set
+    internal val indexedMusicCount get()=indexedLocalRecords.size
+    private val musicIndex=DeviceMusicIndex(app)
+    private var deviceScanJob:Job?=null
+    private var deviceScanRevision=0L
+    private var deviceObserverRegistered=false
+    private val deviceObserver=object:android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
+        override fun onChange(selfChange:Boolean){refreshDeviceMusicAccess(debounce=true)}
+    }
+    internal fun setDeviceIndexEnabled(enabled:Boolean) {
+        deviceIndexEnabled=enabled
+        prefs.edit().putBoolean(DEVICE_INDEX_KEY,enabled).apply()
+        refreshDeviceMusicAccess()
+    }
+    private fun stopDeviceIndex(clear:Boolean=false) {
+        deviceScanRevision++
+        deviceScanJob?.cancel();deviceScanJob=null;deviceIndexBusy=false
+        if(deviceObserverRegistered) {
+            runCatching{app.contentResolver.unregisterContentObserver(deviceObserver)}
+            deviceObserverRegistered=false
+        }
+        if(clear){indexedLocalRecords=emptyList();deviceIndexLimited=false;deviceIndexError=false}
+    }
+    internal fun refreshDeviceMusicAccess(debounce:Boolean=false) {
+        deviceIndexPermission=hasDeviceMusicPermission(app)
+        if(!deviceIndexEnabled || !deviceIndexPermission) {
+            stopDeviceIndex(clear=true);return
+        }
+        if(!uiVisible){stopDeviceIndex();return}
+        if(!deviceObserverRegistered) {
+            deviceObserverRegistered=runCatching{
+                val aggregate=android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+                app.contentResolver.registerContentObserver(aggregate,true,deviceObserver)
+                // Some providers notify the specific volume rather than the aggregate.
+                runCatching{musicIndex.volumes()}.getOrDefault(emptyList())
+                    .filterNot{it==aggregate}.forEach{base->
+                        runCatching{app.contentResolver.registerContentObserver(base,true,deviceObserver)}
+                    }
+            }.isSuccess
+        }
+        val revision=++deviceScanRevision
+        deviceScanJob?.cancel()
+        deviceIndexBusy=true;deviceIndexError=false
+        val stored=storedLocalRecords
+        deviceScanJob=viewModelScope.launch {
+            try {
+                if(debounce)delay(650)
+                val (scan,records)=withContext(Dispatchers.IO){
+                    val scan=musicIndex.scan()
+                    val existing=stored.mapNotNull{it.tracks.singleOrNull()?.uri}
+                        .map(musicIndex::canonicalUri).toSet()
+                    scan to mergeDeviceMusic(scan.rows,existing)
+                }
+                if(revision!=deviceScanRevision)return@launch
+                if(!hasDeviceMusicPermission(app)){refreshDeviceMusicAccess();return@launch}
+                indexedLocalRecords=records
+                deviceIndexLimited=scan.limited
+            } catch(e:kotlinx.coroutines.CancellationException){throw e}
+            catch(_:Exception){
+                if(revision==deviceScanRevision){
+                    deviceIndexPermission=hasDeviceMusicPermission(app)
+                    if(!deviceIndexPermission)stopDeviceIndex(clear=true)
+                    else deviceIndexError=true
+                }
+            } finally {if(revision==deviceScanRevision)deviceIndexBusy=false}
+        }
+    }
     internal var nativePlaylists by mutableStateOf(NativePlaylistCodec.decode(prefs.getString("native_playlists",null))); private set
     internal val nativePlaylistRecords get()=nativePlaylists.map { it.asRecord(localRecords) }
     private fun savePlaylists(next:List<NativePlaylist>):Boolean {
@@ -1512,6 +1599,54 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
             finally { playlistSyncBusy=false }
         }
     }
+    internal fun backupSnapshot():VesperBackup {
+        val network=bufferingPreferences(app)
+        val settings=BackupSettings(playerLayout,miniPlayerStyle,motionBackground,hideIdleNavigation,
+            playbackSpeed,playbackPitch,AudioPreferences.read(audioPreferences(app)),
+            network.getBoolean(ADAPTIVE_BUFFERING_KEY,true),network.getBoolean(NETWORK_RECOVERY_KEY,true),
+            network.getBoolean(DATA_SAVER_KEY,false),network.getBoolean(DATA_SAVER_LOW_KEY,true),downloadQuality)
+        return VesperBackup(System.currentTimeMillis(),settings,
+            nativePlaylists.map{p->BackupPlaylist(p.id,p.title,p.description,p.tracks.mapNotNull(BackupTrack::from))},
+            records.filter{it.id in liked && !it.isNativePlaylist && it.tracks.size==1 &&
+                (it.remoteKind==null || it.remoteKind==YouTubeKind.SONG)}
+                .mapNotNull{r->BackupTrack.from(r.tracks.single().copy(artist=r.tracks.single().artist ?: r.artist))},
+            historyStore.read().filterNot{it.playlist}.mapNotNull{e->
+                e.record.tracks.singleOrNull()?.let{t->BackupTrack.from(t.copy(artist=t.artist ?: e.record.artist))}
+                    ?.let{BackupHistory(it,e.playedAt)}
+            })
+    }
+    internal fun backupPreview(backup:VesperBackup,selection:BackupSelection):BackupMerge =
+        mergeBackup(backup,selection,localRecords,nativePlaylists,liked,historyStore.read())
+
+    internal fun restoreBackup(backup:VesperBackup,selection:BackupSelection,expectedScope:String):BackupMerge {
+        check(expectedScope==playbackScope(app)){"Account changed; choose the backup again."}
+        check(!playlistSyncBusy && !playlistTransferBusy){"Wait for the current playlist operation to finish."}
+        val merged=backupPreview(backup,selection)
+        // Existing library entries win. No auto-download or external write is triggered.
+        if(selection.playlists && merged.addedPlaylists>0)check(savePlaylists(merged.playlists))
+        if(selection.likes && merged.likes.isNotEmpty()) {
+            liked=liked+merged.likes.map{it.id}
+            rememberRemote(merged.likes.filter{it.remoteKind==YouTubeKind.SONG && remoteKnown.none{r->r.id==it.id}})
+            prefs.edit().putStringSet("liked",liked).apply()
+            saveRemoteFavorites()
+        }
+        if(selection.history && merged.addedHistory>0) {
+            historyStore.restore(merged.history,expectedScope)
+            listeningHistory=historyStore.read()
+        }
+        if(selection.settings)backup.settings?.let{v->
+            updatePlayerLayout(v.player);updateMiniPlayerStyle(v.mini)
+            updateMotionBackground(v.motion);updateHideIdleNavigation(v.hideNavigation)
+            setAudioSettings(v.speed,v.pitch)
+            v.audio.save(audioPreferences(app))
+            bufferingPreferences(app).edit().putBoolean(ADAPTIVE_BUFFERING_KEY,v.adaptive)
+                .putBoolean(NETWORK_RECOVERY_KEY,v.recovery).putBoolean(DATA_SAVER_KEY,v.dataSaver)
+                .putBoolean(DATA_SAVER_LOW_KEY,v.lowerQuality).apply()
+            setDownloadQuality(v.downloadQuality)
+        }
+        return merged
+    }
+
     internal fun importPlaylistFile(uri:Uri) {
         if(playlistTransferBusy)return
         if(nativePlaylists.size>=PLAYLIST_LIMIT) { message="Playlist limit reached.";return }
@@ -1592,7 +1727,15 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     // Ignore old saved Spotify/Both selections. YouTube Music is the only remote provider.
     val source: Source get() = Source.YOUTUBE
     private val homePrefs = app.getSharedPreferences("home_layout",0)
-    internal var homePreferences by mutableStateOf(HomePreferences.decode(homePrefs.getString("settings",null))); private set
+    internal var homePreferences by mutableStateOf(run {
+        val raw=homePrefs.getString("settings",null)
+        // Pinning a song was an explicit Speed Dial opt-in in older builds.
+        val pinned=SpeedDialCodec.decode(homePrefs.getString(speedDialPreferenceKey(),null)).isNotEmpty()
+        HomePreferences.decode(raw,if(pinned)setOf(SPEED_DIAL_KEY) else emptySet()).also { value ->
+            val encoded=value.encode()
+            if(raw!=encoded)homePrefs.edit().putString("settings",encoded).apply()
+        }
+    }); private set
     internal fun updateHomePreferences(value:HomePreferences) {
         homePreferences=value
         homePrefs.edit().putString("settings",value.encode()).apply()
@@ -1743,6 +1886,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     internal fun setUiVisible(visible:Boolean) {
         uiVisible=visible
         if(visible)sync()
+        else stopDeviceIndex()
     }
     var screen by mutableStateOf(Screen.HOME); private set
     var selected by mutableStateOf<Record?>(null); private set
@@ -1780,14 +1924,24 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     }
     internal var downloadedIds by mutableStateOf(prefs.getStringSet("downloaded_audio",emptySet())!!.toSet()); private set
     /** Source song id → saved copy id, so a song that already has an offline copy isn't duplicated. */
-    private var downloadSources:Map<String,String> = runCatching {
+    private var downloadSources by mutableStateOf(runCatching {
         val obj=JSONObject(prefs.getString("downloaded_sources","{}")!!)
         obj.keys().asSequence().associateWith { obj.getString(it) }
-    }.getOrDefault(emptyMap())
+    }.getOrDefault(emptyMap()))
     internal var downloadedSourceIds by mutableStateOf(downloadSources.filterValues {
         it in downloadedIds && savedAudioFile(File(app.noBackupFilesDir,"downloads"),it)!=null
     }.keys); private set
-    internal val downloadedRecords get()=localRecords.filter { it.id in downloadedIds }
+    // Keep managed copy IDs for integrity checks, deletion and offline playback.
+    internal val managedCopyRecords get()=localRecords.filter { it.id in downloadedIds }
+    internal val appDownloadedIds get()=appDownloadIds(downloadedIds,downloadSources)
+    internal val downloadedRecords get():List<Record> {
+        val ids=appDownloadedIds
+        return localRecords.filter { it.id in ids }
+    }
+    internal val deviceRecords get():List<Record> {
+        val ids=appDownloadedIds
+        return localRecords.filterNot { it.id in ids }
+    }
 
     // ---- Download state ----------------------------------------------------
     internal var downloadTasks by mutableStateOf<List<DownloadTask>>(emptyList()); private set
@@ -1837,7 +1991,8 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
 
     private val downloadListener=android.content.SharedPreferences.OnSharedPreferenceChangeListener { _,key ->
         if(key=="downloaded_audio" || key=="downloaded_sources") {
-            localRecords=readLocal()
+            storedLocalRecords=readLocal()
+            if(deviceIndexEnabled)refreshDeviceMusicAccess(debounce=true)
             downloadedIds=prefs.getStringSet("downloaded_audio",emptySet()).orEmpty().toSet()
             val obj=JSONObject(prefs.getString("downloaded_sources","{}")!!)
             downloadSources=obj.keys().asSequence().associateWith{obj.getString(it)}
@@ -1899,10 +2054,10 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     internal fun saveOfflineCopy(song:Record,trigger:DownloadTrigger=DownloadTrigger.MANUAL,collection:String?=null) {
         if(!FeatureFlags.DOWNLOADS)return
         val t=song.tracks.singleOrNull() ?: return
-        if(song.id in downloadedIds || song.id in downloadedSourceIds){message="Already in Downloads";return}
-        if(!t.isRemoteTrack && !t.uri.startsWith("content://") && !t.uri.startsWith("file://")) {
+        if(!t.isRemoteTrack) {
             message="This song is already on your device.";return
         }
+        if(song.id in downloadedIds || song.id in downloadedSourceIds){message="Already in Downloads";return}
         val task=DownloadTask(UUID.randomUUID().toString(),song.title,song.artist,
             if(t.isRemoteTrack)t.id else t.uri,song.id,t.artUri ?: song.artUri,downloadQuality,
             if(t.isRemoteTrack)playbackScope(app) else null,trigger=trigger,collection=collection,
@@ -2054,7 +2209,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         if(broken.isEmpty())return
         viewModelScope.launch {
             withContext(Dispatchers.IO){broken.forEach{AudioDownloads(app).delete(it)}}
-            localRecords=localRecords.filterNot{it.id in broken}
+            storedLocalRecords=storedLocalRecords.filterNot{it.id in broken}
             if(selected?.id?.let{it in broken}==true)selected=null
             downloadedIds=downloadedIds-broken
             downloadSources=downloadSources.filterValues{it !in broken}
@@ -2088,7 +2243,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
                     DownloadLyrics.forget(app,playbackScope(app),"yt-track-"+video,seconds)
             }
             QualityCatalog.forget("local:"+id)
-            localRecords=localRecords.filterNot { it.id==id }
+            storedLocalRecords=storedLocalRecords.filterNot { it.id==id }
             if(selected?.id==id)selected=null
             downloadedIds=downloadedIds-id
             downloadSources=downloadSources.filterValues { it!=id }
@@ -2709,17 +2864,18 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
             saveOfflineCopy(record,DownloadTrigger.LIKED)
     }
 
-    fun importAudio(uri: Uri, downloaded:Boolean=false) {
-        if(downloaded) {
-            if(!FeatureFlags.DOWNLOADS)return
-            runCatching{app.contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)}
-            DownloadQueue.enqueue(app,DownloadTask(UUID.randomUUID().toString(),"Saving audio","",uri.toString(),null,null,downloadQuality,null))
-            return
-        }
+    fun importAudio(uri: Uri) {
         viewModelScope.launch {
+            val stored=storedLocalRecords.toList()
+            val indexed=indexedLocalRecords.toList()
+            val canonical=withContext(Dispatchers.IO){
+                val target=musicIndex.canonicalUri(uri.toString())
+                stored.firstOrNull{r->r.tracks.singleOrNull()?.uri?.let(musicIndex::canonicalUri)==target}
+                    ?: indexed.firstOrNull{r->r.tracks.singleOrNull()?.uri==target}
+            }
             val record=withContext(Dispatchers.IO) { runCatching {
                 app.contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                val id="local-"+UUID.randomUUID()
+                val id=canonical?.id ?: ("local-"+UUID.randomUUID())
                 val display=app.contentResolver.query(uri,arrayOf(OpenableColumns.DISPLAY_NAME),null,null,null)?.use { if(it.moveToFirst()) it.getString(0) else null } ?: "Local song"
                 val retriever=MediaMetadataRetriever()
                 try {
@@ -2732,19 +2888,25 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
                         ?.toLongOrNull()?.div(1000L)?.toInt()?.takeIf{it>0}
                     if(bitrate!=null)QualityCatalog.recordSingle("local:"+id,bitrate,
                         retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE))
-                    Record(id,title,artist,Source.LOCAL,"Local audio",artUri=art,tracks=listOf(Track(title,seconds,uri.toString(),id)),colors=palette(art))
+                    Record(id,title,artist,Source.LOCAL,"Local audio",artUri=art,tracks=listOf(Track(title,seconds,uri.toString(),id,artist=artist)),colors=palette(art))
                 } finally { retriever.release() }
             }.onFailure { ErrorReporter.report("library", "import_audio", it) }.getOrNull() }
             if(record==null) { message="Couldn't import this audio file."; return@launch }
-            val existing=localRecords.firstOrNull { it.tracks.singleOrNull()?.uri==uri.toString() }
+            val existing=storedLocalRecords.firstOrNull{it.id==canonical?.id || it.tracks.singleOrNull()?.uri==uri.toString()}
             val imported=existing ?: record
-            if(existing==null) { localRecords=localRecords+imported; saveLocal() }
+            if(existing==null) {
+                storedLocalRecords=storedLocalRecords+imported
+                indexedLocalRecords=indexedLocalRecords.filterNot{it.id==imported.id}
+                saveLocal()
+                if(deviceIndexEnabled)refreshDeviceMusicAccess(debounce=true)
+            }
             selected=imported; detailOrigin=Screen.LIBRARY; screen=Screen.ALBUM
         }
     }
     fun setCover(record:Record,uri:Uri) {
         if(record.isNativePlaylist) { setPlaylistCover(record,uri);return }
         if(record.source!=Source.LOCAL) return
+        if(storedLocalRecords.none{it.id==record.id}) {message="Import this song to customize its artwork.";return}
         viewModelScope.launch {
             val updated=withContext(Dispatchers.IO) { runCatching {
                 val target=File(app.filesDir,"${record.id}-cover-${UUID.randomUUID()}")
@@ -2753,7 +2915,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
                 record.copy(artUri=art,colors=palette(art))
             }.onFailure { ErrorReporter.report("artwork", "set_cover", it) }.getOrNull() }
             if(updated==null) {message="Couldn't load artwork.";return@launch}
-            localRecords=localRecords.map { if(it.id==updated.id)updated else it }
+            storedLocalRecords=storedLocalRecords.map { if(it.id==updated.id)updated else it }
             if(selected?.id==updated.id) selected=updated
             else if(selected?.isNativePlaylist==true) selected=nativePlaylists.firstOrNull { it.id==selected?.id }?.asRecord(localRecords)
             currentRecord?.let { queue ->
@@ -2788,7 +2950,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     }
     private fun saveLocal() {
         val data=JSONArray()
-        localRecords.forEach { r -> data.put(JSONObject().apply {
+        storedLocalRecords.forEach { r -> data.put(JSONObject().apply {
             put("id",r.id);put("title",r.title);put("artist",r.artist);put("art",r.artUri ?: "");put("uri",r.tracks.first().uri);put("seconds",r.tracks.first().seconds)
             put("colors",JSONArray(r.colors.map { it.toArgb() }))
         }) }
@@ -2799,10 +2961,11 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         val a=JSONArray(prefs.getString("local","[]"))
         (0 until a.length()).map { i ->
             val o=a.getJSONObject(i);val id=o.getString("id");val title=o.getString("title");val c=o.getJSONArray("colors")
-            Record(id,title,o.getString("artist"),Source.LOCAL,"Local audio",artUri=o.optString("art").ifBlank { null },tracks=listOf(Track(title,o.getInt("seconds"),o.getString("uri"),id)),colors=(0 until c.length()).map { Color(c.getInt(it)) })
+            Record(id,title,o.getString("artist"),Source.LOCAL,"Local audio",artUri=o.optString("art").ifBlank { null },tracks=listOf(Track(title,o.getInt("seconds"),o.getString("uri"),id,artist=o.getString("artist"))),colors=(0 until c.length()).map { Color(c.getInt(it)) })
         }
     }.getOrDefault(emptyList())
     override fun onCleared() {
+        stopDeviceIndex(clear=true)
         historyStore.unobserve(historyListener)
         soundPrefs.unregisterOnSharedPreferenceChangeListener(soundPrefsListener)
         deviceEqMonitor.unobserve(deviceEqObserver)

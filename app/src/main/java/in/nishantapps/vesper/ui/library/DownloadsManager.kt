@@ -20,7 +20,7 @@ import androidx.compose.ui.unit.sp
 
 /** Dedicated Downloads section: storage, queue control, quality, automation and saved copies. */
 @Composable
-internal fun DownloadsManagerContent(m:RoomModel,onDownloadAudio:()->Unit,onImport:()->Unit,onClose:(()->Unit)?=null) {
+internal fun DownloadsManagerContent(m:RoomModel,onDownloadAudio:()->Unit,onClose:(()->Unit)?=null) {
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=20.dp)
         .padding(bottom=26.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
@@ -58,28 +58,7 @@ internal fun DownloadsManagerContent(m:RoomModel,onDownloadAudio:()->Unit,onImpo
             }
         }
         DownloadSavedCopies(m)
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-            GlassActionButton(onClick=onDownloadAudio,modifier=Modifier.weight(1f)){Text("Download a link")}
-            GlassActionButton(onClick=onImport,modifier=Modifier.weight(1f)){Text("Import audio")}
-        }
-    }
-}
-
-/** Compact version embedded in the Library's Downloads section. */
-@Composable
-internal fun DownloadsSection(m:RoomModel,manage:()->Unit,onDownloadAudio:()->Unit,onImport:()->Unit) {
-    Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-        DownloadStorageCard(m)
-        val active=m.downloadActiveIds
-        val visible=m.downloadTasks.sortedWith(compareBy<DownloadTask>{it.state(active)!=DownloadState.ACTIVE}
-            .thenBy{it.state(active)!=DownloadState.FAILED})
-        visible.take(3).forEach { task -> DownloadTaskRow(m,task,m.downloadProgressById[task.id]) }
-        if(visible.size>3)Text("And ${visible.size-3} more in the queue",color=Muted,fontSize=12.sp)
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-            GlassActionButton(onClick=manage,modifier=Modifier.weight(1f)){Text("Manage downloads")}
-            GlassActionButton(onClick=onDownloadAudio){Text("Add a link")}
-        }
-        GlassActionButton(onClick=onImport,modifier=Modifier.fillMaxWidth()){Text("Import audio from this device")}
+        GlassActionButton(onClick=onDownloadAudio,modifier=Modifier.fillMaxWidth()){Text("Download a link")}
     }
 }
 
@@ -118,7 +97,7 @@ internal fun DownloadStorageCard(m:RoomModel) {
                 color=Muted,fontSize=12.sp,lineHeight=16.sp)
         }
         Row(verticalAlignment=Alignment.CenterVertically) {
-            Text(m.downloadedRecords.size.toString()+" saved songs",Modifier.weight(1f),color=Muted,fontSize=12.sp)
+            Text(m.managedCopyRecords.size.toString()+" saved copies",Modifier.weight(1f),color=Muted,fontSize=12.sp)
             GlassActionButton(onClick={m.verifyDownloads()}){Text("Verify")}
         }
         if(m.damagedDownloads.isNotEmpty()) {

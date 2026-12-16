@@ -37,7 +37,7 @@ internal class ClipRemoteAudio(context: Context) : AutoCloseable {
         .setConnectTimeoutMs(10000).setReadTimeoutMs(15000)
     private val baseFactory = RemoteMediaSourceFactory(
         context, provider,
-        DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http)), http
+        DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http)), http, enableSharedCache=false
     )
 
     // The custom remote source is not DefaultMediaSourceFactory: it does not

@@ -11,6 +11,16 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.semantics
+import `in`.nishantapps.vesper.ui.localization.uiText
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.ui.draw.rotate
 import androidx.compose.foundation.background
@@ -62,31 +72,37 @@ internal fun SongMenuContent(m:RoomModel,target:SongMenuTarget,dismiss:()->Unit,
     var timer by remember(target.track.id){mutableStateOf(false)}
     var dismissQueue by remember(target.track.id){mutableStateOf(false)}
     Column(Modifier.fillMaxWidth().padding(bottom=12.dp)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal=18.dp,vertical=12.dp),verticalAlignment=Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).padding(end=8.dp)) {
-                Text(song.title,color=Ink,fontSize=21.sp,fontWeight=FontWeight.SemiBold,maxLines=3,overflow=TextOverflow.Ellipsis)
-                Text(song.artist+length,color=Muted,fontSize=14.sp,maxLines=2,overflow=TextOverflow.Ellipsis)
+        // Fixed artwork header. Everything below scrolls independently.
+        Row(Modifier.fillMaxWidth().padding(start=20.dp,end=12.dp,top=6.dp,bottom=12.dp),
+            verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+            Cover(song,Modifier.size(54.dp).clip(RoundedCornerShape(12.dp)),description=null)
+            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                Text(song.title,color=Ink,fontSize=19.sp,lineHeight=23.sp,fontWeight=FontWeight.SemiBold,
+                    maxLines=2,overflow=TextOverflow.Ellipsis)
+                Text(song.artist+length,color=Muted,fontSize=12.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
             }
-            IconButton(onClick={m.toggleLike(song)}) {
-                Icon(if(liked)RecordIcons.HeartFilled else RecordIcons.Heart,
-                    if(liked)"Unlike song" else "Like song",tint=if(liked)Accent else Ink,modifier=Modifier.size(27.dp))
+            Row(verticalAlignment=Alignment.CenterVertically) {
+                SongHeaderIcon(if(liked)SongMenuIcons.HeartFilled else SongMenuIcons.Heart,
+                    if(liked)"Unlike song" else "Like song",if(liked)Accent else Ink){m.toggleLike(song)}
+                SongHeaderIcon(SongMenuIcons.Close,"Close song options",Muted,dismiss)
             }
-            IconButton(onClick=dismiss) { Icon(RecordIcons.Close,"Close song options",tint=Ink,modifier=Modifier.size(26.dp)) }
         }
-        HorizontalDivider(color=Ink.copy(alpha=.12f))
-        Column(Modifier.weight(1f,fill=false).verticalScroll(rememberScrollState()).padding(horizontal=18.dp)) {
-            Row(Modifier.fillMaxWidth().padding(top=16.dp,bottom=14.dp),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                SongShortcut(RecordIcons.PlayNext,"Play next",Modifier.weight(1f)) { dismiss();m.enqueueSong(target,true) }
-                if(onPlaylist!=null)SongShortcut(RecordIcons.PlaylistAdd,"Save to playlist",Modifier.weight(1f)) { onPlaylist(target) }
-                if(onShareClip!=null)SongShortcut(RecordIcons.ShareArrow,"Share",Modifier.weight(1f)) { onShareClip(song) }
+        Column(Modifier.weight(1f,fill=false).verticalScroll(rememberScrollState()).padding(horizontal=20.dp)) {
+            // No nested glass cards: a single lightweight, icon-first action strip.
+            Row(Modifier.fillMaxWidth().padding(top=4.dp,bottom=4.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                SongShortcut(SongMenuIcons.PlayNext,"Play next",Modifier.weight(1f)) { dismiss();m.enqueueSong(target,true) }
+                if(onPlaylist!=null)SongShortcut(SongMenuIcons.Playlist,"Save to playlist",Modifier.weight(1f),shortLabel="Playlist") { onPlaylist(target) }
+                if(onShareClip!=null)SongShortcut(SongMenuIcons.Share,"Share",Modifier.weight(1f)) { onShareClip(song) }
             }
-            if(!current)SongAction(RecordIcons.Play,"Play now") { dismiss();m.play(song) }
-            SongAction(RecordIcons.QueueAdd,"Add to queue") { dismiss();m.enqueueSong(target,false) }
-            SongAction(if(liked)RecordIcons.Done else RecordIcons.Bookmark,if(liked)"Remove from library" else "Save to library") { m.toggleLike(song);dismiss() }
+            SongMenuGap()
+            if(!current)SongAction(SongMenuIcons.Play,"Play now") { dismiss();m.play(song) }
+            SongAction(SongMenuIcons.QueueAdd,"Add to queue") { dismiss();m.enqueueSong(target,false) }
+            SongMenuGap()
+            SongAction(if(liked)SongMenuIcons.Saved else SongMenuIcons.Save,if(liked)"Remove from library" else "Save to library") { m.toggleLike(song);dismiss() }
             if(FeatureFlags.DOWNLOADS) {
                 val downloaded=song.id in m.downloadedIds || song.id in m.downloadedSourceIds
                 if(downloaded) {
-                    Row(Modifier.fillMaxWidth().heightIn(min=53.dp).padding(horizontal=4.dp,vertical=9.dp),
+                    Row(Modifier.fillMaxWidth().heightIn(min=48.dp).padding(horizontal=4.dp,vertical=9.dp),
                         verticalAlignment=Alignment.CenterVertically) {
                         val green=Color(0xff72e8a3)
                         Box(Modifier.size(28.dp).clip(CircleShape)
@@ -95,18 +111,19 @@ internal fun SongMenuContent(m:RoomModel,target:SongMenuTarget,dismiss:()->Unit,
                             contentAlignment=Alignment.Center) {
                             Icon(RecordIcons.Done,null,Modifier.size(19.dp),tint=green)
                         }
-                        Spacer(Modifier.width(17.dp))
-                        Text("Downloaded",color=Ink,fontSize=17.sp,modifier=Modifier.weight(1f))
-                        IconButton(onClick={m.removeSongDownload(song)}){Icon(RecordIcons.Close,"Remove download",tint=Muted)}
+                        Spacer(Modifier.width(12.dp))
+                        val appDownload=song.id in m.appDownloadedIds || target.track.isRemoteTrack && song.id in m.downloadedSourceIds
+                        Text(if(appDownload)"Downloaded" else "Saved device copy",color=Ink,fontSize=15.sp,modifier=Modifier.weight(1f))
+                        IconButton(onClick={m.removeSongDownload(song)}){Icon(RecordIcons.Close,if(appDownload)"Remove download" else "Remove saved copy",tint=Muted)}
                     }
                 } else if(m.downloadProgress?.sourceKey==song.id) {
                     val activeTask=m.downloadTasks.firstOrNull{it.source==song.id || it.id==m.downloadProgress?.taskId}
                     val paused=activeTask?.paused==true
-                    Row(Modifier.fillMaxWidth().heightIn(min=53.dp).padding(horizontal=4.dp),verticalAlignment=Alignment.CenterVertically) {
-                        CircularProgressIndicator(Modifier.size(25.dp),strokeWidth=2.dp,color=Accent)
-                        Spacer(Modifier.width(20.dp))
+                    Row(Modifier.fillMaxWidth().heightIn(min=48.dp).padding(horizontal=4.dp),verticalAlignment=Alignment.CenterVertically) {
+                        Box(Modifier.size(28.dp),contentAlignment=Alignment.Center){CircularProgressIndicator(Modifier.size(23.dp),strokeWidth=2.dp,color=Accent)}
+                        Spacer(Modifier.width(12.dp))
                         Text((if(paused)"Paused" else "Downloading")+(m.downloadProgress?.fraction?.let{" ${(it*100).toInt()}%"} ?: ""),
-                            color=Ink,fontSize=17.sp,modifier=Modifier.weight(1f))
+                            color=Ink,fontSize=15.sp,modifier=Modifier.weight(1f))
                         IconButton(onClick={
                             val id=activeTask?.id ?: return@IconButton
                             if(paused)m.resumeDownload(id) else m.pauseDownload(id)
@@ -122,12 +139,13 @@ internal fun SongMenuContent(m:RoomModel,target:SongMenuTarget,dismiss:()->Unit,
                         if(waiting)"Paused · resume" else "Queued · cancel") {
                         if(waiting)queued?.let{m.resumeDownload(it.id)} else m.cancelQueuedDownload(song.id)
                     }
-                } else SongAction(RecordIcons.Download,"Download"){m.saveOfflineCopy(song)}
+                } else if(target.track.isRemoteTrack)SongAction(SongMenuIcons.Download,"Download"){m.saveOfflineCopy(song)}
                 if(!downloaded && m.failedDownloads.any{it.id==song.id})m.downloadError?.let { Text(it,color=Muted,fontSize=12.sp,modifier=Modifier.padding(start=49.dp)) }
             }
-            SongAction(RecordIcons.Bookmark,if(m.isPinned(song))"Remove from Speed Dial" else "Pin to Speed Dial"){m.toggleSpeedDial(song);dismiss()}
-            SongAction(RecordIcons.Equalizer,"Mood tags",trailing={Icon(RecordIcons.Down,null,Modifier.size(19.dp).rotate(if(chooseMood)180f else 0f),tint=Muted)}){chooseMood=!chooseMood}
-            AnimatedVisibility(chooseMood,enter=expandVertically()+fadeIn(),exit=shrinkVertically()+fadeOut()) {
+            SongAction(SongMenuIcons.Pin,if(m.isPinned(song))"Remove from Speed Dial" else "Pin to Speed Dial"){m.toggleSpeedDial(song);dismiss()}
+            val moodArrow by animateFloatAsState(if(chooseMood)180f else 0f,tween(240,easing=FastOutSlowInEasing),label="mood arrow")
+            SongAction(SongMenuIcons.Mood,"Mood tags",trailing={Icon(RecordIcons.Down,null,Modifier.size(19.dp).rotate(moodArrow),tint=Muted)}){chooseMood=!chooseMood}
+            AnimatedVisibility(chooseMood,enter=expandVertically(animationSpec=tween(280,easing=FastOutSlowInEasing))+fadeIn(tween(200)),exit=shrinkVertically(animationSpec=tween(240,easing=FastOutSlowInEasing))+fadeOut(tween(160))) {
                 Column(Modifier.fillMaxWidth().padding(start=42.dp,bottom=8.dp)) {
                     SessionMood.entries.chunked(2).forEach { pair ->
                         Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
@@ -138,12 +156,13 @@ internal fun SongMenuContent(m:RoomModel,target:SongMenuTarget,dismiss:()->Unit,
                     Text("Choose how this song fits your listening sessions.",fontSize=11.sp,color=Muted)
                 }
             }
-            links.album?.let { album -> SongAction(RecordIcons.Album,"Go to album"){dismiss();m.open(album.asRecord())} }
+            if(links.album!=null || links.artists.isNotEmpty() || loadingLinks)SongMenuGap()
+            links.album?.let { album -> SongAction(SongMenuIcons.Album,"Go to album"){dismiss();m.open(album.asRecord())} }
             if(links.artists.isNotEmpty()) {
                 val expandable=links.artists.size>1
                 val arrowRotation by animateFloatAsState(if(chooseArtist)180f else 0f,
                     tween(280,easing=FastOutSlowInEasing),label="artist expansion")
-                SongAction(RecordIcons.Artist,"Go to artist",trailing=if(expandable) {
+                SongAction(SongMenuIcons.Artist,"Go to artist",trailing=if(expandable) {
                     { Icon(RecordIcons.Down,if(chooseArtist)"Collapse artists" else "Expand artists",
                         Modifier.size(21.dp).rotate(arrowRotation),tint=Muted) }
                 } else null) {
@@ -177,16 +196,21 @@ internal fun SongMenuContent(m:RoomModel,target:SongMenuTarget,dismiss:()->Unit,
                 }
             }
             if(current) {
-                SongAction(RecordIcons.QueueClear,"Dismiss queue"){dismissQueue=!dismissQueue;timer=false}
-                if(dismissQueue) {
-                    Text("Stop playback and clear the current queue?",color=Muted,fontSize=13.sp,modifier=Modifier.padding(start=42.dp))
-                    Row(Modifier.fillMaxWidth().padding(start=42.dp,bottom=8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                        GlassActionButton(onClick={dismissQueue=false},modifier=Modifier.weight(1f)){Text("Cancel")}
-                        GlassActionButton(onClick={dismiss();m.dismissPlayback()},modifier=Modifier.weight(1f)){Text("Dismiss")}
+                SongMenuGap()
+                SongAction(SongMenuIcons.Dismiss,"Dismiss queue",destructive=true,
+                    trailing={Icon(RecordIcons.Down,null,Modifier.size(19.dp).rotate(if(dismissQueue)180f else 0f),tint=Muted)}){dismissQueue=!dismissQueue;timer=false}
+                AnimatedVisibility(dismissQueue,enter=expandVertically(tween(250))+fadeIn(tween(180)),
+                    exit=shrinkVertically(tween(220))+fadeOut(tween(140))) {
+                    Column(Modifier.fillMaxWidth().padding(start=42.dp,bottom=8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                        Text("Stop playback and clear the current queue?",color=Muted,fontSize=13.sp)
+                        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                            GlassActionButton(onClick={dismissQueue=false},modifier=Modifier.weight(1f)){Text(uiText("Cancel"))}
+                            GlassActionButton(onClick={dismiss();m.dismissPlayback()},modifier=Modifier.weight(1f)){Text("Dismiss")}
+                        }
                     }
                 }
                 if(FeatureFlags.SLEEP_TIMER) {
-                    SongAction(RecordIcons.Sleep,if(m.sleepSeconds>0)"Sleep timer · ${m.sleepSeconds/60}m ${m.sleepSeconds%60}s" else "Sleep timer"){timer=!timer;dismissQueue=false}
+                    SongAction(SongMenuIcons.Sleep,if(m.sleepSeconds>0)"Sleep timer · ${m.sleepSeconds/60}m ${m.sleepSeconds%60}s" else "Sleep timer"){timer=!timer;dismissQueue=false}
                     if(timer) {
                         Row(Modifier.fillMaxWidth().padding(start=42.dp,bottom=8.dp),horizontalArrangement=Arrangement.spacedBy(6.dp)){
                             listOf(15,30,60).forEach { minutes ->
@@ -202,25 +226,68 @@ internal fun SongMenuContent(m:RoomModel,target:SongMenuTarget,dismiss:()->Unit,
 }
 
 @Composable
-private fun SongShortcut(icon:ImageVector,label:String,modifier:Modifier=Modifier,action:()->Unit) {
-    Column(modifier.clip(RoundedCornerShape(14.dp)).clickable(onClick=action,role=androidx.compose.ui.semantics.Role.Button),
-        horizontalAlignment=Alignment.CenterHorizontally) {
-        Box(Modifier.fillMaxWidth().height(72.dp).glass(16,.85f),contentAlignment=Alignment.Center) {
-            Icon(icon,null,Modifier.size(29.dp),tint=Ink)
+private fun SongMenuGap() {
+    Spacer(Modifier.height(7.dp))
+    HorizontalDivider(Modifier.padding(start=44.dp),color=Ink.copy(alpha=.075f))
+    Spacer(Modifier.height(7.dp))
+}
+
+@Composable
+private fun SongHeaderIcon(icon:ImageVector,label:String,tint:Color,action:()->Unit) {
+    val interaction=remember{MutableInteractionSource()}
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(if(pressed).88f else 1f,spring(dampingRatio=.8f,stiffness=500f),label="menu header press")
+    val description=uiText(label)
+    Box(Modifier.size(44.dp).adaptiveFocusOutline(22).clip(CircleShape)
+        .background(Ink.copy(alpha=if(pressed).07f else 0f))
+        .semantics{contentDescription=description}
+        .clickable(interactionSource=interaction,indication=null,role=Role.Button,onClick=action),
+        contentAlignment=Alignment.Center) {
+        Box(Modifier.size(24.dp).graphicsLayer{scaleX=scale;scaleY=scale}) {
+            Crossfade(icon,animationSpec=tween(160),label="menu header icon"){glyph->
+                Icon(glyph,null,Modifier.fillMaxSize(),tint=tint)
+            }
         }
-        Text(label,color=Ink,fontSize=15.sp,fontWeight=FontWeight.Medium,textAlign=TextAlign.Center,
-            modifier=Modifier.padding(top=9.dp).heightIn(min=40.dp),maxLines=2)
     }
 }
 
 @Composable
-private fun SongAction(icon:ImageVector,label:String,enabled:Boolean=true,trailing:(@Composable ()->Unit)?=null,action:()->Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min=53.dp).clip(RoundedCornerShape(12.dp))
-        .clickable(enabled=enabled,onClick=action,role=androidx.compose.ui.semantics.Role.Button).padding(horizontal=4.dp,vertical=9.dp),
+private fun SongShortcut(icon:ImageVector,label:String,modifier:Modifier=Modifier,shortLabel:String=label,action:()->Unit) {
+    val interaction=remember{MutableInteractionSource()}
+    val pressed by interaction.collectIsPressedAsState()
+    val amount by animateFloatAsState(if(pressed)1f else 0f,spring(dampingRatio=.8f,stiffness=450f),label="song shortcut press")
+    val description=uiText(label)
+    Column(modifier.heightIn(min=68.dp).adaptiveFocusOutline(18).clip(RoundedCornerShape(18.dp))
+        .background(Ink.copy(alpha=.08f*amount))
+        .semantics{contentDescription=description}
+        .clickable(interactionSource=interaction,indication=null,onClick=action,role=Role.Button)
+        .padding(horizontal=4.dp,vertical=10.dp),
+        horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(8.dp)) {
+        Icon(icon,null,Modifier.size(28.dp).graphicsLayer{scaleX=1f-.10f*amount;scaleY=scaleX},tint=Ink)
+        Text(uiText(shortLabel),color=Muted,fontSize=12.sp,fontWeight=FontWeight.Medium,textAlign=TextAlign.Center,
+            modifier=Modifier.clearAndSetSemantics{},maxLines=2,overflow=TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun SongAction(icon:ImageVector,label:String,enabled:Boolean=true,trailing:(@Composable ()->Unit)?=null,
+    destructive:Boolean=false,action:()->Unit) {
+    val interaction=remember{MutableInteractionSource()}
+    val pressed by interaction.collectIsPressedAsState()
+    val amount by animateFloatAsState(if(pressed)1f else 0f,spring(dampingRatio=.85f,stiffness=450f),label="song action press")
+    val tone=if(destructive)Color(0xffe7a49d) else Ink
+    Row(Modifier.fillMaxWidth().heightIn(min=48.dp).adaptiveFocusOutline(12).clip(RoundedCornerShape(12.dp))
+        .background(Ink.copy(alpha=.065f*amount))
+        .clickable(enabled=enabled,interactionSource=interaction,indication=null,onClick=action,role=Role.Button)
+        .padding(horizontal=4.dp,vertical=9.dp),
         verticalAlignment=Alignment.CenterVertically) {
-        Icon(icon,null,Modifier.size(25.dp),tint=Ink)
-        Spacer(Modifier.width(20.dp))
-        Text(label,color=Ink,fontSize=17.sp,modifier=Modifier.weight(1f))
+        Box(Modifier.size(28.dp),contentAlignment=Alignment.Center) {
+            Icon(icon,null,Modifier.size(24.dp).graphicsLayer{scaleX=1f-.075f*amount;scaleY=scaleX},
+                tint=tone.copy(alpha=if(enabled)1f else .45f))
+        }
+        Spacer(Modifier.width(12.dp))
+        Text(uiText(label),color=tone.copy(alpha=if(enabled)1f else .45f),fontSize=15.sp,
+            fontWeight=FontWeight.Medium,modifier=Modifier.weight(1f))
         trailing?.invoke()
     }
 }

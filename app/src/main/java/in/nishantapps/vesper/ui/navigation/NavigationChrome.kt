@@ -1,4 +1,6 @@
 package `in`.nishantapps.vesper.ui.navigation
+import `in`.nishantapps.vesper.ui.localization.uiText
+
 
 import `in`.nishantapps.vesper.R
 import `in`.nishantapps.vesper.core.model.*
@@ -144,7 +146,8 @@ internal fun NavBar(m:RoomModel,route:Screen,modifier:Modifier=Modifier,backdrop
                         else->null
                     }
                     val target=if(mark!=null)Modifier.tourTarget(mark) else Modifier
-                    Box(Modifier.weight(1f).fillMaxHeight().then(target).semantics { selected=route==t;contentDescription=t.name.lowercase().replaceFirstChar{it.uppercase()} }.adaptiveFocusOutline(22).clickable(role=Role.Tab){m.navigate(t)},contentAlignment=Alignment.Center) {
+                    val tabLabel=uiText(t.name.lowercase(java.util.Locale.ROOT).replaceFirstChar{it.uppercase(java.util.Locale.ROOT)})
+                    Box(Modifier.weight(1f).fillMaxHeight().then(target).semantics { selected=route==t;contentDescription=tabLabel }.adaptiveFocusOutline(22).clickable(role=Role.Tab){m.navigate(t)},contentAlignment=Alignment.Center) {
                         Icon(icons[i],null,tint=Ink.copy(alpha=if(route==t)1f else .82f))
                     }
                 }
@@ -158,7 +161,8 @@ internal fun MiniPlayer(m:RoomModel,r:Record,backdropBlurred:Boolean,artHandoff:
     val t=r.tracks.getOrNull(m.trackIndex) ?: return
     val layout=LocalAdaptiveLayout.current
     val style=if(layout.compact || layout.short)MiniPlayerStyle.COMPACT else m.miniPlayerStyle
-    Box(Modifier.fillMaxWidth().padding(horizontal=style.margin.dp)) {
+    Box(Modifier.fillMaxWidth().padding(horizontal=style.margin.dp),contentAlignment=Alignment.Center) {
+        Box(Modifier.widthIn(max=style.maxWidth.dp).fillMaxWidth()) {
         SwipeableMiniPlayer(t.id,m.playerGestures,{gesture ->
             when(gesture) {
                 PlayerGesture.MINI_NEXT->m.next()
@@ -173,6 +177,7 @@ internal fun MiniPlayer(m:RoomModel,r:Record,backdropBlurred:Boolean,artHandoff:
                 modifier=motion.tourTarget(TourTarget.MINI),backdropBlurred=backdropBlurred,onOpen=m::showPlayer,
                 onToggle=m::toggle,onPrevious=m::previous,onNext=m::next,
                 trackId=t.id,onSeek=if(m.duration>0)m::seek else null,onSeekBounds=seekBounds,artHandoff=artHandoff,metadataHandoff=metadataHandoff)
+        }
         }
     }
 }
@@ -189,11 +194,16 @@ internal fun MiniPlayerSurface(style:MiniPlayerStyle,record:Record?,title:String
     val artworkSize=if(expanded)88 else if(compact)36 else 44
     val accent=Accent
     val shape=RoundedCornerShape(style.radius.dp)
+    // Keep the surface readable even on devices without a backdrop shader.
+    // The fill is artwork-tinted, not a solid black toolbar behind the player.
+    val surface=lerp(Night,accent,.09f)
+    val surfaceAlpha=if(backdropBlurred).86f else 1f
     Row(modifier.fillMaxWidth().height(style.height.dp)
         .then(if(onBounds!=null)Modifier.onGloballyPositioned {
             onBounds(Rect(it.positionInRoot(),Size(it.size.width.toFloat(),it.size.height.toFloat())))
         } else Modifier)
-        .shadow(8.dp,shape,clip=false).frostedChrome(style.radius,backdropBlurred)
+        .shadow(8.dp,shape,clip=false).clip(shape)
+        .background(surface.copy(alpha=surfaceAlpha)).glass(style.radius,.78f)
         .then(if(style!=MiniPlayerStyle.CAPSULE)Modifier.background(Brush.horizontalGradient(
             listOf(accent.copy(alpha=.10f),accent.copy(alpha=.025f)))) else Modifier)
         .then(if(onOpen!=null)Modifier.clickable(role=Role.Button,onClick=onOpen)
@@ -206,7 +216,7 @@ internal fun MiniPlayerSurface(style:MiniPlayerStyle,record:Record?,title:String
             Icon(RecordIcons.Note,null,Modifier.size(22.dp),tint=Ink)
         }
         val playIcon=if(playing)RecordIcons.Pause else RecordIcons.Play
-        val playLabel=if(playing)"Pause" else "Play"
+        val playLabel=uiText(if(playing)"Pause" else "Play")
         if(expanded) {
             // Reserve space for the glass lens to expand without overlapping the transport buttons.
             Column(Modifier.weight(1f).fillMaxHeight().padding(start=16.dp,top=12.dp,bottom=12.dp),

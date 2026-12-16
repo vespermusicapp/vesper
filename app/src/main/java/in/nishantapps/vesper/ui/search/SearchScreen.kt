@@ -1,4 +1,8 @@
 package `in`.nishantapps.vesper.ui.search
+import `in`.nishantapps.vesper.ui.localization.uiText
+
+import `in`.nishantapps.vesper.ui.theme.LocalAppFont
+
 
 import `in`.nishantapps.vesper.core.model.*
 import `in`.nishantapps.vesper.core.state.*
@@ -121,7 +125,7 @@ internal fun SearchScreen(m:RoomModel,scroll:LazyListState,bottomClearance:Dp,to
         // Persistent search field, independent of the results viewport.
         Row(Modifier.fillMaxWidth().padding(start=20.dp,end=20.dp,top=12.dp,bottom=10.dp),
             verticalAlignment=Alignment.CenterVertically) {
-            Text("Search",color=Ink,fontSize=24.sp,fontWeight=FontWeight.Medium)
+            Text(uiText("Search"),color=Ink,fontSize=24.sp,fontWeight=FontWeight.Medium)
         }
         Row(Modifier.padding(horizontal=16.dp).fillMaxWidth().height(54.dp)
             .glass(27,1.15f).padding(start=16.dp,end=4.dp),
@@ -130,18 +134,18 @@ internal fun SearchScreen(m:RoomModel,scroll:LazyListState,bottomClearance:Dp,to
             Spacer(Modifier.width(12.dp))
             BasicTextField(value=query,onValueChange=m::editSearch,
                 modifier=Modifier.weight(1f),
-                singleLine=true,textStyle=TextStyle(color=Ink,fontSize=16.sp),
+                singleLine=true,textStyle=TextStyle(fontFamily=LocalAppFont.current,color=Ink,fontSize=16.sp),
                 cursorBrush=SolidColor(Accent),
                 keyboardOptions=KeyboardOptions(imeAction=ImeAction.Search),
                 keyboardActions=KeyboardActions(onSearch={submit(query)}),
                 decorationBox={ inner ->
                     Box {
-                        if(blank)Text("Songs, artists, albums…",color=Muted,fontSize=16.sp,maxLines=1)
+                        if(blank)Text(uiText("Songs, artists, albums…"),color=Muted,fontSize=16.sp,maxLines=1)
                         inner()
                     }
                 })
             if(!blank) IconButton(onClick={m.editSearch("");m.searchTab=5}) {
-                Icon(RecordIcons.Close,"Clear search",tint=Muted)
+                Icon(RecordIcons.Close,uiText("Clear search"),tint=Muted)
             }
         }
         if(!blank && !suggesting) {
@@ -167,7 +171,7 @@ internal fun SearchScreen(m:RoomModel,scroll:LazyListState,bottomClearance:Dp,to
                     Row(verticalAlignment=Alignment.CenterVertically) {
                         SearchHeading("Recent searches")
                         Spacer(Modifier.weight(1f))
-                        GlassActionButton(onClick=m::clearRecentSearches){Text("Clear all")}
+                        GlassActionButton(onClick=m::clearRecentSearches){Text(uiText("Clear all"))}
                     }
                 }
                 items(m.recentSearches,key={"history:"+it}) { recent ->
@@ -243,9 +247,9 @@ internal fun SearchScreen(m:RoomModel,scroll:LazyListState,bottomClearance:Dp,to
             } else if(error!=null && results.isEmpty()) {
                 item("search-error") {
                     Column(Modifier.fillMaxWidth().glass(22).padding(18.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                        Text("Couldn't load music",color=Ink,fontWeight=FontWeight.Medium)
-                        Text("Check your connection and try again.",color=Muted,fontSize=13.sp)
-                        GlassActionButton(onClick={retry++}){Text("Retry")}
+                        Text(uiText("Couldn't load music"),color=Ink,fontWeight=FontWeight.Medium)
+                        Text(uiText("Check your connection and try again."),color=Muted,fontSize=13.sp)
+                        GlassActionButton(onClick={retry++}){Text(uiText("Retry"))}
                     }
                 }
             } else if(results.isEmpty()) {
@@ -281,7 +285,7 @@ internal fun SearchScreen(m:RoomModel,scroll:LazyListState,bottomClearance:Dp,to
 
 @Composable
 private fun SearchHeading(label:String) {
-    Text(label,Modifier.padding(start=4.dp,top=8.dp,bottom=6.dp),fontSize=19.sp,color=Ink,fontWeight=FontWeight.Medium)
+    Text(uiText(label),Modifier.padding(start=4.dp,top=8.dp,bottom=6.dp),fontSize=19.sp,color=Ink,fontWeight=FontWeight.Medium)
 }
 
 @Composable
@@ -289,7 +293,7 @@ internal fun SearchFilterChip(label:String,active:Boolean,onClick:()->Unit) {
     Row(Modifier.height(40.dp).glass(20,if(active)1.55f else .65f)
         .clickable(role=Role.Tab,onClick=onClick).semantics { selected=active }.padding(horizontal=15.dp),
         verticalAlignment=Alignment.CenterVertically) {
-        Text(label,color=if(active)Accent else Ink,fontWeight=if(active)FontWeight.SemiBold else FontWeight.Normal,
+        Text(uiText(label),color=if(active)Accent else Ink,fontWeight=if(active)FontWeight.SemiBold else FontWeight.Normal,
             fontSize=13.sp,maxLines=1)
     }
 }

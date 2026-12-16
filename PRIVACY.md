@@ -6,7 +6,7 @@ This policy describes the data handling implemented in Vesper 0.2.5.0. It covers
 
 ## Data stored on your device
 
-Vesper stores application preferences, Home layout, onboarding progress, saved music, playlists, imported-audio metadata and artwork, playback queue and position, and listening history and statistics. It also caches catalog and artwork data to improve loading. Audio selected from your device is accessed using Android's document picker. Vesper does not request unrestricted storage access.
+Vesper stores application preferences, Home layout, onboarding progress, saved music, playlists, imported-audio metadata and artwork, playback queue and position, and listening history and statistics. It also caches catalog and artwork data to improve loading. Eligible progressive audio may be temporarily cached in private app cache storage (off by default; opt in using Settings). Cached audio is separated by account session and actual audio representation, and is only read after normal stream resolution. Reuse requires explicit response freshness and is capped at 15 minutes. Signed URLs and credentials are not stored in the audio cache. Adaptive buffering uses in-memory connection capabilities and passive byte/read-time measurements; it does not run speed tests or retain network names. Clearing the cache or changing accounts invalidates old entries; physical cleanup waits for active readers to close. Downloads are separate. Audio selected from your device is accessed using Android's document picker. Vesper does not request unrestricted storage access.
 
 The app does not require a Vesper account. Listening insights are calculated on-device. Some preferences and library metadata may be included in Android's system backup when enabled. The configured backup exclusions cover the private WebView directory, account preferences, saved playback queue and listening history; the insights database and certain caches are kept in the app's no-backup directory. Vesper does not provide its own complete cloud backup service.
 
@@ -45,6 +45,18 @@ Release builds disable Vesper's custom debug error reporter. Debug builds automa
 
 Debug builds are for development only. Debug reports are bounded locally and the supplied receiver retains up to 5,000 unique reports. Network infrastructure may separately retain connection logs. Do not publish debug builds as the public release.
 
+## Optional Android assistant access
+
+On supported Android 16 or newer devices, you can enable AI playback access in Settings. Authorized Android assistants can then request the current song title, artist, playback position and playing status, read up to 20 queue entries (titles and artists), or request resume, pause and track navigation. This feature is off by default. Disabling it blocks new requests immediately. It does not expose media URLs, authentication credentials, listening history, files or account information. The assistant may process the returned metadata according to its own privacy policy. Vesper does not transmit this information to a separate AI backend. The opt-in preference is excluded from Android backup and device transfer.
+
+## Optional UI extensions
+
+Extensions are selected through Android's document picker, validated locally and stored in private no-backup storage. Installed extensions are disabled by default and can be removed or disabled in Settings. This initial declarative format does not evaluate JavaScript, access account or playback information, read files, make network requests, or execute arbitrary Android code. Extension buttons only navigate to the specified supported Vesper screens after a user taps them.
+
+## Optional Google Fonts
+
+A searchable catalog is bundled locally and refreshed from public Google Fonts website metadata and the public Google Fonts repository reference when the picker is opened (at most once per day after a successful refresh, or manually). The saved catalog is used when offline. Selecting a family requests its public metadata and license from Google's public fonts repository over HTTPS. Font binaries are requested only after explicit license acceptance. No account credentials or music data are sent. The font, license text and local acceptance record remain in private no-backup storage. Choosing System default resets the font; inactive cached font files are removed on the next process start.
+
 ## Your choices
 
 - Use imported local audio without connecting an online account. Lyrics and other online features can still make network requests when used.
@@ -59,3 +71,11 @@ There is no Vesper advertising SDK or custom production analytics reporter in th
 For general privacy questions, use the repository's issue tracker without posting personal data. Report sensitive issues privately as described in [SECURITY.md](SECURITY.md).
 
 This policy must be kept in sync with changes to data handling. Before public distribution, the maintainer must review it, provide an appropriate privacy contact and publish it at a stable public URL if required by the distribution channel.
+
+### Portable backups
+
+Optional backups are user-selected JSON documents containing supported preferences and portable music metadata. Listening history is opt-in. Files are not encrypted; Vesper writes them only to the destination selected by the user. The schema excludes account credentials, cookies, signed audio URLs, local file paths and cached/downloaded audio. Restore previews additions and imports selected history into the current app account scope.
+
+### Automatic music scanning
+
+If enabled by the user, Vesper requests Android audio read access (legacy storage read access on older Android versions) and reads MediaStore music metadata locally. The discovered index is held in memory, refreshed while the app is visible, and cleared when disabled or permission revocation is detected. Discovery itself does not copy, delete or upload files. Manual imports, playback history and user-created playlists retain their existing storage behavior.

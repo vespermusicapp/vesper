@@ -1,4 +1,6 @@
 package `in`.nishantapps.vesper.ui.settings
+import `in`.nishantapps.vesper.ui.localization.uiText
+
 
 import `in`.nishantapps.vesper.ui.components.*
 import `in`.nishantapps.vesper.ui.theme.*
@@ -45,7 +47,7 @@ internal fun BackgroundSettings(initial:BackgroundPreferences,pigment:FluidPigme
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
         .padding(horizontal=16.dp).padding(bottom=20.dp),
         verticalArrangement=Arrangement.spacedBy(12.dp)) {
-        Text("Background",color=Ink,fontSize=24.sp,fontWeight=FontWeight.Medium)
+        Text(uiText("Background"),color=Ink,fontSize=24.sp,fontWeight=FontWeight.Medium)
         Box(Modifier.fillMaxWidth().height(108.dp).clip(RoundedCornerShape(18.dp))) {
             BackgroundPalette(preview,draft.angle,Modifier.matchParentSize())
             Row(Modifier.align(Alignment.BottomCenter).padding(10.dp).glass(18).padding(9.dp),

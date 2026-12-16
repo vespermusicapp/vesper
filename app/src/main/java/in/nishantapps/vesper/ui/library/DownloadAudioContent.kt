@@ -1,4 +1,6 @@
 package `in`.nishantapps.vesper.ui.library
+import `in`.nishantapps.vesper.ui.theme.LocalAppFont
+
 
 import `in`.nishantapps.vesper.core.state.RoomModel
 import `in`.nishantapps.vesper.data.downloads.*
@@ -28,7 +30,7 @@ internal fun DownloadAudioContent(m:RoomModel,onDone:()->Unit) {
         Text("Paste a direct HTTPS audio-file link, or an .m3u8 playlist, for music you have permission to download. Streaming service pages aren't audio-file links.",
             color=Muted,fontSize=13.sp,lineHeight=19.sp)
         BasicTextField(value=url,onValueChange={url=it;m.clearDownloadError()},singleLine=true,
-            textStyle=TextStyle(color=Ink,fontSize=15.sp),cursorBrush=SolidColor(Accent),
+            textStyle=TextStyle(fontFamily=LocalAppFont.current,color=Ink,fontSize=15.sp),cursorBrush=SolidColor(Accent),
             modifier=Modifier.fillMaxWidth().glass(20).padding(16.dp),
             decorationBox={field->Box{if(url.isBlank())Text("https://…/audio.mp3 or …/index.m3u8",color=Muted,fontSize=15.sp);field()}})
         if(url.isNotBlank())Primary("Download",RecordIcons.Download,Modifier.fillMaxWidth()){m.downloadAudio(url)}

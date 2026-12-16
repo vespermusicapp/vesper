@@ -20,6 +20,10 @@ import `in`.nishantapps.vesper.playback.AudioTransport
 import `in`.nishantapps.vesper.playback.InnerTubeXAudioProvider
 import `in`.nishantapps.vesper.playback.canSaveOffline
 import `in`.nishantapps.vesper.playback.playbackScope
+import `in`.nishantapps.vesper.playback.bufferingPreferences
+import `in`.nishantapps.vesper.playback.DATA_SAVER_KEY
+import `in`.nishantapps.vesper.playback.meteredConnection
+import kotlinx.coroutines.CoroutineStart
 import com.metrolist.innertubex.extraction.AudioQuality
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -56,7 +60,12 @@ class DownloadService:Service() {
 
     private val networkCallback=object:ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network:Network) { networkChanged() }
+        override fun onLost(network:Network) { networkChanged() }
         override fun onCapabilitiesChanged(network:Network,capabilities:NetworkCapabilities) { networkChanged() }
+    }
+
+    private val policyListener=android.content.SharedPreferences.OnSharedPreferenceChangeListener{_,key->
+        if(key==DATA_SAVER_KEY || key=="download_wifi_only")networkChanged()
     }
 
     companion object {
@@ -101,6 +110,8 @@ class DownloadService:Service() {
             description="Completed and failed downloads"
             setShowBadge(false)
         })
+        bufferingPreferences(this).registerOnSharedPreferenceChangeListener(policyListener)
+        DownloadQueue.settings(this).registerOnSharedPreferenceChangeListener(policyListener)
         runCatching{connectivity.registerDefaultNetworkCallback(networkCallback)}
     }
 
@@ -129,27 +140,33 @@ class DownloadService:Service() {
         return START_STICKY
     }
 
+    private fun applyNetworkPolicy() {
+        DownloadQueue.reconcileNetworkHolds(this,meteredConnection(this))
+        // Do not interrupt existing transfers or the atomic saved-copy commit.
+        // Held tasks cannot acquire a new slot; existing work may finish.
+        // Explicit user pause/cancel continues to use the normal partial-file path.
+    }
+
     private fun networkChanged() {
-        if(!DownloadQueue.wifiOnly(this))return
-        val waiting=DownloadQueue.tasks.value.any{it.wifiHold}
-        if(waiting && unmetered()) {
-            DownloadLog.info("network_unmetered")
-            DownloadQueue.releaseWifiHold(this)
-            ensureRunner()
+        // Connectivity callbacks can arrive on binder threads. All runner,
+        // finalization and queue scheduling decisions stay on Main.
+        scope.launch {
+            try { ensureRunner() }
+            catch(e:CancellationException){throw e}
+            catch(e:Exception){
+                DownloadLog.failure("network_queue_update_failed",e)
+                DownloadQueue.error.value="Could not update the download queue."
+                if(running.isEmpty())stopSelf()
+            }
         }
     }
 
-    private fun unmetered():Boolean=runCatching {
-        val capabilities=connectivity.getNetworkCapabilities(connectivity.activeNetwork) ?: return@runCatching false
-        capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
-    }.getOrDefault(false)
-
     private fun ensureRunner() {
+        applyNetworkPolicy()
         if(runner?.isActive==true)return
         val tasks=DownloadQueue.tasks.value
         if(DownloadQueue.pausedAll.value || tasks.none{it.ready}) {
-            if(tasks.any{it.wifiHold}) {
+            if(!DownloadQueue.pausedAll.value && tasks.any{it.wifiHold}) {
                 showWaiting()
                 return
             }
@@ -162,9 +179,10 @@ class DownloadService:Service() {
             return
         }
         completedCount=0
-        runner=scope.launch {
+        runner=scope.launch(start=CoroutineStart.LAZY) {
             try { runQueue() } finally { runner=null }
         }
+        runner?.start()
     }
 
     private fun startForegroundCompat(notification:Notification):Boolean=try {
@@ -180,10 +198,7 @@ class DownloadService:Service() {
     private suspend fun runQueue() {
         while(true) {
             if(DownloadQueue.pausedAll.value)break
-            if(DownloadQueue.wifiOnly(this) && !unmetered()) {
-                DownloadQueue.holdForWifi(this)
-                break
-            }
+            applyNetworkPolicy()
             val ready=DownloadQueue.tasks.value.filter{it.ready}
             if(ready.isEmpty() && running.isEmpty())break
             // Fill the free slots with tasks that are not already moving.
@@ -210,7 +225,7 @@ class DownloadService:Service() {
     /** Starts one transfer and removes it from [running] as soon as it stops. */
     private fun startTask(task:DownloadTask) {
         DownloadQueue.activeIds.value=DownloadQueue.activeIds.value+task.id
-        val job=scope.launch {
+        val job=scope.launch(start=CoroutineStart.LAZY) {
             try {
                 execute(task)
             } finally {
@@ -221,6 +236,7 @@ class DownloadService:Service() {
             }
         }
         running[task.id]=job
+        job.start()
         updateNotification(null)
     }
 
@@ -547,12 +563,15 @@ class DownloadService:Service() {
         val notification=Notification.Builder(this,CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
             .setContentTitle("Waiting for Wi-Fi")
-            .setContentText("Tap to download over mobile data")
+            .setContentText("Waiting for an unmetered connection or a settings change")
             .setOnlyAlertOnce(true).setOngoing(true)
             .setContentIntent(PendingIntent.getActivity(this,1,Intent(this,MainActivity::class.java),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
             .build()
-        startForegroundCompat(notification)
+        if(!startForegroundCompat(notification)) {
+            DownloadQueue.error.value="Open Vesper to resume downloads."
+            stopSelf()
+        }
     }
 
     private fun postCompletion() {
@@ -568,6 +587,8 @@ class DownloadService:Service() {
     }
 
     override fun onDestroy() {
+        bufferingPreferences(this).unregisterOnSharedPreferenceChangeListener(policyListener)
+        DownloadQueue.settings(this).unregisterOnSharedPreferenceChangeListener(policyListener)
         runCatching{connectivity.unregisterNetworkCallback(networkCallback)}
         DownloadLog.info("service_destroyed")
         scope.cancel()

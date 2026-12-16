@@ -7,7 +7,8 @@ Bug reports, reproducible tests, accessibility improvements and focused pull req
 Use JDK 21, Android SDK 37 and build tools 36.0.0. Open the project in Android Studio or use the Gradle wrapper.
 
 ```sh
-./gradlew :app:testDebugUnitTest :app:assembleDebug
+python3 -m unittest discover -s scripts -p "test_*.py"
+./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest
 git diff --check
 ```
 
@@ -22,6 +23,12 @@ See [development notes](docs/DEVELOPMENT.md) for the project structure and debug
 - Keep unfinished features behind feature flags rather than advertising them.
 - Respect provider access restrictions and user privacy. Do not include credentials, session cookies, signed URLs or private test media in commits.
 - Add tests for state transitions, parsers and playback logic. Test UI changes on a real device when possible.
+
+## Continuous integration
+
+[Android CI](https://github.com/vespermusicapp/vesper/actions/workflows/ci.yml) runs on pull requests, branch pushes and manual dispatch. It checks the Gradle wrapper, Python release-tool tests, JVM tests, Android lint and compilation of debug and instrumentation APKs. Instrumentation tests are compiled, not executed on a hosted device. Reports and successful debug builds are retained for seven days. CI does not use release signing credentials or publish releases.
+
+Repository administrators should add the **Android verification** job as a required status check for the main branch after its first successful hosted run. This is a separate repository setting; adding a workflow does not enforce branch protection.
 
 ## Pull requests
 

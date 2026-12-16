@@ -22,6 +22,10 @@ class ClipAudioEnergyTest {
         assertTrue(isExpectedClipDuration(15000,15024))
         assertFalse(isExpectedClipDuration(15000,191000))
         assertFalse(isExpectedClipDuration(15000,0))
-        assertFalse(isExpectedClipDuration(31000,31000))
+        assertTrue(isExpectedClipDuration(31000,31000))
+        assertTrue(isExpectedClipDuration(60000,60024))
+        assertFalse(isExpectedClipDuration(60001,60001))
+        assertFalse(isExpectedClipDuration(60000,61000))
+        assertFalse(isExpectedClipDuration(60000,191000))
     }
 }
