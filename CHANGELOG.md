@@ -18,6 +18,7 @@ Notable user-facing changes to Vesper are recorded here. Versions follow the app
 - Use the full window when no track is selected and on the dedicated player, album and Settings routes. The optional active side player uses shared Vesper transport controls, queue/lyrics tabs and a hide action, without a duplicate mini-player.
 
 ### Library & settings
+- Added opt-in MediaStore music discovery with permission-aware, foreground refresh and stable track identities. Automatic discovery remains separate from manual imports and private downloads.
 - Added selectable portable JSON backup and previewable merge restore for supported preferences, native playlists, liked songs and optional song history. Account credentials, cached audio and local file paths are excluded.
 
 ### Playback

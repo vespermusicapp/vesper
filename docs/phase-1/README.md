@@ -1,6 +1,6 @@
 # Phase 1 — Playback & reliability
 
-**Status: In progress · 6/8 implemented · 0/8 release acceptance complete**
+**Status: In progress · 8/8 implemented · 0/8 release acceptance complete**
 
 Started from the Vesper Feature Audit & Implementation Roadmap (15 December 2026).
 Last updated: 16 December 2026.
@@ -19,8 +19,8 @@ checks pass. Keep the existing stable app available while testing.
 | 4 | Reduce duplicate FLAC transfers | Implemented; unit and device component tests passed; live acceptance pending | Reuse compatible, authorized bytes where permitted; measure transfers during handoffs and retain alignment and fallback checks. |
 | 5 | Automatic network recovery | Implemented; unit and device component tests passed; live acceptance pending | Distinguish transient/permanent failures, bounded retry/backoff, reconnect and cancellation. |
 | 6 | Backup and restore | Implemented; unit and device persistence tests passed; file-picker acceptance pending | Versioned, previewable settings/playlist/history export and import; exclude credentials, signed URLs and stream caches. |
-| 7 | Automatic local music indexing | Pending | Permission-aware MediaStore or user-selected folder indexing; handle duplicates, removed files and revoked access. |
-| 8 | Continuous integration | Pending | PR-triggered unit tests, lint and debug assembly; confirm workflow execution and require checks before merge. |
+| 7 | Automatic local music indexing | Implemented; policy and Android component tests passed; live MediaStore acceptance pending | Permission-aware MediaStore or user-selected folder indexing; handle duplicates, removed files and revoked access. |
+| 8 | Continuous integration | Workflow implemented; hosted run and required-check setup pending | PR-triggered unit tests, lint and debug assembly; confirm workflow execution and require checks before merge. |
 
 ## 1. Shared audio cache
 
@@ -198,6 +198,39 @@ Existing playlist IDs win on collision; import does not update those playlists.
 History is limited by the receiving store. Local songs must already be imported.
 Restoring multiple stores is not a crash-atomic transaction.
 
+## 7. Automatic local music indexing
+
+- [x] Opt-in Automatic music scan controls in Library → On device and Settings → Library & insights.
+- [x] Request READ_MEDIA_AUDIO on Android 13+ or legacy read permission on Android 8–12 only after an explicit user action.
+- [x] Read music metadata from MediaStore external audio volumes on an IO dispatcher; no recursive filesystem walk, file copies or network upload.
+- [x] Stable IDs derived from volume-specific media URI and DATE_ADDED; normalize known Android document URI aliases where supported. Do not deduplicate merely by title or artist.
+- [x] Keep manual imports and private downloads in their existing persisted store; discovered entries live in a separate in-memory index.
+- [x] Refresh on resume, explicit Scan now, and debounced MediaStore notifications while the app is visible. Cancel outstanding scans and unregister observers on stop.
+- [x] Clear discovered entries when disabled or permission revocation is observed; retain independent manual imports and downloaded music. Successful scans replace the discovered rows to reflect additions, edits and removals.
+- [x] Bound scans to 10,000 music rows; display limit or refresh failure rather than silently reporting success.
+- [x] Four unit tests for permission selection, identity, deduplication and refresh; three isolated Android tests for cursor mapping, permission-denial gate and stored-library preservation.
+- [ ] Live permission grant, revoke, removable-volume changes, provider notifications, document-alias matching, playback and large-library performance across Android versions.
+
+The index does not import or delete files. Existing playlist/history references
+to missing files are retained; missing media is not playable. The scanner
+depends on Android's classification of music, excludes pending/zero-duration
+rows, and does not discover files outside MediaStore. Duplicate physical files
+and aliases the platform cannot resolve may still appear separately. No personal
+music was queried by the isolated device tests.
+
+## 8. Continuous integration
+
+- [x] Add a separate Android CI workflow for pull requests, branch pushes and manual dispatch.
+- [x] Use read-only repository permissions, SHA-pinned actions, Gradle wrapper validation and cancellation of superseded runs.
+- [x] Match the release toolchain (Java 21, SDK 37, build tools 36.0.0).
+- [x] Run Python release-tool tests, JVM unit tests, Android lint and debug/instrumentation APK assembly; fail the job on errors.
+- [x] Retain verification reports and successful debug APKs for seven days.
+- [x] Keep signing secrets, release publishing and the tag-triggered release workflow separate.
+- [x] Document local checks and required status-check setup in CONTRIBUTING.md.
+- [ ] Run the workflow on GitHub after publishing the branch.
+- [ ] Configure Android verification as a required status check for main.
+- [ ] Run instrumentation tests on a hosted emulator in a later CI enhancement. The current workflow compiles instrumentation APKs only.
+
 ## Verification log
 
 | Date | Scope | Result |
@@ -206,22 +239,29 @@ Restoring multiple stores is not a crash-atomic transaction.
 | 2026-12-16 | Isolated Android cache regression | 12/12 passed after fixing missing upstream header delegation; stable APK checksum unchanged; temporary packages removed. |
 | 2026-12-16 | Adaptive buffering policy and isolated Android regression | 550/550 unit tests and 17/17 Android tests passed (5 buffering + 12 cache); silent generated WAV reached ended state; stable APK checksum unchanged. |
 | 2026-12-16 | Data Saver policy and isolated Android regression | 555/555 unit tests; 18/18 Android tests (6 buffering/preload + 12 cache); stable APK checksum unchanged. |
-
 | 2026-12-16 | FLAC range reuse | 558/558 unit tests passed; isolated Android test APK compiled; device installation timed out. |
-
 | 2026-12-16 | Network recovery and isolated Android regression | 563/563 unit tests; 27/27 Android tests (4 recovery, 5 FLAC, 6 buffering/preload, 12 cache); generated playback resumed after simulated reconnect; stable APK checksum unchanged. |
-
 | 2026-12-16 | Backup format, merge and device persistence regression | 570/570 unit tests; 28/28 isolated Android tests (1 backup + 27 playback); stable APK checksum unchanged. |
+| 2026-12-16 | Automatic local music index and isolated Android regression | 574/574 unit tests; 31/31 Android tests (3 indexing + 28 prior); stable APK checksum unchanged. |
+
+| 2026-12-16 | Continuous integration | Java 21: 574 Android unit tests, eight Python tests, debug and instrumentation APKs built; workflow YAML/security structure checked. Fixed two initial lint errors; the subsequent full verification passed (0 errors, 211 warnings). Hosted execution pending. |
+
+| 2026-12-16 | Targeted code audit | 574 Android unit tests, 8 Python tests, debug and optimized unsigned release assembly passed; release-vital lint passed. Full debug lint before audit fixes: 0 errors, 211 warnings. See CODE_AUDIT.md for findings and remaining device checks. |
 
 Commands:
 
 ```bash
 git diff --check
-./gradlew :app:testDebugUnitTest :app:assembleDebug --offline --console=plain
+python3 -m unittest discover -s scripts -p "test_*.py"
+./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest --console=plain
 ```
+
+## Code audit
+
+See [Phase 1 code audit](CODE_AUDIT.md) for findings, fixes and outstanding release checks.
 
 ## Next work
 
-Proceed with automatic local music indexing while retaining live and manual acceptance checks as release gates. The
+All eight implementation items are now present. Finish the live and manual acceptance checks, verify the first hosted CI run, and configure required checks before treating Phase 1 as release-ready. The
 reported unexpected back-navigation behavior is deferred at the user's request;
 do not claim it was fixed by the cache changes.

@@ -240,6 +240,7 @@ Interested in building Vesper from source or contributing?
 | Resource | Description |
 | :--- | :--- |
 | [Changelog](CHANGELOG.md) | What's new in each release |
+| [Android CI](https://github.com/vespermusicapp/vesper/actions/workflows/ci.yml) | Pull request and branch verification |
 | [Phase 1 roadmap](docs/phase-1/README.md) | Playback and reliability implementation tracker |
 | [Privacy policy](PRIVACY.md) | How Vesper handles your data |
 | [Security policy](SECURITY.md) | Responsible vulnerability reporting |

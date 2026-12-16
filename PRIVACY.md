@@ -75,3 +75,7 @@ This policy must be kept in sync with changes to data handling. Before public di
 ### Portable backups
 
 Optional backups are user-selected JSON documents containing supported preferences and portable music metadata. Listening history is opt-in. Files are not encrypted; Vesper writes them only to the destination selected by the user. The schema excludes account credentials, cookies, signed audio URLs, local file paths and cached/downloaded audio. Restore previews additions and imports selected history into the current app account scope.
+
+### Automatic music scanning
+
+If enabled by the user, Vesper requests Android audio read access (legacy storage read access on older Android versions) and reads MediaStore music metadata locally. The discovered index is held in memory, refreshed while the app is visible, and cleared when disabled or permission revocation is detected. Discovery itself does not copy, delete or upload files. Manual imports, playback history and user-created playlists retain their existing storage behavior.

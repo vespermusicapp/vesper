@@ -150,7 +150,15 @@ class DownloadService:Service() {
     private fun networkChanged() {
         // Connectivity callbacks can arrive on binder threads. All runner,
         // finalization and queue scheduling decisions stay on Main.
-        scope.launch { ensureRunner() }
+        scope.launch {
+            try { ensureRunner() }
+            catch(e:CancellationException){throw e}
+            catch(e:Exception){
+                DownloadLog.failure("network_queue_update_failed",e)
+                DownloadQueue.error.value="Could not update the download queue."
+                if(running.isEmpty())stopSelf()
+            }
+        }
     }
 
     private fun ensureRunner() {
@@ -560,7 +568,10 @@ class DownloadService:Service() {
             .setContentIntent(PendingIntent.getActivity(this,1,Intent(this,MainActivity::class.java),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
             .build()
-        startForegroundCompat(notification)
+        if(!startForegroundCompat(notification)) {
+            DownloadQueue.error.value="Open Vesper to resume downloads."
+            stopSelf()
+        }
     }
 
     private fun postCompletion() {

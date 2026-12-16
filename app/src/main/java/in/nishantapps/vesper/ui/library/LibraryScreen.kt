@@ -291,6 +291,9 @@ internal fun LibraryScreen(m:RoomModel,scroll:LazyListState,openAddMenu:()->Unit
                         }
                     }
                 }
+                if(filter==LibraryFilter.DEVICE) {
+                    item("device-index-controls"){DeviceMusicControls(m)}
+                }
                 for(group in groups) {
                     item("heading:"+group.label) {
                         LibraryHeading(group.label,group.records.size,onLayout={onLayout(group.target)},
@@ -304,7 +307,7 @@ internal fun LibraryScreen(m:RoomModel,scroll:LazyListState,openAddMenu:()->Unit
                 if((preview || filter==LibraryFilter.DEVICE) && groups.none { it.target==LibraryLayoutTarget.DEVICE }) {
                     item("device-empty-heading") { LibraryHeading(LibraryLayoutTarget.DEVICE.label,0) }
                     item("device-empty") {
-                        Text(uiText("No music on device"),Modifier.fillMaxWidth().padding(horizontal=4.dp,vertical=12.dp),
+                        Text(uiText(if(m.deviceIndexBusy)"Scanning device music…" else if(m.deviceIndexEnabled && !m.deviceIndexPermission)"Allow music access to discover songs" else "No music on device"),Modifier.fillMaxWidth().padding(horizontal=4.dp,vertical=12.dp),
                             color=Muted,fontSize=14.sp)
                     }
                 }

@@ -17,6 +17,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.runtime.collectAsState
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import `in`.nishantapps.vesper.ui.components.ManagedWebView
 
 /** First-party page explicitly posts token/state/error messages after normal verification. */
 @SuppressLint("SetJavaScriptEnabled")
@@ -30,7 +31,7 @@ fun SessionChallengeHost(modifier: Modifier = Modifier) {
         AndroidView(
             modifier = Modifier.matchParentSize(),
             factory = { ctx ->
-                WebView(ctx).apply {
+                ManagedWebView(ctx).apply {
                     setBackgroundColor(AColor.TRANSPARENT)
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
@@ -39,6 +40,12 @@ fun SessionChallengeHost(modifier: Modifier = Modifier) {
                     settings.javaScriptCanOpenWindowsAutomatically = false
                     settings.mediaPlaybackRequiresUserGesture = true
                     webViewClient = object : WebViewClient() {
+                        override fun onRenderProcessGone(view:WebView,detail:android.webkit.RenderProcessGoneDetail):Boolean {
+                            (view as ManagedWebView).dispose(rendererExited=true)
+                            VesperSession.onChallengeError("renderer_exited")
+                            return true
+                        }
+
                         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                             VesperSession.log("webview_page_started expected_origin=" + trusted(Uri.parse(url)))
                         }
@@ -76,7 +83,7 @@ fun SessionChallengeHost(modifier: Modifier = Modifier) {
                     }
                 }
             },
-            onRelease = { it.stopLoading(); it.destroy() },
+            onRelease = { it.dispose() },
         )
     }
 }

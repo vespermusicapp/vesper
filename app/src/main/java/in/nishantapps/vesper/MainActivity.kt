@@ -188,6 +188,7 @@ class MainActivity : ComponentActivity() {
     }
     override fun onResume() {
         super.onResume()
+        room.refreshDeviceMusicAccess()
         AudioPulse.visualsVisible=true
     }
 

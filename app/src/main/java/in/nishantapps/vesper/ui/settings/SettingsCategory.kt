@@ -11,7 +11,7 @@ internal enum class SettingsCategory(val title:String,val subtitle:String,val ke
     CUSTOMIZATION("Customization","Home shelves and player gestures","customize home reset layout compact cards artist names subtitles play buttons widgets swipe left swipe right swipe down swipe up double-tap artwork gestures"),
     EXTENSIONS("Extensions","Manage installed extensions","import file install extension enable disable native UI"),
     INTEGRATIONS("Integrations","AI assistants and connected apps","android appfunctions ai playback access assistant gemini permissions"),
-    LIBRARY("Library & insights","Saved music and listening statistics","saved records imported songs music on device listening time top songs artists albums vesper insights history"),
+    LIBRARY("Library & insights","Saved music and listening statistics","saved records imported songs music on device listening time top songs artists albums vesper insights history automatic music scan index mediastore permissions device audio"),
     ABOUT("About","Updates, changelog and version","app information source code github open source license privacy acknowledgements report bug feature check for updates software update release notes changelog replay introduction spotlight tour version")
 }
 

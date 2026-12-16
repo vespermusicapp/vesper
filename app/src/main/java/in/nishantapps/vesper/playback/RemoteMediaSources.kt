@@ -330,8 +330,9 @@ private class RemoteMediaSource(
                             cache.invalidate(id)
                             current = cache.resolve(id,quality)
                             if (!sameAudioFormat(stream, current) ||
-                            identity?.let{it!=sharedAudioIdentity(id,current)}==true)
-                            throw RemoteAudioUnavailable("The audio transport changed. Retry playback.")
+                                identity?.let{it!=sharedAudioIdentity(id,current)}==true) {
+                                throw RemoteAudioUnavailable("The audio transport changed. Retry playback.")
+                            }
                             val retry = ValidatedHttpSource(http.createDataSource(), current.headers, false)
                             delegate = retry
                             listeners.forEach(retry::addTransferListener)

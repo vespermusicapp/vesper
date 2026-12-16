@@ -277,6 +277,9 @@ internal fun SettingsScreen(
             SettingsLink("Manage extensions","Install and arrange native UI extensions",extensions)
         }
         SettingsCategory.LIBRARY -> {
+        SettingsGroup("Device music") {
+            `in`.nishantapps.vesper.ui.library.DeviceMusicControls(m)
+        }
         SettingsGroup("Listening insights") {
             SettingsLink("Vesper Insights","Listening time, top songs, artists and albums",openInsights)
         }

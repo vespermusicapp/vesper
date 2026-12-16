@@ -89,6 +89,7 @@ internal fun YouTubeLoginScreen(model: RoomModel,onClose: () -> Unit) {
     var webView by remember { mutableStateOf<WebView?>(null) }
     var capturingSession by remember { mutableStateOf(false) }
     var progress by remember { mutableIntStateOf(0) }
+    var rendererFailed by remember { mutableStateOf(false) }
     val busy=model.youtubeAccountBusy || capturingSession
     val musicHandoff=host in setOf("www.youtube.com","youtube.com","m.youtube.com")
     LaunchedEffect(model.youtubeAccountConnected) { if (model.youtubeAccountConnected) onClose() }
@@ -118,9 +119,9 @@ internal fun YouTubeLoginScreen(model: RoomModel,onClose: () -> Unit) {
                 if(progress<100)LinearProgressIndicator(progress={progress.coerceIn(0,100)/100f},
                     modifier=Modifier.fillMaxSize(),color=Accent)
             }
-            AndroidView(
+            if(!rendererFailed)AndroidView(
                 factory = { context ->
-                    WebView(context).apply {
+                    ManagedWebView(context).apply {
                         CookieManager.getInstance().setAcceptCookie(true)
                         CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                         setBackgroundColor(android.graphics.Color.TRANSPARENT)
@@ -135,6 +136,16 @@ internal fun YouTubeLoginScreen(model: RoomModel,onClose: () -> Unit) {
                         settings.setSupportMultipleWindows(false)
                         settings.javaScriptCanOpenWindowsAutomatically = false
                         webViewClient = object : WebViewClient() {
+                            override fun onRenderProcessGone(view:WebView,detail:android.webkit.RenderProcessGoneDetail):Boolean {
+                                if(webView===view) {
+                                    webView=null;onMusicPage=false;capturingSession=false;progress=100
+                                    rendererFailed=true
+                                    navigationError="Sign-in page stopped. Reload to try again."
+                                }
+                                (view as ManagedWebView).dispose(rendererExited=true)
+                                ErrorReporter.report("account","login_renderer_exited")
+                                return true
+                            }
                             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                                 if (!request.isForMainFrame) return false
                                 val allowed = allowedLoginNavigation(request.url.toString())
@@ -204,8 +215,8 @@ internal fun YouTubeLoginScreen(model: RoomModel,onClose: () -> Unit) {
                 },
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 onReset = null,
-                onRelease = { view -> webView = null; view.stopLoading(); view.destroy() }
-            )
+                onRelease = { view -> if(webView===view)webView=null;view.dispose() }
+            ) else Box(Modifier.fillMaxWidth().weight(1f))
             Column(Modifier.fillMaxWidth().padding(horizontal=18.dp,vertical=12.dp),
                 verticalArrangement=Arrangement.spacedBy(8.dp)) {
                 (navigationError ?: model.youtubeAccountError)?.let {
@@ -247,7 +258,7 @@ internal fun YouTubeLoginScreen(model: RoomModel,onClose: () -> Unit) {
                     Text("Sign in on Google's page to continue.",color=Muted,fontSize=12.sp)
                 }
                 if(navigationError!=null || model.youtubeAccountError!=null) {
-                    GlassActionButton(onClick={navigationError=null;webView?.reload()},enabled=!busy) {
+                    GlassActionButton(onClick={navigationError=null;if(rendererFailed){rendererFailed=false;progress=0}else webView?.reload()},enabled=!busy) {
                         Text("Reload page")
                     }
                 }
