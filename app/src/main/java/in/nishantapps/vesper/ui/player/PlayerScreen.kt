@@ -72,7 +72,9 @@ import kotlin.math.*
 
 /** Shared controls and lyrics transition; only artwork and seeking presentation vary. */
 @Composable
-internal fun PlayerScreen(m:RoomModel,chooseCover:(Record)->Unit,more:(String)->Unit,artHandoff:Modifier=Modifier,metadataHandoff:Modifier=Modifier,qualitySheetOpen:Boolean=false) {
+internal fun PlayerScreen(m:RoomModel,more:(String)->Unit,artHandoff:Modifier=Modifier,
+    metadataHandoff:Modifier=Modifier,qualitySheetOpen:Boolean=false,
+    embedded:Boolean=false,active:Boolean=m.screen==Screen.PLAYER,onMinimize:()->Unit={m.back()}) {
     var lyricsMode by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val record=m.currentRecord ?: return
     val track=record.tracks.getOrNull(m.trackIndex) ?: return
@@ -82,9 +84,9 @@ internal fun PlayerScreen(m:RoomModel,chooseCover:(Record)->Unit,more:(String)->
     val layout=m.playerLayout
     val vinyl=layout==PlayerLayout.VINYL
     val immersive=layout==PlayerLayout.IMMERSIVE
-    val wantsLyrics=(lyricsMode || immersive) && m.screen==Screen.PLAYER
-    LaunchedEffect(track.id,m.youtubeAccountRevision,wantsLyrics) {
-        if(r.remoteKind!=null) {
+    val wantsLyrics=(lyricsMode || immersive) && active
+    LaunchedEffect(track.id,m.youtubeAccountRevision,wantsLyrics,active) {
+        if(active && r.remoteKind!=null) {
             m.loadRemotePlaybackContext()
             if(wantsLyrics) m.loadTranscript()
         }
@@ -96,10 +98,11 @@ internal fun PlayerScreen(m:RoomModel,chooseCover:(Record)->Unit,more:(String)->
     }
     LaunchedEffect(wantsLyrics,track.id,m.youtubeAccountRevision,durationReady) {
         if(wantsLyrics && durationReady)m.loadWordLyrics()
-        else m.cancelWordLyricsLookup()
+        else if(active)m.cancelWordLyricsLookup()
     }
-    DisposableEffect(Unit) { onDispose { m.cancelWordLyricsLookup() } }
-    BackHandler(lyricsMode && m.screen==Screen.PLAYER && !qualitySheetOpen) { lyricsMode=false }
+    // Only the active player owns lyric lookup; an outgoing full-screen
+    // transition must not cancel an incoming embedded player's request.
+    BackHandler(lyricsMode && active && !qualitySheetOpen) { lyricsMode=false }
     val transition=updateTransition(lyricsMode,label="artwork to lyrics")
     val progress by transition.animateFloat(transitionSpec={tween(460,easing=FastOutSlowInEasing)},label="player layout") { if(it)1f else 0f }
     val smoothState=rememberSmoothProgress(track.id,m)
@@ -137,8 +140,8 @@ internal fun PlayerScreen(m:RoomModel,chooseCover:(Record)->Unit,more:(String)->
             android.os.SystemClock.elapsedRealtime()-requestedAt in 0..3000L)requestedDirection else 1
     }
     LaunchedEffect(track.id) { if(requestedTrack!=track.id)requestedTrack=null }
-    LaunchedEffect(m.screen) {
-        if(m.screen==Screen.PLAYER && minimizing) {
+    LaunchedEffect(active) {
+        if(active && minimizing) {
             minimizing=false;motion=Offset.Zero
         }
     }
@@ -150,10 +153,10 @@ internal fun PlayerScreen(m:RoomModel,chooseCover:(Record)->Unit,more:(String)->
         if(next)m.next() else if(strictPrevious)m.previousSong() else m.previous()
     }
     fun minimize() {
-        if(m.screen==Screen.PLAYER){minimizing=true;m.back()}
+        if(active && !qualitySheetOpen){minimizing=true;onMinimize()}
     }
     val onGesture:(PlayerGesture)->Unit={ gesture ->
-        if(m.screen==Screen.PLAYER && m.currentRecord?.tracks?.getOrNull(m.trackIndex)?.id==track.id) {
+        if(active && !qualitySheetOpen && m.currentRecord?.tracks?.getOrNull(m.trackIndex)?.id==track.id) {
             when(gesture) {
                 PlayerGesture.NEXT->changeSong(true)
                 PlayerGesture.PREVIOUS->changeSong(false)
@@ -166,29 +169,35 @@ internal fun PlayerScreen(m:RoomModel,chooseCover:(Record)->Unit,more:(String)->
 
     val responsive=LocalAdaptiveLayout.current
     BoxWithConstraints(Modifier.fillMaxSize()) {
-    val short=maxHeight<480.dp || responsive.short
+    val short=if(embedded)maxHeight<400.dp else maxHeight<480.dp || responsive.short
+    val horizontal=if(embedded)14.dp else if(responsive.compact)8.dp else 20.dp
+    val panelCompact=embedded && maxHeight<600.dp
     // Reserve a calm control rhythm on phones without sacrificing short-screen usability.
     val spacious=maxHeight>=620.dp && !responsive.short
-    val sectionGap=if(spacious)16.dp else if(short)4.dp else 10.dp
-    val bottomGap=if(spacious)16.dp else 6.dp
+    val sectionGap=if(panelCompact)6.dp else if(spacious)16.dp else if(short)4.dp else 10.dp
+    val bottomGap=if(embedded)20.dp else if(spacious)16.dp else 6.dp
     val scroll=rememberScrollState()
-    val contentHeight=if(short)maxOf(maxHeight,480.dp) else maxHeight
-    Column(Modifier.fillMaxWidth().then(if(short)Modifier.verticalScroll(scroll) else Modifier)
-        .height(contentHeight).graphicsLayer {
-        translationY=motionY.value
-    }.padding(horizontal=if(responsive.compact)8.dp else 20.dp),horizontalAlignment=Alignment.CenterHorizontally) {
+    val contentHeight=if(short)maxOf(maxHeight,if(embedded)400.dp else 480.dp) else maxHeight
+    Column(Modifier.align(Alignment.TopCenter).widthIn(max=560.dp).fillMaxWidth().then(if(short)Modifier.verticalScroll(scroll) else Modifier)
+        .height(contentHeight).then(if(embedded)
+            Modifier.offset { IntOffset(0,motionY.value.roundToInt()) }
+            else Modifier.graphicsLayer { translationY=motionY.value }
+        ).padding(horizontal=horizontal).padding(top=if(embedded)8.dp else 0.dp),horizontalAlignment=Alignment.CenterHorizontally) {
         Box(Modifier.fillMaxWidth().height(48.dp)) {
-            Box(Modifier.fillMaxSize().padding(horizontal=54.dp)
+            Box(Modifier.fillMaxSize().padding(start=54.dp,end=if(embedded)88.dp else 54.dp)
                 .playerGestureSurface(track.id,gestures,swipeDirections,onGesture,animate=false,onDragMotion=reportMotion),
                 contentAlignment=Alignment.Center) {
                 Box(Modifier.width(30.dp).height(3.dp).clip(RoundedCornerShape(2.dp))
                     .background(Ink.copy(alpha=.20f)))
             }
-            PlayerAction(if(lyricsMode)RecordIcons.Close else RecordIcons.Down,if(lyricsMode)"Close lyrics" else "Minimize player",
-                Modifier.align(Alignment.CenterStart).tourTarget(TourTarget.PLAYER_MINIMIZE)) {
+            PlayerAction(if(lyricsMode)RecordIcons.Close else RecordIcons.Down,if(lyricsMode)"Close lyrics" else if(embedded)"Hide side player" else "Minimize player",
+                Modifier.align(Alignment.CenterStart).then(if(embedded)Modifier else Modifier.tourTarget(TourTarget.PLAYER_MINIMIZE))) {
                 if(lyricsMode) lyricsMode=false else minimize()
             }
-            PlayerAction(RecordIcons.More,"Song options",Modifier.align(Alignment.CenterEnd)) { m.openSongMenu(record,track) }
+            Row(Modifier.align(Alignment.CenterEnd),verticalAlignment=Alignment.CenterVertically) {
+                if(embedded)PlayerAction(RecordIcons.Album,"Open full player",size=40,onClick=m::showPlayer)
+                PlayerAction(RecordIcons.More,"Song options",size=if(embedded)40 else 48) { m.openSongMenu(record,track) }
+            }
         }
         Spacer(Modifier.height(8.dp))
         if(immersive) {
@@ -243,8 +252,8 @@ internal fun PlayerScreen(m:RoomModel,chooseCover:(Record)->Unit,more:(String)->
                 Column(Modifier.weight(1f).playerGestureSurface(track.id,gestures,swipeDirections,onGesture,onDragMotion=reportMotion).padding(end=8.dp).then(metadataHandoff)) {
                     TrackTextExchange(track.id,track.title,r.artist,direction) { frameId,title,artist ->
                         Column {
-                            Text(title,color=Ink,fontSize=(27f-10f*progress).sp,
-                                lineHeight=(31f-11f*progress).sp,fontWeight=FontWeight.SemiBold,
+                            Text(title,color=Ink,fontSize=((if(embedded)23f else 27f)-(if(embedded)6f else 10f)*progress).sp,
+                                lineHeight=((if(embedded)27f else 31f)-(if(embedded)7f else 11f)*progress).sp,fontWeight=FontWeight.SemiBold,
                                 letterSpacing=(-.8f*(1f-progress)).sp,maxLines=if(progress<.1f && metadataHeight>=88.dp)2 else 1,overflow=TextOverflow.Ellipsis)
                             Spacer(Modifier.height(6.dp*(1f-progress)))
                             PlaybackArtistRow(artist,(15f-2f*progress).sp,audio?.takeIf { it.trackId==frameId },openQuality)
@@ -256,8 +265,8 @@ internal fun PlayerScreen(m:RoomModel,chooseCover:(Record)->Unit,more:(String)->
                     if(song.id in m.liked)"Remove saved song" else "Save song",selected=song.id in m.liked){m.toggleLike(song)}
             }
         }
-        Column(Modifier.fillMaxWidth().then(if(immersive)
-            Modifier.immersiveFooterSmoke(Accent,if(responsive.compact)8.dp else 20.dp)
+        Column(Modifier.fillMaxWidth().then(if(immersive && !embedded)
+            Modifier.immersiveFooterSmoke(Accent,horizontal)
             else Modifier)) {
         if(immersive) {
                 Row(Modifier.fillMaxWidth().height(76.dp)
@@ -297,10 +306,10 @@ internal fun PlayerScreen(m:RoomModel,chooseCover:(Record)->Unit,more:(String)->
             }
         }
         Spacer(Modifier.height(sectionGap))
-        BoxWithConstraints(Modifier.fillMaxWidth().height(76.dp)) {
+        BoxWithConstraints(Modifier.fillMaxWidth().height(if(embedded)64.dp else 76.dp)) {
             val compactControls=maxWidth<300.dp
-            val sideSize=if(compactControls)44 else 48
-            val playSize=if(compactControls)62 else 70
+            val sideSize=if(embedded && compactControls)40 else if(compactControls)44 else 48
+            val playSize=if(embedded)58 else if(compactControls)62 else 70
             val minimumWidth=(4*sideSize+playSize).dp
             Row(Modifier.fillMaxWidth().then(if(maxWidth<minimumWidth)Modifier.horizontalScroll(rememberScrollState()) else Modifier)
                 .widthIn(min=minimumWidth),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
@@ -321,8 +330,8 @@ internal fun PlayerScreen(m:RoomModel,chooseCover:(Record)->Unit,more:(String)->
             if(!immersive) {
                 PlayerViewTab(RecordIcons.Album,"Player",!lyricsMode,Modifier.weight(1f)){lyricsMode=false}
             }
-            PlayerViewTab(RecordIcons.Lyrics,"Lyrics",immersive || lyricsMode,Modifier.weight(1f).tourTarget(TourTarget.PLAYER_LYRICS)){lyricsMode=!lyricsMode}
-            PlayerViewTab(RecordIcons.Queue,"Queue",false,Modifier.weight(1f).tourTarget(TourTarget.PLAYER_QUEUE)){
+            PlayerViewTab(RecordIcons.Lyrics,"Lyrics",immersive || lyricsMode,Modifier.weight(1f).then(if(embedded)Modifier else Modifier.tourTarget(TourTarget.PLAYER_LYRICS))){lyricsMode=!lyricsMode}
+            PlayerViewTab(RecordIcons.Queue,"Queue",false,Modifier.weight(1f).then(if(embedded)Modifier else Modifier.tourTarget(TourTarget.PLAYER_QUEUE))){
                 m.loadRemotePlaybackContext();more("Queue")
             }
         }

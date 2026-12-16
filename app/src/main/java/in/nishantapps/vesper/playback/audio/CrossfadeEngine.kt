@@ -153,7 +153,8 @@ internal class CrossfadeEngine(
     /** Both edges decode from saved copies, so an adaptive fade is always accurate. */
     private val downloadedEdge:(MediaItem,MediaItem)->Boolean={_,_->false},
     private val onSourceUpgradeAudio:(Player?)->Unit={},
-    private val onSourceUpgradeFinished:(String,Int,String)->Unit={_,_,_->}
+    private val onSourceUpgradeFinished:(String,Int,String)->Unit={_,_,_->},
+    private val allowSpeculativeDeck:(MediaItem)->Boolean={true}
 ) {
     private data class Target(val fromIndex:Int,val from:MediaItem,val toIndex:Int,val to:MediaItem)
     private var primary: ExoPlayer? = null
@@ -311,6 +312,11 @@ internal class CrossfadeEngine(
             publishGains()
             return
         }
+        if(candidate!=null && !allowSpeculativeDeck(candidate.to)) {
+            // A network change must never tear down an audible overlap/handoff.
+            if(phase==DeckPhase.ARMING || phase==DeckPhase.READY)cancelFade("data_saver",false)
+            if(phase==DeckPhase.IDLE)return
+        }
         if(phase==DeckPhase.IDLE && (blocked==(player.currentMediaItemIndex to player.currentMediaItem)))return
         if(phase==DeckPhase.ARMING && current?.playbackState==Player.STATE_READY) {
             phase=DeckPhase.READY
@@ -375,6 +381,13 @@ internal class CrossfadeEngine(
      * Keep the original decoder audible while the same track is prepared on the spare deck.
      * Once the new deck is verified and aligned, it covers the MediaSession player's reload.
      */
+    fun deferAutomaticUpgrade() {
+        val u=upgrade ?: return
+        if(!u.committed && !u.bridgeAudible && deckGain==0f &&
+            u.replacement.localConfiguration?.tag !is `in`.nishantapps.vesper.playback.StreamChoiceTag)
+            abortUpgrade("data_saver")
+    }
+
     private fun upgradeBudget(player:ExoPlayer):Long {
         val reserve=SourceUpgradePlanner.transitionReserve(requestedMs,player.playbackParameters.speed,nextTarget(player)!=null)
         return SourceUpgradePlanner.preparationBudget(player.duration-player.currentPosition,reserve,player.playbackParameters.speed)

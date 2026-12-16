@@ -12,10 +12,18 @@ android {
         targetSdk = 35
         versionCode = 5
         versionName = "0.2.5.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Authorized FLAC playback is enabled in every build; runtime checks still apply.
         buildConfigField("boolean", "AUTHORIZED_FLAC_ENABLED", "true")
     }
     buildTypes {
+        debug {
+            // Explicit test-only install: never replace the ordinary app.
+            if (providers.gradleProperty("vesperCacheCheck").orNull == "true") {
+                applicationIdSuffix = ".cachecheck"
+                versionNameSuffix = "-cachecheck"
+            }
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
@@ -78,6 +86,8 @@ dependencies {
     implementation("androidx.media3:media3-effect:1.5.1")
     implementation("androidx.palette:palette-ktx:1.0.0")
     implementation("org.brotli:dec:0.1.2")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("junit:junit:4.13.2")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20260719")
 }

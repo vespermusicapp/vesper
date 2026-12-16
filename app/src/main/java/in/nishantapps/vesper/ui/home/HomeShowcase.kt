@@ -1092,7 +1092,38 @@ private fun HomeHeading(title:String,subtitle:String,modifier:Modifier=Modifier)
 
 @Composable
 private fun Spotlight(r:Record,m:RoomModel,contentGutter:Dp=gutter,compact:Boolean=false,showSubtitles:Boolean=true,showPlayButtons:Boolean=true) {
-    Box(Modifier.padding(horizontal=contentGutter).fillMaxWidth().height(if(compact)210.dp else 265.dp).clip(RoundedCornerShape(24.dp)).songClickable(m,r) { m.open(r) }) {
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal=contentGutter)) {
+        if(maxWidth>=420.dp) {
+            // Keep the artwork square instead of cropping it into an increasingly
+            // wide banner as the tablet's browsing pane expands.
+            Row(Modifier.widthIn(max=560.dp).fillMaxWidth()
+                .clip(RoundedCornerShape(22.dp)).background(Ink.copy(alpha=.055f))
+                .border(1.dp,Ink.copy(alpha=.075f),RoundedCornerShape(22.dp))
+                .songClickable(m,r){m.open(r)}.padding(12.dp),
+                verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(16.dp)) {
+                Cover(r,Modifier.size(if(compact)136.dp else 176.dp).clip(RoundedCornerShape(16.dp)),
+                    r.title,decodeSize=176.dp)
+                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)) {
+                        ProviderIcon(r.source,Modifier.size(14.dp))
+                        Eyebrow(r.kindLabel().uppercase(),Muted)
+                    }
+                    Text(r.title,color=Ink,fontSize=if(compact)20.sp else 24.sp,lineHeight=27.sp,
+                        fontWeight=FontWeight.SemiBold,maxLines=3,overflow=TextOverflow.Ellipsis)
+                    if(showSubtitles)Text(r.artist,color=Muted,fontSize=13.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,
+                        horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                        GlassIcon(RecordIcons.Heart,"Save",selected=r.id in m.liked,size=44){m.toggleLike(r)}
+                        val artist=r.remoteKind==YouTubeKind.ARTIST
+                        if(showPlayButtons || artist)GlassIcon(if(artist)RecordIcons.Chevron else RecordIcons.Play,
+                            if(artist)"Open artist" else "Play",size=46,selected=true,themed=true){
+                            if(artist)m.open(r) else m.play(r)
+                        }
+                    }
+                }
+            }
+        } else {
+    Box(Modifier.fillMaxWidth().height(if(compact)210.dp else 265.dp).clip(RoundedCornerShape(24.dp)).songClickable(m,r) { m.open(r) }) {
         Cover(r,Modifier.matchParentSize(),r.title)
         Box(Modifier.matchParentSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha=.2f),.32f to Color.Transparent,.65f to Color.Black.copy(alpha=.55f),1f to Color(0xf5100d13))))
         Row(Modifier.align(Alignment.TopStart).fillMaxWidth().padding(14.dp),verticalAlignment=Alignment.CenterVertically) {
@@ -1116,6 +1147,8 @@ private fun Spotlight(r:Record,m:RoomModel,contentGutter:Dp=gutter,compact:Boole
                     Icon(if(artist)RecordIcons.Chevron else RecordIcons.Play,if(artist)"Open artist" else "Play",tint=Night,modifier=Modifier.size(25.dp))
                 }
             }
+        }
+    }
         }
     }
 }

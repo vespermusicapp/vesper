@@ -240,6 +240,7 @@ Interested in building Vesper from source or contributing?
 | Resource | Description |
 | :--- | :--- |
 | [Changelog](CHANGELOG.md) | What's new in each release |
+| [Phase 1 roadmap](docs/phase-1/README.md) | Playback and reliability implementation tracker |
 | [Privacy policy](PRIVACY.md) | How Vesper handles your data |
 | [Security policy](SECURITY.md) | Responsible vulnerability reporting |
 | [Contributing](CONTRIBUTING.md) | Help improve Vesper |

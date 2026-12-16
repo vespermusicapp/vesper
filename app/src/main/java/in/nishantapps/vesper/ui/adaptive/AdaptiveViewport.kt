@@ -27,16 +27,23 @@ internal data class FullRoomPane(
     val compact:Boolean=false,
     val short:Boolean=false,
     val verySmall:Boolean=false,
-    val remoteInput:Boolean=false
+    val remoteInput:Boolean=false,
+    val sharedBackdrop:Boolean=false
 )
 internal fun fullRoomPane(widthDp:Float,heightDp:Float,watch:Boolean=false,
-    television:Boolean=false,round:Boolean=false):FullRoomPane {
+    television:Boolean=false,round:Boolean=false,showPlayerPane:Boolean=false):FullRoomPane {
     val usable=widthDp-if(television)2*adaptiveHorizontalInset(widthDp,false,true) else 0f
-    val twoPane=!watch && usable>=840f && heightDp>=520f
-    val mainWidth=if(twoPane)usable*1.35f/2.35f else usable
+    val wide=!watch && usable>=840f && heightDp>=520f
+    val twoPane=showPlayerPane && wide
+    val mainWidth=if(twoPane)usable-sidePlayerWidth(usable)-12f else usable
     return FullRoomPane(twoPane,mainWidth<340f || watch, heightDp<560f || watch,
-        watch || widthDp<280f || heightDp<280f,television)
+        watch || widthDp<280f || heightDp<280f,television,wide)
 }
 /** Only extreme viewports need a compatibility density adjustment. */
 internal fun compatibilityDensityScale(widthDp:Float):Float =
     (widthDp/280f).coerceIn(.55f,1f)
+
+
+/** Reserve space rather than drawing a player over the browsing feed. */
+internal fun sidePlayerWidth(usableDp:Float):Float =
+    (usableDp*.34f).coerceIn(320f,420f).coerceAtMost((usableDp-440f-12f).coerceAtLeast(0f))

@@ -4,6 +4,30 @@ Notable user-facing changes to Vesper are recorded here. Versions follow the app
 
 ## [Unreleased]
 
+### Account
+- Redesigned the existing YouTube Music connection as a dedicated native screen with provider origin, loading progress and contextual actions. Retains the original session verification and explicit account confirmation.
+
+### Settings
+- Full-height wide Settings sidebar, keyboard-safe scroll clearance and fixed-height search field.
+- Wide-window Settings uses a compact searchable category sidebar and independently scrolling details. Narrow windows retain the original navigation.
+
+### Tablet layout
+- Removed the floating player’s visible rim and redundant embedded footer wash; the player uses one continuous translucent surface with rounded corners.
+- Reuse the full customizable player inside the floating tablet card, including Classic, Vinyl and Immersive, gestures, actual audio quality and queue sheets. Balanced safe-area margins, soft glass shadow and footer clearance.
+- Tablet side player opens with artwork, hides queue/lyrics until requested, and smoothly reserves a bounded panel width. Both panes use the selected artwork-reactive or custom background. Wide Featured cards use square artwork and a capped text-and-cover layout.
+- Use the full window when no track is selected and on the dedicated player, album and Settings routes. The optional active side player uses shared Vesper transport controls, queue/lyrics tabs and a hide action, without a duplicate mini-player.
+
+### Library & settings
+- Added selectable portable JSON backup and previewable merge restore for supported preferences, native playlists, liked songs and optional song history. Account credentials, cached audio and local file paths are excluded.
+
+### Playback
+- Added bounded automatic recovery for recognized temporary remote playback failures, waiting for validated connectivity and preserving the queue, position and play intent. Includes a Settings toggle; account denials and other terminal failures are not retried by this policy.
+- Added opt-in, bounded in-memory reuse of eligible FLAC byte ranges across playback decks, requiring fresh authorized responses and strong representation validators. No FLAC disk cache; incompatible or unverified responses are not reused.
+- Added opt-in metered-network Data Saver with optional lower default streaming quality, reduced remote speculative work, deferred automatic lossless upgrades and liked/smart download holds. Manual choices and in-flight downloads remain supported.
+- Adaptive network-aware buffering and native playlist preload targets based on connection validation, metering, passive upstream read measurements, audio bitrate and playback speed. Settings toggle restores fixed buffering; local playback thresholds and selected quality are preserved.
+- Experimental, opt-in shared bounded audio-byte cache for eligible versioned progressive audio, reused by primary playback, preloading and crossfade. Configurable 128 MiB–1 GiB, off by default, clear controls, explicit freshness checks and cache-read counters. HLS, SABR, FLAC and temporary clip export retain their existing transports.
+- Fixed streaming cache response-header forwarding, added per-resource cleanup and byte-exact disk-failure fallback, and verified the shared cache using isolated Android instrumentation tests.
+
 ### Home
 - Removed the About popup and information icon from Home. Settings → About is the dedicated app information page, with branding, version, project links, licensing and update controls.
 - Refined the Home and Library layout picker with distinct previews, accessible selection, press animations and a separate removal action. Automatic follows shelf defaults; mood and genre widgets support every concrete layout, with adaptive grids and safe partial pages.

@@ -22,4 +22,19 @@ class SettingsCategoryTest {
         assertTrue(matchingSettingsCategories("nonexistentxyz").isEmpty())
         assertTrue(matchingSettingsCategories("crossfade extension").isEmpty())
     }
+    @Test fun wideSettingsKeepCompactSidebarAndUsableDetailWidth() {
+        assertFalse(useSettingsPanels(360f))
+        assertFalse(useSettingsPanels(699f))
+        for(width in listOf(700f,840f,1024f,1600f)){
+            assertTrue(useSettingsPanels(width))
+            val sidebar=settingsSidebarWidth(width)
+            assertTrue(sidebar in 224f..280f)
+            assertTrue(width-sidebar-48f>=400f)
+        }
+    }
+    @Test fun keyboardAddsOnlyScrollableBottomClearance() {
+        assertEquals(94f,settingsScrollBottom(82f,0f,24f),.01f)
+        assertEquals(288f,settingsScrollBottom(82f,300f,24f),.01f)
+        assertEquals(158f,settingsScrollBottom(146f,100f,24f),.01f)
+    }
 }

@@ -133,6 +133,10 @@ internal class ListeningHistory(context:Context) {
         }
         if(scope==playbackScope(app))prefs.edit().putString("records",encoded).apply()
     }
+    fun restore(entries:List<ListeningEntry>,scope:String) {
+        check(scope==playbackScope(app))
+        write(entries,scope)
+    }
     fun remove(entry:ListeningEntry) {
         val scope=playbackScope(app)
         write(removeHistoryEntry(read(),entry),scope)

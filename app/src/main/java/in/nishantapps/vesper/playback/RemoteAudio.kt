@@ -243,11 +243,5 @@ internal class MediaTransientFailure : IOException("Temporary media transport fa
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 internal fun canReprepareMedia(error: Throwable): Boolean {
-    val causes = generateSequence(error) { it.cause }.take(16).toList()
-    if (causes.any { it is RemoteAudioUnavailable }) return false
-    val status = causes.filterIsInstance<MediaHttpFailure>().firstOrNull()?.status
-        ?: causes.filterIsInstance<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>()
-            .firstOrNull()?.responseCode
-    if (status != null) return status == 403 || status == 410 || status in 500..599
-    return causes.any { it is MediaTransientFailure }
+    return recoveryFailure(error)!=RecoveryFailure.TERMINAL
 }

@@ -11,6 +11,18 @@ import `in`.nishantapps.vesper.integrations.AssistantAccess
 import vesper.appfunctions.AppFunctionAvailability
 import androidx.compose.ui.platform.LocalContext
 import android.os.Build
+import `in`.nishantapps.vesper.playback.SharedAudioCache
+import `in`.nishantapps.vesper.playback.AudioCacheStats
+import `in`.nishantapps.vesper.playback.AUDIO_CACHE_LIMITS
+import `in`.nishantapps.vesper.playback.bufferingPreferences
+import `in`.nishantapps.vesper.playback.ADAPTIVE_BUFFERING_KEY
+import `in`.nishantapps.vesper.playback.DATA_SAVER_KEY
+import `in`.nishantapps.vesper.playback.DATA_SAVER_LOW_KEY
+import `in`.nishantapps.vesper.playback.NETWORK_RECOVERY_KEY
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import `in`.nishantapps.vesper.core.model.*
 import `in`.nishantapps.vesper.core.state.*
 import `in`.nishantapps.vesper.data.downloads.formatBytes
@@ -18,10 +30,18 @@ import `in`.nishantapps.vesper.ui.components.*
 import `in`.nishantapps.vesper.ui.player.PlayerGesture
 
 import androidx.compose.foundation.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.platform.LocalDensity
+import `in`.nishantapps.vesper.ui.theme.LocalAppFont
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.fadeIn
@@ -69,39 +89,8 @@ internal fun SettingsScreen(
 ) {
     val options=m.homePreferences
     val holder=rememberSaveableStateHolder()
-    val direction=if(LocalLayoutDirection.current==LayoutDirection.Ltr)1 else -1
-    AnimatedContent(targetState=currentCategory,modifier=Modifier.fillMaxSize().clipToBounds(),
-        transitionSpec={
-            val forward=targetState!=null
-            val sign=if(forward)direction else -direction
-            val enterFraction=if(forward).22f else .12f
-            val exitFraction=if(forward).12f else .22f
-            ((slideInHorizontally(tween(340,easing=FastOutSlowInEasing)){(it*sign*enterFraction).toInt()}+
-                fadeIn(tween(240,delayMillis=30))) togetherWith
-                (slideOutHorizontally(tween(300,easing=FastOutSlowInEasing)){(-it*sign*exitFraction).toInt()}+
-                    fadeOut(tween(200)))).using(SizeTransform(clip=true))
-        },label="settings page") { category ->
-        val current=category==currentCategory
-        holder.SaveableStateProvider(category?.name ?: "directory") {
-        Column(Modifier.fillMaxSize().then(if(current)Modifier else Modifier
-            .clearAndSetSemantics{}
-            .pointerInput(category) {
-                awaitPointerEventScope {
-                    while(true)awaitPointerEvent(PointerEventPass.Initial).changes.forEach{it.consume()}
-                }
-            }).verticalScroll(scrolls.getValue(category)).padding(horizontal=20.dp)
-        .padding(top=topClearance+8.dp,bottom=bottomClearance+24.dp),
-        verticalArrangement=Arrangement.spacedBy(20.dp)) {
-        if(category==null) {
-            SettingsDirectory(onCategory={if(current)onCategory(it)})
-        } else {
-            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,
-                horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                IconButton(onClick={if(current)onCategory(null)},enabled=current) {
-                    Icon(SettingsIcons.Back,uiText("Back to Settings"),Modifier.size(24.dp),tint=Ink)
-                }
-                Text(uiText(category.title),Modifier.weight(1f),color=Ink,fontSize=30.sp,fontWeight=FontWeight.SemiBold,letterSpacing=(-.8).sp,lineHeight=34.sp)
-            }
+    var query by rememberSaveable { mutableStateOf("") }
+    val detail:@Composable (SettingsCategory)->Unit = { category ->
             when(category) {
         SettingsCategory.ACCOUNT -> SettingsGroup("Connected services") {
             val info=m.youtubeAccountInfo
@@ -187,10 +176,49 @@ internal fun SettingsScreen(
                 m.hideIdleNavigation,m::updateHideIdleNavigation)
         }
         }
-        SettingsCategory.PLAYBACK -> SettingsGroup("Audio") {
+        SettingsCategory.PLAYBACK -> {
+        SettingsGroup("Audio") {
             SettingsLink("Playback settings","Quality, equalizer, stereo balance and playback controls",playback)
+            SettingsDivider()
+            val context=LocalContext.current.applicationContext
+            val prefs=remember(context){bufferingPreferences(context)}
+            var adaptive by remember{mutableStateOf(prefs.getBoolean(ADAPTIVE_BUFFERING_KEY,true))}
+            SettingsToggle("Adaptive buffering","Adjust buffering and preload to connection quality",adaptive){value->
+                adaptive=value
+                prefs.edit().putBoolean(ADAPTIVE_BUFFERING_KEY,value).apply()
+            }
+            SettingsDivider()
+            var recovery by remember{mutableStateOf(prefs.getBoolean(NETWORK_RECOVERY_KEY,true))}
+            SettingsToggle("Automatic network recovery","Retry interrupted streams when the connection returns",recovery){value->
+                recovery=value
+                prefs.edit().putBoolean(NETWORK_RECOVERY_KEY,value).apply()
+            }
         }
-        SettingsCategory.STORAGE -> SettingsGroup("Downloads") {
+        SettingsGroup("Mobile data") {
+            val context=LocalContext.current.applicationContext
+            val prefs=remember(context){bufferingPreferences(context)}
+            var saver by remember{mutableStateOf(prefs.getBoolean(DATA_SAVER_KEY,false))}
+            var low by remember{mutableStateOf(prefs.getBoolean(DATA_SAVER_LOW_KEY,true))}
+            SettingsToggle("Data Saver","On metered networks: defer new automatic downloads and lossless upgrades; turn off remote preloading",saver){value->
+                saver=value
+                prefs.edit().putBoolean(DATA_SAVER_KEY,value).apply()
+                `in`.nishantapps.vesper.data.downloads.DownloadQueue.start(context)
+            }
+            if(saver) {
+                SettingsDivider()
+                SettingsToggle("Lower streaming quality","Use lower quality for newly prepared tracks; manual choices still apply",low){value->
+                    low=value
+                    prefs.edit().putBoolean(DATA_SAVER_LOW_KEY,value).apply()
+                }
+            }
+        }
+        }
+        SettingsCategory.STORAGE -> {
+        SettingsGroup("Backup & restore") {
+            BackupSettingsPanel(m)
+        }
+        AudioCacheSettings()
+        SettingsGroup("Downloads") {
             SettingsLink("Manage downloads",
                 m.downloadedRecords.size.toString()+" saved · "+formatBytes(m.downloadStorage.total),downloads)
             SettingsDivider()
@@ -208,6 +236,7 @@ internal fun SettingsScreen(
             SettingsToggle("Smart downloads","Save the songs you replay most",m.smartDownloadsEnabled,m::setSmartDownloadsEnabled)
             SettingsDivider()
             SettingsToggle("Wi-Fi only","Avoid mobile data for downloads",m.downloadWifiOnly,m::setDownloadWifiOnly)
+        }
         }
         SettingsCategory.INTEGRATIONS -> {
             val context=LocalContext.current.applicationContext
@@ -299,8 +328,90 @@ internal fun SettingsScreen(
             }
         }
             }
+    }
+    BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
+        if(useSettingsPanels(maxWidth.value)) {
+            val selected=currentCategory ?: SettingsCategory.ACCOUNT
+            val sidebarWidth=settingsSidebarWidth(maxWidth.value).dp
+            val density=LocalDensity.current
+            val keyboardBottom=WindowInsets.ime.getBottom(density)
+            val systemBottom=WindowInsets.systemBars.union(WindowInsets.displayCutout).getBottom(density)
+            val scrollBottom=with(density){settingsScrollBottom(bottomClearance.value,
+                keyboardBottom.toDp().value,systemBottom.toDp().value).dp}
+            // Match the horizontal floating margin at the top, without
+            // reserving the keyboard or bottom navigation in the panel bounds.
+            val panelTop=WindowInsets.systemBars.union(WindowInsets.displayCutout)
+                .asPaddingValues().calculateTopPadding()+16.dp
+            Row(Modifier.fillMaxSize().padding(horizontal=16.dp).padding(top=panelTop),
+                horizontalArrangement=Arrangement.spacedBy(16.dp)) {
+                Column(Modifier.width(sidebarWidth).fillMaxHeight()
+                    .clip(RoundedCornerShape(22.dp)).background(Night.copy(alpha=.40f))
+                    .padding(horizontal=12.dp).padding(top=(topClearance-panelTop+8.dp).coerceAtLeast(16.dp)),
+                    verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                    SettingsDirectory(query,{query=it},onCategory={onCategory(it)},compact=true,
+                        selected=selected,listScroll=scrolls.getValue(null),listBottom=scrollBottom)
+                }
+                Column(Modifier.weight(1f).fillMaxHeight()
+                    .clip(RoundedCornerShape(22.dp)).background(Night.copy(alpha=.20f))
+                    .padding(horizontal=20.dp).padding(top=(topClearance-panelTop+8.dp).coerceAtLeast(16.dp))) {
+                    Text(uiText(selected.title),color=Ink,fontSize=28.sp,fontWeight=FontWeight.SemiBold,
+                        letterSpacing=(-.6).sp,lineHeight=34.sp)
+                    Spacer(Modifier.height(12.dp))
+                    AnimatedContent(targetState=selected,modifier=Modifier.weight(1f).fillMaxWidth().clipToBounds(),
+                        transitionSpec={fadeIn(tween(180,delayMillis=50)) togetherWith fadeOut(tween(100))},
+                        label="settings detail") { category ->
+                        val current=category==selected
+                        holder.SaveableStateProvider(category.name) {
+                            Column(Modifier.fillMaxSize().then(if(current)Modifier else Modifier
+                                .clearAndSetSemantics{}.pointerInput(category){
+                                    awaitPointerEventScope {
+                                        while(true)awaitPointerEvent(PointerEventPass.Initial).changes.forEach{it.consume()}
+                                    }
+                                }).verticalScroll(scrolls.getValue(category)).padding(bottom=scrollBottom),
+                                verticalArrangement=Arrangement.spacedBy(20.dp)) { detail(category) }
+                        }
+                    }
+                }
+            }
+        } else {
+    val direction=if(LocalLayoutDirection.current==LayoutDirection.Ltr)1 else -1
+    AnimatedContent(targetState=currentCategory,modifier=Modifier.fillMaxSize().imePadding().clipToBounds(),
+        transitionSpec={
+            val forward=targetState!=null
+            val sign=if(forward)direction else -direction
+            val enterFraction=if(forward).22f else .12f
+            val exitFraction=if(forward).12f else .22f
+            ((slideInHorizontally(tween(340,easing=FastOutSlowInEasing)){(it*sign*enterFraction).toInt()}+
+                fadeIn(tween(240,delayMillis=30))) togetherWith
+                (slideOutHorizontally(tween(300,easing=FastOutSlowInEasing)){(-it*sign*exitFraction).toInt()}+
+                    fadeOut(tween(200)))).using(SizeTransform(clip=true))
+        },label="settings page") { category ->
+        val current=category==currentCategory
+        holder.SaveableStateProvider(category?.name ?: "directory") {
+        Column(Modifier.fillMaxSize().then(if(current)Modifier else Modifier
+            .clearAndSetSemantics{}
+            .pointerInput(category) {
+                awaitPointerEventScope {
+                    while(true)awaitPointerEvent(PointerEventPass.Initial).changes.forEach{it.consume()}
+                }
+            }).verticalScroll(scrolls.getValue(category)).padding(horizontal=20.dp)
+        .padding(top=topClearance+8.dp,bottom=bottomClearance+24.dp),
+        verticalArrangement=Arrangement.spacedBy(20.dp)) {
+        if(category==null) {
+            SettingsDirectory(query,{query=it},onCategory={if(current)onCategory(it)})
+        } else {
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,
+                horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                IconButton(onClick={if(current)onCategory(null)},enabled=current) {
+                    Icon(SettingsIcons.Back,uiText("Back to Settings"),Modifier.size(24.dp),tint=Ink)
+                }
+                Text(uiText(category.title),Modifier.weight(1f),color=Ink,fontSize=30.sp,fontWeight=FontWeight.SemiBold,letterSpacing=(-.8).sp,lineHeight=34.sp)
+            }
+            detail(category)
         }
         }
+        }
+    }
         }
     }
 }
@@ -324,65 +435,139 @@ private fun SettingsCategory.section():Int=when(this) {
 }
 
 @Composable
-private fun SettingsDirectory(onCategory:(SettingsCategory)->Unit) {
-    var query by rememberSaveable { mutableStateOf("") }
+private fun ColumnScope.SettingsDirectory(query:String,onQuery:(String)->Unit,onCategory:(SettingsCategory)->Unit,
+    compact:Boolean=false,selected:SettingsCategory?=null,listScroll:ScrollState?=null,listBottom:Dp=0.dp) {
     val focus=LocalFocusManager.current
-    Text(uiText("Settings"),color=Ink,fontSize=36.sp,fontWeight=FontWeight.SemiBold,
-        letterSpacing=(-1.4).sp,lineHeight=42.sp)
-    GlassTextField(query,{query=it.take(120)},Modifier.fillMaxWidth(),singleLine=true,
-        keyboardOptions=KeyboardOptions(imeAction=ImeAction.Done),
-        placeholder={Text(uiText("Search settings"),color=Muted,fontSize=14.sp)},
-        leadingIcon={Icon(SettingsIcons.Search,null,Modifier.size(21.dp),tint=Muted)},
-        trailingIcon={if(query.isNotEmpty())IconButton(onClick={query=""}){
-            Icon(SettingsIcons.Close,uiText("Clear settings search"),Modifier.size(20.dp),tint=Muted)
-        }})
+    Text(uiText("Settings"),color=Ink,fontSize=if(compact)24.sp else 36.sp,fontWeight=FontWeight.SemiBold,
+        letterSpacing=if(compact)(-.6).sp else (-1.4).sp,lineHeight=if(compact)30.sp else 42.sp)
+    SettingsSearchField(query,{onQuery(it.take(120))})
     val localizedLabels=SettingsCategory.entries.associateWith { entry ->
         uiText(entry.title)+" "+uiText(entry.subtitle)
     }.toMutableMap()
     localizedLabels[SettingsCategory.APPEARANCE]=localizedLabels.getValue(SettingsCategory.APPEARANCE)+" "+uiText("App language")+" "+uiText("Language")+" "+uiText("App font")
     val categories=matchingSettingsCategories(query,localizedLabels)
-    Column(Modifier.fillMaxWidth()) {
+    Column(Modifier.fillMaxWidth().then(if(compact && listScroll!=null)
+        Modifier.weight(1f).verticalScroll(listScroll).selectableGroup().padding(bottom=listBottom) else Modifier)) {
         categories.forEachIndexed { index,entry ->
             if(index>0) {
                 if(query.isBlank() && categories[index-1].section()!=entry.section()) {
-                    Spacer(Modifier.height(12.dp))
-                } else {
+                    Spacer(Modifier.height(if(compact)8.dp else 12.dp))
+                } else if(!compact) {
                     HorizontalDivider(Modifier.padding(start=56.dp,end=8.dp),color=Ink.copy(alpha=.055f))
                 }
             }
-            SettingsCategoryRow(entry) {
+            SettingsCategoryRow(entry,compact=compact,selected=entry==selected) {
                 focus.clearFocus()
                 onCategory(entry)
             }
         }
         if(categories.isEmpty())Text(uiText("No matching settings"),Modifier.padding(vertical=24.dp),
             color=Muted,fontSize=14.sp)
+        if(compact)Text("Vesper · "+BuildConfig.VERSION_NAME,Modifier.padding(start=4.dp,top=14.dp),color=Muted,fontSize=12.sp)
     }
-    Text("Vesper · "+BuildConfig.VERSION_NAME,Modifier.padding(start=4.dp),color=Muted,fontSize=12.sp)
+    if(!compact)Text("Vesper · "+BuildConfig.VERSION_NAME,Modifier.padding(start=4.dp),color=Muted,fontSize=12.sp)
+}
+
+/** Fixed geometry in both empty and populated states. Only the clear glyph
+ * changes; neither icon nor a custom font can remeasure the container. */
+@Composable
+private fun SettingsSearchField(query:String,onQuery:(String)->Unit) {
+    val style=TextStyle(fontFamily=LocalAppFont.current,color=Ink,fontSize=14.sp,lineHeight=20.sp,
+        platformStyle=PlatformTextStyle(includeFontPadding=false))
+    BasicTextField(query,onQuery,Modifier.fillMaxWidth().height(48.dp).glass(18,.85f),
+        singleLine=true,keyboardOptions=KeyboardOptions(imeAction=ImeAction.Done),
+        textStyle=style,cursorBrush=SolidColor(Accent),
+        decorationBox={field->
+            Row(Modifier.fillMaxSize().padding(start=10.dp,end=2.dp),
+                verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(7.dp)) {
+                Icon(SettingsIcons.Search,null,Modifier.size(20.dp),tint=Muted)
+                Box(Modifier.weight(1f).clipToBounds(),contentAlignment=Alignment.CenterStart) {
+                    if(query.isEmpty())Text(uiText("Search settings"),style=style.copy(color=Muted),
+                        maxLines=1,overflow=TextOverflow.Ellipsis)
+                    field()
+                }
+                Box(Modifier.width(40.dp).fillMaxHeight(),contentAlignment=Alignment.Center) {
+                    if(query.isNotEmpty())IconButton(onClick={onQuery("")},modifier=Modifier.size(40.dp)) {
+                        Icon(SettingsIcons.Close,uiText("Clear settings search"),Modifier.size(20.dp),tint=Muted)
+                    }
+                }
+            }
+        })
 }
 
 @Composable
-private fun SettingsCategoryRow(entry:SettingsCategory,onClick:()->Unit) {
+private fun SettingsCategoryRow(entry:SettingsCategory,compact:Boolean=false,selected:Boolean=false,onClick:()->Unit) {
     val interaction=remember{MutableInteractionSource()}
     val pressed by interaction.collectIsPressedAsState()
     val amount by animateFloatAsState(if(pressed)1f else 0f,
         spring(dampingRatio=.85f,stiffness=450f),label="settings row press")
-    Row(Modifier.fillMaxWidth().heightIn(min=68.dp)
-        .adaptiveFocusOutline(16).clip(RoundedCornerShape(16.dp))
-        .background(Ink.copy(alpha=.055f*amount))
-        .clickable(interactionSource=interaction,indication=null,role=Role.Button,onClick=onClick)
-        .padding(horizontal=4.dp,vertical=10.dp),
-        verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(14.dp)) {
-        Box(Modifier.size(42.dp).graphicsLayer{
+    Row(Modifier.fillMaxWidth().heightIn(min=if(compact)48.dp else 68.dp)
+        .adaptiveFocusOutline(14).clip(RoundedCornerShape(14.dp))
+        .background(if(selected)Accent.copy(alpha=.13f) else Ink.copy(alpha=.055f*amount))
+        .then(if(compact)Modifier.selectable(selected=selected,interactionSource=interaction,indication=null,
+            role=Role.Tab,onClick=onClick)
+            else Modifier.clickable(interactionSource=interaction,indication=null,role=Role.Button,onClick=onClick))
+        .padding(horizontal=if(compact)8.dp else 4.dp,vertical=if(compact)8.dp else 10.dp),
+        verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(if(compact)8.dp else 14.dp)) {
+        Box(Modifier.size(if(compact)28.dp else 42.dp).graphicsLayer{
             scaleX=1f-.06f*amount;scaleY=1f-.06f*amount
         },contentAlignment=Alignment.Center) {
-            Icon(entry.icon(),null,Modifier.size(25.dp),tint=Ink)
+            Icon(entry.icon(),null,Modifier.size(if(compact)21.dp else 25.dp),tint=if(selected)Accent else Ink)
         }
         Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
-            Text(uiText(entry.title),color=Ink,fontSize=17.sp,fontWeight=FontWeight.SemiBold,lineHeight=21.sp)
-            Text(uiText(entry.subtitle),color=Muted.copy(alpha=.92f),fontSize=12.sp,lineHeight=17.sp)
+            Text(uiText(entry.title),color=if(selected)Accent else Ink,fontSize=if(compact)14.sp else 17.sp,
+                fontWeight=FontWeight.SemiBold,lineHeight=if(compact)18.sp else 21.sp,
+                maxLines=if(compact)2 else Int.MAX_VALUE,overflow=TextOverflow.Ellipsis)
+            if(!compact)Text(uiText(entry.subtitle),color=Muted.copy(alpha=.92f),fontSize=12.sp,lineHeight=17.sp)
         }
-        Icon(SettingsIcons.Chevron,null,Modifier.size(18.dp),tint=Muted.copy(alpha=.7f))
+        if(!compact)Icon(SettingsIcons.Chevron,null,Modifier.size(18.dp),tint=Muted.copy(alpha=.7f))
+        else if(selected)Icon(SettingsIcons.Chevron,null,Modifier.size(15.dp),tint=Accent)
+    }
+}
+
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+@Composable
+private fun AudioCacheSettings() {
+    val context=LocalContext.current.applicationContext
+    val cache=remember(context){SharedAudioCache.of(context)}
+    var stats by remember{mutableStateOf<AudioCacheStats?>(null)}
+    var busy by remember{mutableStateOf(false)}
+    val scope=rememberCoroutineScope()
+    LaunchedEffect(cache) {
+        while(true){stats=withContext(Dispatchers.IO){cache.stats()};delay(1500)}
+    }
+    SettingsGroup("Streaming cache") {
+        val current=stats
+        Text("Experimental cache for eligible streams. Off by default. Downloads are separate.",
+            Modifier.padding(horizontal=12.dp),color=Muted,fontSize=13.sp,lineHeight=18.sp)
+        if(current==null)LinearProgressIndicator(Modifier.fillMaxWidth(),color=Accent)
+        else {
+            Row(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=8.dp),
+                horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
+                Text(formatBytes(current.bytes)+" cached",color=Ink,fontSize=16.sp,fontWeight=FontWeight.SemiBold)
+                Text(if(current.limitMb==0)"Off" else "${current.limitMb} MB",color=Muted,fontSize=12.sp)
+            }
+            if(current.limitMb>0) {
+                Text(formatBytes(current.hitBytes)+" read from cache · "+formatBytes(current.upstreamBytes)+" from source",
+                    Modifier.padding(horizontal=12.dp),color=Muted,fontSize=12.sp)
+                if(current.fallbackCount>0)Text("Cache fallback: "+current.fallbackCount,
+                    Modifier.padding(horizontal=12.dp),color=Muted,fontSize=12.sp)
+                if(!current.available)Text("Cache storage unavailable. Playback uses the source.",
+                    Modifier.padding(horizontal=12.dp),color=Muted,fontSize=12.sp)
+            }
+            if(current.limitMb>0)LinearProgressIndicator(progress={(current.bytes/(current.limitMb*1048576f)).coerceIn(0f,1f)},
+                modifier=Modifier.fillMaxWidth().padding(horizontal=12.dp),color=Accent)
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal=8.dp),horizontalArrangement=Arrangement.spacedBy(5.dp)){
+                AUDIO_CACHE_LIMITS.forEach{limit->
+                    GlassChoiceChip(selected=current.limitMb==limit,
+                        onClick={if(!busy){busy=true;scope.launch{try{stats=withContext(Dispatchers.IO){cache.setLimit(limit);cache.stats()}}finally{busy=false}}}},
+                        label={Text(if(limit==0)"Off" else if(limit==1024)"1 GB" else "${limit} MB",fontSize=11.sp)})
+                }
+            }
+            SettingsLink("Clear streaming cache",if(current.clearing)"Finishes when active readers close" else "Remove temporary audio; keep downloads") {
+                if(!busy){busy=true;scope.launch{try{stats=withContext(Dispatchers.IO){cache.clear();cache.stats()}}finally{busy=false}}}
+            }
+        }
     }
 }
 

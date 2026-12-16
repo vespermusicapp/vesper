@@ -12,6 +12,7 @@ import `in`.nishantapps.vesper.ui.insights.*
 import `in`.nishantapps.vesper.playback.audio.EqPreset
 import `in`.nishantapps.vesper.ui.account.*
 import `in`.nishantapps.vesper.ui.adaptive.AdaptiveRoom
+import `in`.nishantapps.vesper.ui.adaptive.SidePlayerHost
 import `in`.nishantapps.vesper.ui.adaptive.LocalAdaptiveLayout
 import `in`.nishantapps.vesper.ui.album.*
 import `in`.nishantapps.vesper.ui.components.*
@@ -231,7 +232,8 @@ internal fun RecordRoom(m:RoomModel,updates:UpdateController) {
         primary=accent,onPrimary=Night,primaryContainer=artworkTrackColor(accent),onPrimaryContainer=Ink,
         secondary=accent,tertiary=accent)) {
         Box(Modifier.fillMaxSize()) {
-            AdaptiveRoom(m) { RecordRoomContent(m,themeRecord,prepared,updates) }
+            val sideHost=remember{SidePlayerHost()}
+            AdaptiveRoom(m,themeRecord,prepared,sideHost) { RecordRoomContent(m,themeRecord,prepared,updates,sideHost) }
             // Monochrome's playback gate lives here: it renders nothing until a session needs
             // renewing, then shows the 300×65 Turnstile widget (off-screen while it solves itself).
             val gateContext=androidx.compose.ui.platform.LocalContext.current
@@ -247,7 +249,7 @@ internal fun RecordRoom(m:RoomModel,updates:UpdateController) {
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
 @Composable
-private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedFluid?,updates:UpdateController) {
+private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedFluid?,updates:UpdateController,sideHost:SidePlayerHost) {
     val audio=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){ it?.let { uri->m.importAudio(uri) } }
     val playlistImport=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(m::importPlaylistFile) }
     var exportId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
@@ -267,8 +269,21 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
     var coverFor by remember { mutableStateOf<Record?>(null) }
     val cover=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){ uri -> val record=coverFor; if(uri!=null && record!=null)m.setCover(record,uri) }
     val chooseCover:(Record)->Unit={ coverFor=it;cover.launch(arrayOf("image/*")) }
-    var sheet by remember { mutableStateOf<String?>(null) }
+    var sheet by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     var lastPlaybackFormat by remember { mutableStateOf<ActiveAudioFormat?>(null) }
+    fun openPlayerSheet(route:String) {
+        if(route=="Playback quality") {
+            val format=ActiveAudioQuality.current.value
+            val trackId=m.currentRecord?.tracks?.getOrNull(m.trackIndex)?.id
+            if(format!=null && format.trackId==trackId && format.origin!=PlaybackOrigin.LOCAL) {
+                lastPlaybackFormat=format
+                sheet=route
+            }
+        } else sheet=route
+    }
+    // The panel uses the same track-checked quality dialog and queue sheet.
+    SideEffect { sideHost.openSheet=::openPlayerSheet }
+    DisposableEffect(sideHost) { onDispose { sideHost.openSheet=null;sideHost.modalOpen=false } }
     // Keep the last frame for the sheet exit animation, but never allow changes to a different track.
     val qualityTrackId=m.currentRecord?.tracks?.getOrNull(m.trackIndex)?.id
     LaunchedEffect(sheet,qualityTrackId) {
@@ -347,12 +362,15 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
     val effectiveMiniStyle=if(adaptiveLayout.compact || adaptiveLayout.short)MiniPlayerStyle.COMPACT else m.miniPlayerStyle
     val miniRecord = m.currentRecord?.takeIf { !it.isDemo && it.tracks.getOrNull(m.trackIndex) != null }
     // Only reserve room at the end of scrollable content, never shrink its viewport.
-    val chromeClearance = 82.dp + if (miniRecord != null) effectiveMiniStyle.height.dp else 0.dp
+    val chromeClearance = 82.dp + if (miniRecord != null && !adaptiveLayout.twoPane) effectiveMiniStyle.height.dp else 0.dp
     val homeClearance by animateDpAsState(if(editingHome)0.dp else chromeClearance,tween(300,easing=FastOutSlowInEasing),label="home edit clearance")
     // Reserve the header/cutout only at the beginning of scrollable feeds.
     // The viewport itself extends behind the former status-bar area.
     val topClearance = 64.dp + WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
     val feedInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+    // Settings owns its keyboard avoidance inside scrollable content, not its panel shell.
+    val settingsInsets=WindowInsets.systemBars.union(WindowInsets.displayCutout)
+        .only(WindowInsetsSides.Horizontal+WindowInsetsSides.Bottom)
     LaunchedEffect(m.remoteBrowseTitle) { browseScroll.scrollToItem(0) }
     LaunchedEffect(m.searchInput, m.searchTab, m.playlistSearchFilter, m.source) { searchScroll.scrollToItem(0) }
     LaunchedEffect(m.message) { m.message?.let { message=it; m.message=null } }
@@ -362,8 +380,8 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
     }
     val showChrome=m.screen in listOf(Screen.HOME,Screen.SEARCH,Screen.LIBRARY,Screen.BROWSE,Screen.SETTINGS)
     val bottomModalOpen = sheet!=null || m.songMenu!=null || showAccountLogin || confirmHomeReset || homePicker || homeMenu!=null
-    val searchKeyboardVisible=m.screen==Screen.SEARCH && WindowInsets.ime.getBottom(LocalDensity.current)>0
-    val showMini = !editingHome && !bottomModalOpen && !searchKeyboardVisible && miniRecord != null && (showChrome || m.screen == Screen.ALBUM)
+    val searchKeyboardVisible=m.screen in listOf(Screen.SEARCH,Screen.SETTINGS) && WindowInsets.ime.getBottom(LocalDensity.current)>0
+    val showMini = !adaptiveLayout.twoPane && !editingHome && !bottomModalOpen && !searchKeyboardVisible && miniRecord != null && (showChrome || m.screen == Screen.ALBUM)
     val miniVisibility=remember { MutableTransitionState(showMini) }
     miniVisibility.targetState=showMini
     val miniLens=miniVisibility.currentState || miniVisibility.targetState
@@ -468,6 +486,7 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
         editingHome && homeMenu!=null -> "layout"
         else -> null
     }
+    SideEffect { sideHost.modalOpen=activePopup!=null || tourTarget!=null }
     // Collect progress inside the update sheet; only observe readiness here,
     // to avoid recomposing the entire playback UI with every downloaded chunk.
     val readyTag by produceState<String?>(null,updates) {
@@ -544,7 +563,7 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
     SharedTransitionLayout(Modifier.fillMaxSize().then(if(tourTarget!=null)Modifier.clearAndSetSemantics{} else Modifier)
         .tourBackdrop(tourTarget)) {
     val playerShared=this
-    Box(Modifier.fillMaxSize().background(Night)
+    Box(Modifier.fillMaxSize().then(if(adaptiveLayout.sharedBackdrop)Modifier else Modifier.background(Night))
         .onPreviewKeyEvent { activityTick++; navIdle = false; false }
         .pointerInput(Unit) {
             try {
@@ -569,7 +588,7 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
             .onGloballyPositioned { if(fullRefraction)feedOrigin = it.positionInRoot() }
             .then(if(lensEffect != null) Modifier.graphicsLayer { renderEffect = lensEffect } else Modifier)) {
             Box(Modifier.fillMaxSize()) {
-            AppBackground(themeRecord,m.playing,m.youtubeAccountRevision,prepared,m.backgroundPreferences,
+            if(!adaptiveLayout.sharedBackdrop)AppBackground(themeRecord,m.playing,m.youtubeAccountRevision,prepared,m.backgroundPreferences,
                 motionEnabled=m.motionBackground,busy=scrolling || interacting,modifier=Modifier.fillMaxSize())
             AnimatedContent(targetState=m.screen,modifier=Modifier.fillMaxSize(),transitionSpec={
                 if (initialState==Screen.LOADING && targetState==Screen.ALBUM) {
@@ -606,7 +625,7 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
                     // Album artwork stays visible, but fades into the shared fluid instead of
                     // replacing it with a separate opaque background.
                     if(route==Screen.ALBUM && backdrop != null) AlbumBackdrop(backdrop,artHandoff,transparentBody=true)
-                    Column(Modifier.fillMaxSize().windowInsetsPadding(if (detail) WindowInsets.safeDrawing else feedInsets)) {
+                    Column(Modifier.fillMaxSize().windowInsetsPadding(when { detail -> WindowInsets.safeDrawing; route==Screen.SETTINGS -> settingsInsets; else -> feedInsets })) {
                         Box(Modifier.weight(1f).then(if (!detail) Modifier.nestedScroll(headerScroll) else Modifier)) {
                             when(route) {
                                 Screen.HOME -> HomeScreen(m,homeScroll,homeClearance,topClearance,homeEditing,{ homeEditing=it },{ homeDrag=it },homeViewport,homePicker,{homePicker=it},homeMenu,{homeMenu=it})
@@ -638,16 +657,7 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
                                             resizeMode=SharedTransitionScope.ResizeMode.ScaleToBounds(),
                                             enter=fadeIn(tween(220)),exit=fadeOut(tween(220)))
                                     }
-                                    PlayerScreen(m,chooseCover,{ route ->
-                                        if(route=="Playback quality") {
-                                            val format=ActiveAudioQuality.current.value
-                                            val trackId=m.currentRecord?.tracks?.getOrNull(m.trackIndex)?.id
-                                            if(format!=null && format.trackId==trackId && format.origin!=PlaybackOrigin.LOCAL) {
-                                                lastPlaybackFormat=format
-                                                sheet=route
-                                            }
-                                        } else sheet=route
-                                    },artHandoff=handoff,metadataHandoff=metadata,qualitySheetOpen=sheet=="Playback quality")
+                                    PlayerScreen(m,more=::openPlayerSheet,artHandoff=handoff,metadataHandoff=metadata,qualitySheetOpen=sheet=="Playback quality")
                                 }
                                 Screen.SETTINGS -> SettingsScreen(m,settingsScrolls,topClearance,chromeClearance,
                                     currentCategory=settingsCategory,onCategory={settingsCategory=it},
@@ -692,7 +702,7 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
                 }
             }
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
-                val miniBottom by animateDpAsState(if(showNav) 0.dp else 14.dp,
+                val miniBottom by animateDpAsState(if(showNav) 0.dp else 16.dp,
                     tween(300,easing=FastOutSlowInEasing),label="mini player clearance")
                 AnimatedVisibility(miniVisibility,
                     enter=slideInVertically(tween(320,easing=FastOutSlowInEasing)){it}+expandVertically(tween(300),expandFrom=Alignment.Top,clip=false)+fadeIn(tween(220)),
@@ -739,8 +749,12 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
             val bottomAnimation=Modifier.animateEnterExit(
                 enter=slideInVertically(tween(330,easing=FastOutSlowInEasing)){it},
                 exit=slideOutVertically(tween(250,easing=FastOutSlowInEasing)){it})
-            VesperSheet(shownPopup ?: "sheet:Options",blurred,bounds,{dismissPopup()},bottomAnimation,
-                dismissible=shownPopup!="login" || !m.youtubeAccountBusy) { popup ->
+            if(shownPopup=="login") {
+                YouTubeLoginScreen(m) {
+                    if (!m.youtubeAccountConnected) m.cancelYoutubeLogin()
+                    showAccountLogin=false
+                }
+            } else VesperSheet(shownPopup ?: "sheet:Options",blurred,bounds,{dismissPopup()},bottomAnimation) { popup ->
             when(popup) {
                 "reset" -> GlassConfirmContent(
                     title="Reset Home layout?",
@@ -755,10 +769,6 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
                     homeSections(m).firstOrNull { it.homeKey()==menu.key }?.let { section ->
                         HomeLayoutPopupContent(m,section){homeMenu=null}
                     }
-                }
-                "login" -> YouTubeLoginScreen(m) {
-                    if (!m.youtubeAccountConnected) m.cancelYoutubeLogin()
-                    showAccountLogin=false
                 }
                 "quality-details" -> (m.qualityDetails ?: lastQuality)?.let{(track,profile)->
                     QualityDetailsContent(track,profile,m::closeQualityDetails,m.qualityDetailsLoading,m.qualityDetailsError,m::refreshQualityDetails)

@@ -161,7 +161,8 @@ internal fun MiniPlayer(m:RoomModel,r:Record,backdropBlurred:Boolean,artHandoff:
     val t=r.tracks.getOrNull(m.trackIndex) ?: return
     val layout=LocalAdaptiveLayout.current
     val style=if(layout.compact || layout.short)MiniPlayerStyle.COMPACT else m.miniPlayerStyle
-    Box(Modifier.fillMaxWidth().padding(horizontal=style.margin.dp)) {
+    Box(Modifier.fillMaxWidth().padding(horizontal=style.margin.dp),contentAlignment=Alignment.Center) {
+        Box(Modifier.widthIn(max=style.maxWidth.dp).fillMaxWidth()) {
         SwipeableMiniPlayer(t.id,m.playerGestures,{gesture ->
             when(gesture) {
                 PlayerGesture.MINI_NEXT->m.next()
@@ -176,6 +177,7 @@ internal fun MiniPlayer(m:RoomModel,r:Record,backdropBlurred:Boolean,artHandoff:
                 modifier=motion.tourTarget(TourTarget.MINI),backdropBlurred=backdropBlurred,onOpen=m::showPlayer,
                 onToggle=m::toggle,onPrevious=m::previous,onNext=m::next,
                 trackId=t.id,onSeek=if(m.duration>0)m::seek else null,onSeekBounds=seekBounds,artHandoff=artHandoff,metadataHandoff=metadataHandoff)
+        }
         }
     }
 }
@@ -192,11 +194,16 @@ internal fun MiniPlayerSurface(style:MiniPlayerStyle,record:Record?,title:String
     val artworkSize=if(expanded)88 else if(compact)36 else 44
     val accent=Accent
     val shape=RoundedCornerShape(style.radius.dp)
+    // Keep the surface readable even on devices without a backdrop shader.
+    // The fill is artwork-tinted, not a solid black toolbar behind the player.
+    val surface=lerp(Night,accent,.09f)
+    val surfaceAlpha=if(backdropBlurred).86f else 1f
     Row(modifier.fillMaxWidth().height(style.height.dp)
         .then(if(onBounds!=null)Modifier.onGloballyPositioned {
             onBounds(Rect(it.positionInRoot(),Size(it.size.width.toFloat(),it.size.height.toFloat())))
         } else Modifier)
-        .shadow(8.dp,shape,clip=false).frostedChrome(style.radius,backdropBlurred)
+        .shadow(8.dp,shape,clip=false).clip(shape)
+        .background(surface.copy(alpha=surfaceAlpha)).glass(style.radius,.78f)
         .then(if(style!=MiniPlayerStyle.CAPSULE)Modifier.background(Brush.horizontalGradient(
             listOf(accent.copy(alpha=.10f),accent.copy(alpha=.025f)))) else Modifier)
         .then(if(onOpen!=null)Modifier.clickable(role=Role.Button,onClick=onOpen)

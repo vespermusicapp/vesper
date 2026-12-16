@@ -31,11 +31,25 @@ class AdaptiveViewportTest {
     @Test fun fullAppPanesAreAdditive() {
         assertFalse(fullRoomPane(192f,192f,watch=true).twoPane)
         assertTrue(fullRoomPane(192f,192f,watch=true).verySmall)
-        assertTrue(fullRoomPane(1200f,800f).twoPane)
+        assertFalse(fullRoomPane(1200f,800f).twoPane)
+        assertTrue(fullRoomPane(1200f,800f,showPlayerPane=true).twoPane)
+        assertFalse(fullRoomPane(780f,800f,showPlayerPane=true).twoPane)
+        assertFalse(fullRoomPane(1200f,360f,showPlayerPane=true).twoPane)
+        assertFalse(fullRoomPane(900f,900f,watch=true,showPlayerPane=true).twoPane)
         assertFalse(fullRoomPane(780f,360f).twoPane)
         assertTrue(fullRoomPane(780f,360f).short)
         assertTrue(fullRoomPane(960f,540f,television=true).remoteInput)
         assertEquals(1f,compatibilityDensityScale(360f),.001f)
         assertTrue(compatibilityDensityScale(192f) in .55f..1f)
+    }
+    @Test fun widePanelReservesSpaceWithoutConsumingBrowsingArea() {
+        for(width in listOf(840f,1000f,1200f,1600f,2400f)) {
+            val panel=sidePlayerWidth(width)
+            assertTrue(panel in 320f..420f)
+            assertTrue(width-panel-12f>=440f)
+        }
+        assertTrue(fullRoomPane(1000f,800f).sharedBackdrop)
+        assertFalse(fullRoomPane(400f,800f).sharedBackdrop)
+        assertFalse(fullRoomPane(1000f,400f).sharedBackdrop)
     }
 }

@@ -8,6 +8,7 @@ import `in`.nishantapps.vesper.data.catalog.*
 import `in`.nishantapps.vesper.data.home.*
 import `in`.nishantapps.vesper.data.downloads.*
 import `in`.nishantapps.vesper.data.playlists.*
+import `in`.nishantapps.vesper.data.backup.*
 import `in`.nishantapps.vesper.playback.*
 import `in`.nishantapps.vesper.playback.audio.*
 import `in`.nishantapps.vesper.playback.history.*
@@ -245,6 +246,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
             currentCoroutineContext().ensureActive()
             if(screen!=Screen.ALBUM || selected?.id!=record.id || revision!=youtubeAccountRevision)return
             val target=qualityLookupFor(track) ?: continue
+            if(target.videoId!=null && `in`.nishantapps.vesper.playback.dataSaverActive(app))continue
             if(!seen.add(target.key))continue
             if(qualityCacheFresh(QualityCatalog.profile(target.key),target.videoId!=null,System.currentTimeMillis()))continue
             lookupTrackQuality(track,revision)
@@ -515,6 +517,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
 
     private fun invalidateRemoteCatalog() {
         // Continuations and personalized feeds belong to the old account context.
+        viewModelScope.launch(Dispatchers.IO){SharedAudioCache.of(app).clear()}
         homeGeneration++
         exploreGeneration++
         restoredHomeScope = null
@@ -614,17 +617,19 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         val revision = youtubeAccountRevision
         prefetchJob = viewModelScope.launch {
             delay(1200)
-            if(revision!=youtubeAccountRevision || screen!=Screen.HOME || !uiVisible)return@launch
+            if(revision!=youtubeAccountRevision || screen!=Screen.HOME || !uiVisible ||
+                `in`.nishantapps.vesper.playback.dataSaverActive(app))return@launch
             // Limit speculative work. Existing requests are shared with actual navigation.
             val likely = records.filter { it.remoteKind == YouTubeKind.ALBUM || it.remoteKind == YouTubeKind.PLAYLIST }.take(2)
             for (record in likely) {
-                if (revision != youtubeAccountRevision) break
+                if (revision != youtubeAccountRevision || `in`.nishantapps.vesper.playback.dataSaverActive(app)) break
                 try { fetchDetail(record) }
                 catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
                 catch (_: Exception) { /* Actual navigation can retry; API errors are reported centrally. */ }
             }
             for (record in records.take(5)) {
-                if (revision != youtubeAccountRevision || screen!=Screen.HOME || !uiVisible) break
+                if (revision != youtubeAccountRevision || screen!=Screen.HOME || !uiVisible ||
+                    `in`.nishantapps.vesper.playback.dataSaverActive(app)) break
                 CoverMemory.load(app, record.artUri,512)
             }
         }
@@ -1518,6 +1523,54 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
             finally { playlistSyncBusy=false }
         }
     }
+    internal fun backupSnapshot():VesperBackup {
+        val network=bufferingPreferences(app)
+        val settings=BackupSettings(playerLayout,miniPlayerStyle,motionBackground,hideIdleNavigation,
+            playbackSpeed,playbackPitch,AudioPreferences.read(audioPreferences(app)),
+            network.getBoolean(ADAPTIVE_BUFFERING_KEY,true),network.getBoolean(NETWORK_RECOVERY_KEY,true),
+            network.getBoolean(DATA_SAVER_KEY,false),network.getBoolean(DATA_SAVER_LOW_KEY,true),downloadQuality)
+        return VesperBackup(System.currentTimeMillis(),settings,
+            nativePlaylists.map{p->BackupPlaylist(p.id,p.title,p.description,p.tracks.mapNotNull(BackupTrack::from))},
+            records.filter{it.id in liked && !it.isNativePlaylist && it.tracks.size==1 &&
+                (it.remoteKind==null || it.remoteKind==YouTubeKind.SONG)}
+                .mapNotNull{r->BackupTrack.from(r.tracks.single().copy(artist=r.tracks.single().artist ?: r.artist))},
+            historyStore.read().filterNot{it.playlist}.mapNotNull{e->
+                e.record.tracks.singleOrNull()?.let{t->BackupTrack.from(t.copy(artist=t.artist ?: e.record.artist))}
+                    ?.let{BackupHistory(it,e.playedAt)}
+            })
+    }
+    internal fun backupPreview(backup:VesperBackup,selection:BackupSelection):BackupMerge =
+        mergeBackup(backup,selection,localRecords,nativePlaylists,liked,historyStore.read())
+
+    internal fun restoreBackup(backup:VesperBackup,selection:BackupSelection,expectedScope:String):BackupMerge {
+        check(expectedScope==playbackScope(app)){"Account changed; choose the backup again."}
+        check(!playlistSyncBusy && !playlistTransferBusy){"Wait for the current playlist operation to finish."}
+        val merged=backupPreview(backup,selection)
+        // Existing library entries win. No auto-download or external write is triggered.
+        if(selection.playlists && merged.addedPlaylists>0)check(savePlaylists(merged.playlists))
+        if(selection.likes && merged.likes.isNotEmpty()) {
+            liked=liked+merged.likes.map{it.id}
+            rememberRemote(merged.likes.filter{it.remoteKind==YouTubeKind.SONG && remoteKnown.none{r->r.id==it.id}})
+            prefs.edit().putStringSet("liked",liked).apply()
+            saveRemoteFavorites()
+        }
+        if(selection.history && merged.addedHistory>0) {
+            historyStore.restore(merged.history,expectedScope)
+            listeningHistory=historyStore.read()
+        }
+        if(selection.settings)backup.settings?.let{v->
+            updatePlayerLayout(v.player);updateMiniPlayerStyle(v.mini)
+            updateMotionBackground(v.motion);updateHideIdleNavigation(v.hideNavigation)
+            setAudioSettings(v.speed,v.pitch)
+            v.audio.save(audioPreferences(app))
+            bufferingPreferences(app).edit().putBoolean(ADAPTIVE_BUFFERING_KEY,v.adaptive)
+                .putBoolean(NETWORK_RECOVERY_KEY,v.recovery).putBoolean(DATA_SAVER_KEY,v.dataSaver)
+                .putBoolean(DATA_SAVER_LOW_KEY,v.lowerQuality).apply()
+            setDownloadQuality(v.downloadQuality)
+        }
+        return merged
+    }
+
     internal fun importPlaylistFile(uri:Uri) {
         if(playlistTransferBusy)return
         if(nativePlaylists.size>=PLAYLIST_LIMIT) { message="Playlist limit reached.";return }
