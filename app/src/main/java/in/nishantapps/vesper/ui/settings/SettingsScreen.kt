@@ -239,6 +239,9 @@ internal fun SettingsScreen(
         }
         }
         SettingsCategory.INTEGRATIONS -> {
+            SettingsGroup("MCP Connect · Experimental") {
+                `in`.nishantapps.vesper.integration.mcp.McpSettings(m.mcp)
+            }
             val context=LocalContext.current.applicationContext
             val available=remember(context) {
                 Build.VERSION.SDK_INT>=36 && AppFunctionAvailability.supported(context)
