@@ -172,6 +172,7 @@ class MainActivity : ComponentActivity() {
                 if(mountHome) {
                     RecordRoom(room,updates)
                     SessionChallengeLayer()
+                    `in`.nishantapps.vesper.integration.mcp.McpConsent(room.mcp)
                 }
                 if(showLogo)StartupLogo(reveal) {
                     showLogo=false

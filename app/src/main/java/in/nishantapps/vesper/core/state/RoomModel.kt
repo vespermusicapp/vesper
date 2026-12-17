@@ -2323,6 +2323,30 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     private var detailOrigin = Screen.HOME
     private var playerOrigin = Screen.HOME
     private var opening = 0
+    internal val mcp = `in`.nishantapps.vesper.integration.mcp.McpConnect(viewModelScope) { tool ->
+        val player = checkNotNull(controller).also { check(it.isConnected) }
+        val record = checkNotNull(currentRecord)
+        val track = checkNotNull(record.tracks.getOrNull(trackIndex))
+        when (tool) {
+            "now_playing" -> JSONObject().put("title", track.title).put("artist", track.artist ?: record.artist)
+                .put("playing", player.isPlaying).toString()
+            else -> {
+                when (tool) {
+                    "pause" -> player.pause()
+                    "resume" -> {
+                        if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
+                        if (player.playbackState == Player.STATE_IDLE) player.prepare()
+                        player.play()
+                    }
+                    "next" -> next()
+                    "previous" -> previous()
+                    else -> error("Unknown playback action")
+                }
+                "Requested $tool"
+            }
+        }
+    }
+
     private var controller: MediaController? = null
     private var hapticImportJob: Job? = null
     internal fun importDebugHaptics(uri: Uri, mediaId: String) {
@@ -2965,6 +2989,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         }
     }.getOrDefault(emptyList())
     override fun onCleared() {
+        mcp.disconnect()
         stopDeviceIndex(clear=true)
         historyStore.unobserve(historyListener)
         soundPrefs.unregisterOnSharedPreferenceChangeListener(soundPrefsListener)

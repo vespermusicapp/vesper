@@ -49,6 +49,10 @@ Debug builds are for development only. Debug reports are bounded locally and the
 
 On supported Android 16 or newer devices, you can enable AI playback access in Settings. Authorized Android assistants can then request the current song title, artist, playback position and playing status, read up to 20 queue entries (titles and artists), or request resume, pause and track navigation. This feature is off by default. Disabling it blocks new requests immediately. It does not expose media URLs, authentication credentials, listening history, files or account information. The assistant may process the returned metadata according to its own privacy policy. Vesper does not transmit this information to a separate AI backend. The opt-in preference is excluded from Android backup and device transfer.
 
+## Experimental MCP Connect
+
+MCP Connect is off by default and separate from Android assistant access. Connecting sends a pairing key to your chosen HTTPS gateway and opens a WebSocket. The gateway can see OAuth codes, tokens, commands and returned data, so use only an operator you trust. Approving read access shares current title, artist and playback status with the connected client. Control access permits resume, pause and track navigation. Vesper holds grants in memory. Disconnect in Settings → Integrations to revoke them. Data already received by a client is subject to its own retention policy.
+
 ## Optional UI extensions
 
 Extensions are selected through Android's document picker, validated locally and stored in private no-backup storage. Installed extensions are disabled by default and can be removed or disabled in Settings. This initial declarative format does not evaluate JavaScript, access account or playback information, read files, make network requests, or execute arbitrary Android code. Extension buttons only navigate to the specified supported Vesper screens after a user taps them.
