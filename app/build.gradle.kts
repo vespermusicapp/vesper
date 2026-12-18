@@ -50,7 +50,7 @@ configurations.matching { it.name == "androidLintTool" }.configureEach {
         "org.bouncycastle:bcprov-jdk18on:1.85",
         "org.bouncycastle:bcpkix-jdk18on:1.85",
         "org.bouncycastle:bcutil-jdk18on:1.85",
-        "org.apache.commons:commons-lang3:3.18.0",
+        "org.apache.commons:commons-lang3:3.22.0",
         "org.apache.httpcomponents:httpclient:4.5.14"
     )
 }
