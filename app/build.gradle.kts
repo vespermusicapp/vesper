@@ -68,7 +68,7 @@ dependencies {
     implementation(libs.ktor.serialization.json)
     // Session challenge bridge (WebMessageListener + document-start scripts).
     implementation(libs.androidx.webkit)
-    implementation(platform("androidx.compose:compose-bom:2024.12.01"))
+    implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.activity:activity-compose:1.10.0")
     implementation("androidx.profileinstaller:profileinstaller:1.4.0")
     implementation("androidx.startup:startup-runtime:1.2.0")
