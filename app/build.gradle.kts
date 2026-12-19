@@ -4,7 +4,6 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 android {
-    sourceSets.getByName("main").kotlin.srcDirs("../mcp-protocol", "../mcp-device")
     namespace = "in.nishantapps.vesper"
     compileSdk = 37
     defaultConfig {
