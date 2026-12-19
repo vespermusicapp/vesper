@@ -1533,7 +1533,9 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         return savePlaylists(nativePlaylists.map { if(it.id==id)next else it })
     }
     internal fun deletePlaylist(id:String) {
+        val previous = nativePlaylists.firstOrNull { it.id == id } ?: return
         if(!savePlaylists(nativePlaylists.filterNot { it.id==id }))return
+        deletePlaylistCoverFile(id, previous.cover)
         if(selected?.id==id) { back();selected=null }
         message="Playlist deleted"
     }
@@ -1694,33 +1696,88 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
             finally { playlistTransferBusy=false }
         }
     }
-    private fun setPlaylistCover(record:Record,uri:Uri) {
+    private fun setPlaylistCover(record: Record, uri: Uri) {
         viewModelScope.launch {
-            val art=withContext(Dispatchers.IO) { runCatching {
-                val bounds=BitmapFactory.Options().apply { inJustDecodeBounds=true }
-                app.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it,null,bounds) }
-                if(bounds.outWidth<=0 || bounds.outHeight<=0)error("Invalid image")
-                var sample=1
-                while(maxOf(bounds.outWidth,bounds.outHeight)/sample>1024)sample*=2
-                val bitmap=app.contentResolver.openInputStream(uri)?.use {
-                    BitmapFactory.decodeStream(it,null,BitmapFactory.Options().apply { inSampleSize=sample })
-                } ?: error("Invalid image")
-                val temp=File(app.filesDir,"${record.id}-cover-${UUID.randomUUID()}.tmp")
-                try {
-                    temp.outputStream().use { if(!bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG,88,it))error("Image conversion failed") }
-                    val final=File(app.filesDir,"${record.id}-cover-${UUID.randomUUID()}.jpg")
-                    if(!temp.renameTo(final))error("Image save failed")
-                    Uri.fromFile(final).toString()
-                } finally { bitmap.recycle();temp.delete() }
-            }.getOrNull() }
-            if(art==null) { message="Couldn't load playlist artwork.";return@launch }
-            val p=nativePlaylists.firstOrNull { it.id==record.id } ?: return@launch
-            if(savePlaylists(nativePlaylists.map { if(it.id==p.id)it.copy(cover=art) else it })) {
-                p.cover?.takeIf { it.startsWith("file://") }?.let { old ->
-                    Uri.parse(old).path?.let(::File)?.takeIf { it.parentFile==app.filesDir && it.name.startsWith(p.id+"-cover-") }?.delete()
-                }
+            if (!replacePlaylistCover(record.id) { app.contentResolver.openInputStream(uri) }) {
+                message = "Couldn't load playlist artwork."
             }
         }
+    }
+
+    internal suspend fun uploadMcpPlaylistCover(id: String, bytes: ByteArray): Boolean =
+        replacePlaylistCover(id, remoteUpload = true) { bytes.inputStream() }
+
+    internal fun removePlaylistCover(id: String): Boolean {
+        val playlist = nativePlaylists.firstOrNull { it.id == id } ?: return false
+        if (!savePlaylists(nativePlaylists.map { if (it.id == id) it.copy(cover = null) else it })) return false
+        deletePlaylistCoverFile(id, playlist.cover)
+        return true
+    }
+
+    private fun deletePlaylistCoverFile(id: String, art: String?) {
+        art?.takeIf { it.startsWith("file://") }?.let { old ->
+            Uri.parse(old).path?.let(::File)
+                ?.takeIf { it.parentFile == app.filesDir && it.name.startsWith("$id-cover-") }?.delete()
+        }
+    }
+
+    private suspend fun replacePlaylistCover(
+        id: String, remoteUpload: Boolean = false, open: () -> java.io.InputStream?
+    ): Boolean {
+        if (nativePlaylists.none { it.id == id }) return false
+        val file = File(app.filesDir, "$id-cover-${UUID.randomUUID()}.jpg")
+        var saved = false
+        try {
+            val written = withContext(Dispatchers.IO) {
+                runCatching {
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    open()?.use { BitmapFactory.decodeStream(it, null, bounds) }
+                    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching false
+                    if (remoteUpload && (maxOf(bounds.outWidth, bounds.outHeight) > 4096 ||
+                            bounds.outMimeType !in setOf("image/jpeg", "image/png", "image/webp"))) {
+                        return@runCatching false
+                    }
+                    var sample = 1
+                    while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1024) sample *= 2
+                    val bitmap = open()?.use {
+                        BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
+                    } ?: return@runCatching false
+                    try {
+                        file.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 88, it) }
+                    } finally {
+                        bitmap.recycle()
+                    }
+                }.getOrDefault(false)
+            }
+            if (!written) return false
+            val previous = nativePlaylists.firstOrNull { it.id == id } ?: return false
+            saved = savePlaylists(nativePlaylists.map {
+                if (it.id == id) it.copy(cover = Uri.fromFile(file).toString()) else it
+            })
+            if (saved) deletePlaylistCoverFile(id, previous.cover)
+            return saved
+        } finally {
+            if (!saved) file.delete()
+        }
+    }
+
+    internal fun moveMcpUpcomingTrack(trackId: String, position: Int): Boolean {
+        val index = controller?.currentMediaItemIndex ?: return false
+        val tracks = currentRecord?.tracks ?: return false
+        val from = tracks.indexOfFirst { it.id == trackId }
+        val upcoming = tracks.size - index - 1
+        if (from <= index || position !in 0 until upcoming) return false
+        val to = index + 1 + position
+        return from == to || moveQueueItem(from, to)
+    }
+
+    internal fun removeMcpUpcomingTrack(trackId: String): Boolean {
+        val index = controller?.currentMediaItemIndex ?: return false
+        val before = currentRecord?.tracks ?: return false
+        val from = before.indexOfFirst { it.id == trackId }
+        if (from <= index) return false
+        removeQueueItem(from)
+        return currentRecord?.tracks?.size == before.size - 1
     }
     val records get() = (localRecords + remoteKnown).filterNot { it.isDemo }.distinctBy { it.id }
     var liked by mutableStateOf(prefs.getStringSet("liked", emptySet())!!.filterNot { it.startsWith("demo-") }.toSet()); private set

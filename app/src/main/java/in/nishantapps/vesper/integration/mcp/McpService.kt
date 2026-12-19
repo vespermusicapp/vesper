@@ -3,6 +3,9 @@ package `in`.nishantapps.vesper.integration.mcp
 import android.app.*
 import android.content.ComponentName
 import android.content.Intent
+import android.os.PowerManager
+import android.provider.Settings
+import vesper.mcp.Consent
 import androidx.core.content.ContextCompat
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
@@ -14,6 +17,7 @@ import `in`.nishantapps.vesper.playback.PlaybackService
 import kotlinx.coroutines.*
 import org.json.JSONArray
 import org.json.JSONObject
+import vesper.mcp.McpToolError
 
 class McpService : Service() {
     internal val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -21,6 +25,8 @@ class McpService : Service() {
     private val notifications get() = getSystemService(NotificationManager::class.java)!!
     private val channel = "mcp_session"
     private val notificationId = 7104
+    private val consentNotificationId = 7105
+    private val consentChannel = "mcp_access_requests"
     private val controller by lazy {
         MediaController.Builder(this, SessionToken(this, ComponentName(this, PlaybackService::class.java)))
             .buildAsync()
@@ -68,26 +74,71 @@ class McpService : Service() {
         if (attached && notifications.areNotificationsEnabled()) notifications.notify(notificationId, notification(message))
     }
 
-    internal fun execute(tool: String): String {
-        check(controller.isDone)
+    internal fun offerConsent(request: Consent?, appVisible: Boolean) {
+        showConsentNotification(!appVisible && request != null)
+        if (appVisible || request == null || !Settings.canDrawOverlays(this)) return
+        if (getSystemService(KeyguardManager::class.java)?.isDeviceLocked != false ||
+            getSystemService(PowerManager::class.java)?.isInteractive != true) return
+        runCatching {
+            startActivity(Intent(this, McpConsentActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra(McpConsentActivity.REQUEST, request.number))
+        }
+    }
+
+    @android.annotation.SuppressLint("MissingPermission")
+    internal fun showConsentNotification(visible: Boolean) {
+        if (!visible) {
+            notifications.cancel(consentNotificationId)
+            return
+        }
+        if (!attached || !notifications.areNotificationsEnabled()) return
+        notifications.createNotificationChannel(NotificationChannel(
+            consentChannel, "MCP access requests", NotificationManager.IMPORTANCE_HIGH
+        ))
+        val open = PendingIntent.getActivity(this, 2,
+            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE)
+        val notice = Notification.Builder(this, consentChannel).setSmallIcon(R.drawable.ic_vesper)
+            .setContentTitle("MCP access request")
+            .setContentText("Open Vesper to review the request.")
+            .setContentIntent(open).setAutoCancel(true).setOnlyAlertOnce(true)
+            .setVisibility(Notification.VISIBILITY_PRIVATE).setTimeoutAfter(120_000).build()
+        notifications.notify(consentNotificationId, notice)
+    }
+
+    internal suspend fun execute(tool: String, args: JSONObject): String {
+        if (tool !in playbackTools) {
+            val library = connection.libraryTools ?: throw McpToolError("Open Vesper to use library and queue editing tools.")
+            return library.execute(tool, args)
+        }
+        if (!controller.isDone) throw McpToolError("Playback is starting. Try again.")
         val player = controller.get()
         check(player.isConnected)
-        val track = checkNotNull(player.currentMediaItem).mediaMetadata
+        val item = player.currentMediaItem ?: throw McpToolError("No track is loaded.")
+        val track = item.mediaMetadata
         val index = player.currentMediaItemIndex
         when (tool) {
-            "now_playing" -> return JSONObject().put("title", track.title?.toString().orEmpty())
+            "now_playing" -> return JSONObject().put("id", item.mediaId).put("title", track.title?.toString().orEmpty())
                 .put("artist", track.artist?.toString().orEmpty()).put("playing", player.isPlaying)
                 .put("positionMs", player.currentPosition.coerceAtLeast(0L))
                 .put("durationMs", player.duration.takeIf { it >= 0 } ?: JSONObject.NULL).toString()
             "up_next" -> {
                 val upcoming = JSONArray()
                 for (i in index + 1 until minOf(index + 21, player.mediaItemCount)) {
-                    val item = player.getMediaItemAt(i).mediaMetadata
-                    upcoming.put(JSONObject().put("title", item.title?.toString().orEmpty())
-                        .put("artist", item.artist?.toString().orEmpty()))
+                    val entry = player.getMediaItemAt(i)
+                    upcoming.put(JSONObject().put("id", entry.mediaId)
+                        .put("title", entry.mediaMetadata.title?.toString().orEmpty())
+                        .put("artist", entry.mediaMetadata.artist?.toString().orEmpty()))
                 }
                 return JSONObject().put("tracks", upcoming)
                     .put("hasMore", player.mediaItemCount - index - 1 > 20).toString()
+            }
+            "seek" -> {
+                val position = args.getLong("position_ms")
+                if (player.duration <= 0 || position > player.duration || !player.isCurrentMediaItemSeekable)
+                    throw McpToolError("That position is unavailable.")
+                player.seekTo(position)
             }
             "pause" -> player.pause()
             "resume" -> {
@@ -108,7 +159,12 @@ class McpService : Service() {
         return "Requested $tool"
     }
 
+    private companion object {
+        val playbackTools = setOf("now_playing", "up_next", "pause", "resume", "seek", "next", "previous")
+    }
+
     override fun onDestroy() {
+        showConsentNotification(false)
         if (attached) {
             attached = false
             MediaController.releaseFuture(controller)

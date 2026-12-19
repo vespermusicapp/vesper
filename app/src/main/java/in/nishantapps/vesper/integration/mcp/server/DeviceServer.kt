@@ -1,7 +1,9 @@
 package vesper.mcp
 
+import kotlinx.coroutines.CancellationException
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.URI
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.security.MessageDigest
@@ -22,14 +24,20 @@ private fun form(raw: String): Map<String, String> {
     }
 }
 
-data class Consent(val number: String, val client: String, val scopes: Set<String>)
+data class Consent(val number: String, val client: String, val scopes: Set<String>,
+                   val callbackOrigin: String, val clientName: String? = null, val host: String? = null)
+data class ClientRegistration(val redirects: Set<String>, val name: String? = null)
+
+private fun displayName(value: String?): String? = value?.take(160)
+    ?.filterNot { it.isISOControl() || Character.getType(it) == Character.FORMAT.toInt() }
+    ?.trim()?.take(80)?.ifBlank { null }
 private data class Grant(
     val client: String, val redirect: String, val challenge: String, val scopes: Set<String>
 )
 private data class Pending(val ticket: String, val grant: Grant, val state: String?, val expires: Long,
                            var approved: Boolean? = null)
 data class AuthorizedClient(val id: String, val scopes: Set<String>, val lastUsed: Long?,
-                            val expires: Long)
+                            val expires: Long, val displayName: String? = null)
 private data class Timed(val grant: Grant, val expires: Long, var lastUsed: Long? = null)
 
 // Confined to the Android main thread. One server instance per connection.
@@ -37,24 +45,40 @@ class DeviceServer(
     private val base: String,
     private val prompt: (Consent?) -> Unit,
     private val now: () -> Long = System::currentTimeMillis,
-    registrations: Map<String, Set<String>> = emptyMap(),
-    private val saveRegistration: (String, Set<String>) -> Unit = { _, _ -> },
-    private val execute: (String) -> String
+    registrations: Map<String, ClientRegistration> = emptyMap(),
+    private val saveRegistration: (String, ClientRegistration) -> Unit = { _, _ -> },
+    private val execute: suspend (String, JSONObject) -> String
 ) {
-    private val callback = "https://chatgpt.com/connector_platform_oauth_redirect"
+    private val chatGptOrigin = "https://chatgpt.com"
+    private val callback = "$chatGptOrigin/connector_platform_oauth_redirect"
     private val resource = "$base/mcp"
-    private val scopes = listOf("playback.read", "playback.control", "queue.read")
+    private val scopes = availableScopes
     private val connectorCallback = Regex("https://chatgpt\\.com/connector/oauth/[A-Za-z0-9_-]{1,128}")
 
-    private fun supportedCallback(uri: String) = uri == callback || connectorCallback.matches(uri)
-    private val clients = mutableMapOf("vesper-chatgpt" to setOf(callback)).apply {
+    private fun isChatGptCallback(uri: String) = uri == callback || connectorCallback.matches(uri)
+
+    private fun supportedCallback(value: String): Boolean {
+        if (value.length !in 1..2048 || value.any { it !in '!'..'~' }) return false
+        val uri = runCatching { URI(value) }.getOrNull() ?: return false
+        val host = uri.host?.lowercase() ?: return false
+        if (uri.rawFragment != null || uri.rawUserInfo != null) return false
+        if (uri.port != -1 && uri.port !in 1..65535) return false
+        val loopback = host in setOf("localhost", "127.0.0.1", "[::1]")
+        if (uri.scheme != "https" && !(uri.scheme == "http" && loopback)) return false
+        val reserved = setOf("code", "state", "iss", "error", "error_description", "error_uri")
+        return uri.rawQuery.orEmpty().split('&', ';').none {
+            URLDecoder.decode(it.substringBefore('='), "UTF-8") in reserved
+        }
+    }
+    private val clients = mutableMapOf("vesper-chatgpt" to ClientRegistration(setOf(callback), "ChatGPT")).apply {
         registrations.entries.asSequence()
-            .filter { (id, redirects) ->
+            .filter { (id, registration) ->
+                val redirects = registration.redirects
                 id.matches(Regex("[A-Za-z0-9_-]{43}")) &&
                     redirects.isNotEmpty() && redirects.all(::supportedCallback)
             }
             .take(127)
-            .forEach { (id, redirects) -> put(id, redirects) }
+            .forEach { (id, registration) -> put(id, registration.copy(name = displayName(registration.name))) }
     }
     private var pending: Pending? = null
     private val codes = mutableMapOf<String, Timed>()
@@ -72,7 +96,7 @@ class DeviceServer(
     fun authorizedClients(): List<AuthorizedClient> = tokens.values
         .groupBy { it.grant.client }.map { (id, grants) ->
             AuthorizedClient(id, grants.flatMap { it.grant.scopes }.toSet(),
-                grants.mapNotNull { it.lastUsed }.maxOrNull(), grants.maxOf { it.expires })
+                grants.mapNotNull { it.lastUsed }.maxOrNull(), grants.maxOf { it.expires }, clients[id]?.name)
         }.sortedByDescending { it.lastUsed ?: 0 }
 
     fun revokeClient(id: String) {
@@ -108,16 +132,20 @@ class DeviceServer(
     }
 
     private fun error(name: String) = Reply(400, json("error" to name).toString())
-    fun handle(r: Request): Reply = try {
+    suspend fun handle(r: Request): Reply = try {
         expire()
         route(r)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
     } catch (_: Exception) {
         error("invalid_request")
     }
 
-    private fun route(r: Request): Reply {
+    private suspend fun route(r: Request): Reply {
         if (endpoints[r.path] != r.method) return Reply(405)
-        if (r.path == "/mcp" && r.origin.isNotEmpty() && r.origin != base) return Reply(403)
+        if (r.path == "/mcp" && r.origin.isNotEmpty() && r.origin != base && r.origin != chatGptOrigin) {
+            return Reply(403)
+        }
         val type = r.type.substringBefore(';').trim()
         return when (r.path) {
             "/.well-known/oauth-authorization-server" -> Reply(200, json(
@@ -146,8 +174,9 @@ class DeviceServer(
                     return error("invalid_client_metadata")
                 if (clients.size >= 128) return Reply(429)
                 val id = secret()
-                saveRegistration(id, registered)
-                clients[id] = registered
+                val registration = ClientRegistration(registered, displayName(data.opt("client_name") as? String))
+                saveRegistration(id, registration)
+                clients[id] = registration
                 Reply(201, json("client_id" to id, "redirect_uris" to JSONArray(registered),
                     "grant_types" to JSONArray(listOf("authorization_code")),
                     "response_types" to JSONArray(listOf("code")),
@@ -173,29 +202,42 @@ class DeviceServer(
     private fun authorize(p: Map<String, String>): Reply {
         val client = p.getValue("client_id")
         val redirect = p.getValue("redirect_uri")
-        require(clients[client]?.contains(redirect) == true)
+        val registration = clients[client]
+        require(registration != null && redirect in registration.redirects)
         val state = p["state"]
         require(state == null || state.length <= 1024)
-        fun reject(name: String) = authorizationResponse(redirect, "error=$name", state)
+        fun reject(name: String) = if (isChatGptCallback(redirect))
+            authorizationResponse(redirect, "error=$name", state)
+        else error(name)
         if (p["response_type"] != "code") return reject("unsupported_response_type")
         if (p.getOrDefault("resource", resource) != resource) return reject("invalid_target")
         val challenge = p["code_challenge"]
         if (p["code_challenge_method"] != "S256" || challenge == null ||
             !challenge.matches(Regex("[a-zA-Z0-9_-]{43}"))) return reject("invalid_request")
-        val requested = (p["scope"] ?: scopes.first()).split(" ").filter { it.isNotEmpty() }.toSet()
+        val requested = (p["scope"] ?: defaultScope).split(" ").filter { it.isNotEmpty() }.toSet()
         if (requested.isEmpty() || !scopes.containsAll(requested)) return reject("invalid_scope")
         if (pending != null || codes.size + tokens.size >= 32) return reject("temporarily_unavailable")
         val ticket = secret()
         pending = Pending(ticket, Grant(client, redirect, challenge, requested), state, now() + 120000)
-        prompt(Consent(ticket.take(8), client, requested))
+        val callbackUri = URI(redirect)
+        val name = if (isChatGptCallback(redirect)) "ChatGPT" else registration.name
+        prompt(Consent(ticket.take(8), client, requested,
+            "${callbackUri.scheme}://${callbackUri.rawAuthority}", name, host = base))
         return waiting(ticket)
     }
 
     private fun waiting(ticket: String) = Reply(200,
-        """<!doctype html><meta http-equiv="refresh" content="3;url=/decision?ticket=$ticket">
-           <title>Vesper</title><h1>Open Vesper</h1>
-           Approve only if the code on your phone matches <b>${ticket.take(8)}</b>.
-           Return here after approval.""", mapOf("Content-Type" to "text/html; charset=utf-8"))
+        """<!doctype html>
+           <html lang="en"><head><meta charset="utf-8">
+           <meta name="viewport" content="width=device-width, initial-scale=1">
+           <meta http-equiv="refresh" content="3;url=/decision?ticket=$ticket">
+           <title>Connect to Vesper</title><style>$oauthPageCss</style></head>
+           <body><header>vesper.</header><main aria-labelledby="title">
+           <h1 id="title">Approve on your phone</h1>
+           <p>Match this code with the request in Vesper.</p>
+           <p class="code">${ticket.take(8)}</p>
+           <p class="waiting">Waiting for approval. This page will continue automatically.</p>
+           </main></body></html>""", mapOf("Content-Type" to "text/html; charset=utf-8"))
 
     private fun decision(ticket: String?): Reply {
         val request = pending ?: return Reply(410)
@@ -213,7 +255,8 @@ class DeviceServer(
     private fun authorizationResponse(redirect: String, result: String, state: String?): Reply {
         val issuer = URLEncoder.encode(base, "UTF-8")
         val stateParameter = state?.let { "&state=" + URLEncoder.encode(it, "UTF-8") }.orEmpty()
-        return Reply(302, headers = mapOf("Location" to "$redirect?$result&iss=$issuer$stateParameter"))
+        val separator = if ('?' in redirect) '&' else '?'
+        return Reply(302, headers = mapOf("Location" to "$redirect$separator$result&iss=$issuer$stateParameter"))
     }
 
     private fun exchange(p: Map<String, String>): Reply {

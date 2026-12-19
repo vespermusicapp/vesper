@@ -85,7 +85,7 @@ internal fun HomeEditControl(icon:ImageVector,label:String,selected:Boolean,
 
 /** Recolor the actual launcher vector without flattening its glass gradients. */
 @Composable
-private fun VesperWordmarkEmblem(modifier:Modifier=Modifier) {
+internal fun VesperWordmarkEmblem(modifier:Modifier=Modifier) {
     val accent=Accent
     val filter=remember(accent) {
         // Map original luminance to the animated artwork hue. Retain alpha, shadow

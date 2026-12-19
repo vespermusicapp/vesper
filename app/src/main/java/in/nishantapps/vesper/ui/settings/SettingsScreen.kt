@@ -238,9 +238,8 @@ internal fun SettingsScreen(
             SettingsToggle("Wi-Fi only","Avoid mobile data for downloads",m.downloadWifiOnly,m::setDownloadWifiOnly)
         }
         }
-        SettingsCategory.MCP -> SettingsGroup("MCP Connect") {
+        SettingsCategory.MCP ->
             `in`.nishantapps.vesper.integration.mcp.McpSettings(m.mcp)
-        }
         SettingsCategory.INTEGRATIONS -> {
             val context=LocalContext.current.applicationContext
             val available=remember(context) {
@@ -360,8 +359,12 @@ internal fun SettingsScreen(
                 Column(Modifier.weight(1f).fillMaxHeight()
                     .clip(RoundedCornerShape(22.dp)).background(Night.copy(alpha=.20f))
                     .padding(horizontal=20.dp).padding(top=(topClearance-panelTop+8.dp).coerceAtLeast(16.dp))) {
-                    Text(uiText(selected.title),color=Ink,fontSize=28.sp,fontWeight=FontWeight.SemiBold,
-                        letterSpacing=(-.6).sp,lineHeight=34.sp)
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(uiText(selected.title), Modifier.weight(1f), color=Ink,fontSize=28.sp,
+                            fontWeight=FontWeight.SemiBold,letterSpacing=(-.6).sp,lineHeight=34.sp)
+                        if (selected == SettingsCategory.MCP && m.mcp.active)
+                            `in`.nishantapps.vesper.integration.mcp.McpDisconnectAction(m.mcp)
+                    }
                     Spacer(Modifier.height(12.dp))
                     AnimatedContent(targetState=selected,modifier=Modifier.weight(1f).fillMaxWidth().clipToBounds(),
                         transitionSpec={fadeIn(tween(180,delayMillis=50)) togetherWith fadeOut(tween(100))},
@@ -412,6 +415,8 @@ internal fun SettingsScreen(
                     Icon(SettingsIcons.Back,uiText("Back to Settings"),Modifier.size(24.dp),tint=Ink)
                 }
                 Text(uiText(category.title),Modifier.weight(1f),color=Ink,fontSize=30.sp,fontWeight=FontWeight.SemiBold,letterSpacing=(-.8).sp,lineHeight=34.sp)
+                if (category == SettingsCategory.MCP && current && m.mcp.active)
+                    `in`.nishantapps.vesper.integration.mcp.McpDisconnectAction(m.mcp)
             }
             detail(category)
         }

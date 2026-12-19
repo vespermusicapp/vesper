@@ -12,18 +12,23 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /**
- * Persists the playback session token between launches.
+ * Persists a local credential between launches.
  *
  * The token is a credential, so it is encrypted with an AES-256-GCM key that lives in the
  * Android Keystore (never leaves it) and written to `noBackupFilesDir` so it is not swept
  * into cloud backups or device-transfer copies. Losing the Keystore key (restore, factory
  * reset, app data clear) simply looks like "no token" and the challenge runs again.
  */
-internal class SessionStore(context: Context) {
+internal class SessionStore(context: Context, private val slot: Slot = Slot.PLAYBACK) {
+    enum class Slot(val fileName: String, val alias: String) {
+        PLAYBACK("session.bin", "vesper_session"),
+        MCP("mcp-access.bin", "vesper_mcp_access")
+    }
+
 
     data class Saved(val token: String, val expires: Long)
 
-    private val file = File(context.noBackupFilesDir, FILE)
+    private val file = File(context.noBackupFilesDir, slot.fileName)
 
     fun load(): Saved? = runCatching {
         if (!file.exists()) return null
@@ -61,10 +66,10 @@ internal class SessionStore(context: Context) {
 
     private fun key(): SecretKey {
         val store = KeyStore.getInstance(KEYSTORE).apply { load(null) }
-        (store.getEntry(ALIAS, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
+        (store.getEntry(slot.alias, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE)
         generator.init(
-            KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+            KeyGenParameterSpec.Builder(slot.alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
                 .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
                 .setKeySize(256)
@@ -74,8 +79,6 @@ internal class SessionStore(context: Context) {
     }
 
     private companion object {
-        const val FILE = "session.bin"
-        const val ALIAS = "vesper_session"
         const val KEYSTORE = "AndroidKeyStore"
         const val TRANSFORM = "AES/GCM/NoPadding"
         const val IV_LEN = 12

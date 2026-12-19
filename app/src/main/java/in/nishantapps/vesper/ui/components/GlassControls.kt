@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -66,13 +67,15 @@ internal fun GlassTextField(value:String,onValueChange:(String)->Unit,modifier:M
     singleLine:Boolean=false,label:(@Composable ()->Unit)?=null,placeholder:(@Composable ()->Unit)?=null,
     leadingIcon:(@Composable ()->Unit)?=null,trailingIcon:(@Composable ()->Unit)?=null,
     minLines:Int=1,maxLines:Int=if(singleLine)1 else Int.MAX_VALUE,
-    keyboardOptions:KeyboardOptions=KeyboardOptions.Default,isError:Boolean=false) {
+    keyboardOptions:KeyboardOptions=KeyboardOptions.Default,isError:Boolean=false,
+    visualTransformation:VisualTransformation=VisualTransformation.None) {
     val color=if(isError)Color(0xffffaaa8) else Ink
     Column(modifier,verticalArrangement=Arrangement.spacedBy(4.dp)) {
         if(label!=null)CompositionLocalProvider(LocalContentColor provides Muted,
             LocalTextStyle provides TextStyle(fontFamily=LocalAppFont.current,fontSize=12.sp)){label()}
         BasicTextField(value,onValueChange,Modifier.fillMaxWidth().glass(18,if(isError)1.4f else .85f),
             singleLine=singleLine,minLines=minLines,maxLines=maxLines,keyboardOptions=keyboardOptions,
+            visualTransformation=visualTransformation,
             textStyle=TextStyle(fontFamily=LocalAppFont.current,color=color,fontSize=15.sp),cursorBrush=SolidColor(Accent),
             decorationBox={field->
                 Row(Modifier.fillMaxWidth().heightIn(min=48.dp).padding(horizontal=13.dp,vertical=10.dp),

@@ -100,6 +100,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private val room by viewModels<RoomModel>()
+    private val mcpLibraryTools by lazy { `in`.nishantapps.vesper.integration.mcp.McpLibraryTools(room) }
+
+    override fun onDestroy() {
+        if (room.mcp.libraryTools === mcpLibraryTools) room.mcp.libraryTools = null
+        super.onDestroy()
+    }
+
     private val updates by viewModels<UpdateController>()
     private var widgetOpen by mutableStateOf(false)
     private var firstUiFrame=false
@@ -185,15 +192,18 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         room.setUiVisible(true)
+        room.mcp.libraryTools = mcpLibraryTools
         if(firstUiFrame)scheduleSessionRenewal()
     }
     override fun onResume() {
         super.onResume()
+        room.mcp.setUiVisible(true)
         room.refreshDeviceMusicAccess()
         AudioPulse.visualsVisible=true
     }
 
     override fun onPause() {
+        room.mcp.setUiVisible(false)
         AudioPulse.visualsVisible=false
         super.onPause()
     }
@@ -353,6 +363,21 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
     val searchScroll = rememberLazyListState()
     val libraryScroll = rememberLazyListState()
     var settingsCategory by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<SettingsCategory?>(null) }
+    val openMcpSettingsRequested = m.mcp.openSettingsRequested
+    LaunchedEffect(openMcpSettingsRequested) {
+        if (openMcpSettingsRequested) {
+            m.navigate(Screen.SETTINGS)
+            settingsCategory = SettingsCategory.MCP
+            m.mcp.consumeOpenMcpSettings()
+        }
+    }
+    val mcpHostPage = m.screen == Screen.SETTINGS && settingsCategory == SettingsCategory.MCP && m.mcp.active
+    val mcpBackdrop = remember {
+        Record("vesper-mcp-backdrop", "MCP", "Vesper", Source.LOCAL, "Backdrop", tracks = emptyList(),
+            colors = listOf(Color(0xff262b3a), Color(0xff7b5a71), Color(0xff373c54), Color(0xff233838)))
+    }
+    val mcpFallback = rememberPreparedFluid(mcpBackdrop.takeIf { mcpHostPage && themeRecord == null },
+        m.youtubeAccountRevision)
     // Each destination owns its scroll position throughout the incoming/outgoing animation.
     val settingsScrolls=(listOf<SettingsCategory?>(null)+SettingsCategory.entries).associateWith { category ->
         key(category) { rememberScrollState() }
@@ -364,7 +389,8 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
     val effectiveMiniStyle=if(adaptiveLayout.compact || adaptiveLayout.short)MiniPlayerStyle.COMPACT else m.miniPlayerStyle
     val miniRecord = m.currentRecord?.takeIf { !it.isDemo && it.tracks.getOrNull(m.trackIndex) != null }
     // Only reserve room at the end of scrollable content, never shrink its viewport.
-    val chromeClearance = 82.dp + if (miniRecord != null && !adaptiveLayout.twoPane) effectiveMiniStyle.height.dp else 0.dp
+    val chromeClearance = if (mcpHostPage) 18.dp else
+        82.dp + if (miniRecord != null && !adaptiveLayout.twoPane) effectiveMiniStyle.height.dp else 0.dp
     val homeClearance by animateDpAsState(if(editingHome)0.dp else chromeClearance,tween(300,easing=FastOutSlowInEasing),label="home edit clearance")
     // Reserve the header/cutout only at the beginning of scrollable feeds.
     // The viewport itself extends behind the former status-bar area.
@@ -383,7 +409,7 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
     val showChrome=m.screen in listOf(Screen.HOME,Screen.SEARCH,Screen.LIBRARY,Screen.BROWSE,Screen.SETTINGS)
     val bottomModalOpen = sheet!=null || m.songMenu!=null || showAccountLogin || confirmHomeReset || homePicker || homeMenu!=null
     val searchKeyboardVisible=m.screen in listOf(Screen.SEARCH,Screen.SETTINGS) && WindowInsets.ime.getBottom(LocalDensity.current)>0
-    val showMini = !adaptiveLayout.twoPane && !editingHome && !bottomModalOpen && !searchKeyboardVisible && miniRecord != null && (showChrome || m.screen == Screen.ALBUM)
+    val showMini = !mcpHostPage && !adaptiveLayout.twoPane && !editingHome && !bottomModalOpen && !searchKeyboardVisible && miniRecord != null && (showChrome || m.screen == Screen.ALBUM)
     val miniVisibility=remember { MutableTransitionState(showMini) }
     miniVisibility.targetState=showMini
     val miniLens=miniVisibility.currentState || miniVisibility.targetState
@@ -446,7 +472,7 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
             navIdle = true
         }
     }
-    val showNav = !editingHome && !bottomModalOpen && !searchKeyboardVisible && showChrome && (!idleAllowed || !navIdle || interacting || scrolling)
+    val showNav = !mcpHostPage && !editingHome && !bottomModalOpen && !searchKeyboardVisible && showChrome && (!idleAllowed || !navIdle || interacting || scrolling)
     // Wait for real controls and navigation animations; never spotlight a missing mini-player.
     val candidateTour=when {
         bottomModalOpen || editingHome || searchKeyboardVisible -> null
@@ -590,7 +616,11 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
             .onGloballyPositioned { if(fullRefraction)feedOrigin = it.positionInRoot() }
             .then(if(lensEffect != null) Modifier.graphicsLayer { renderEffect = lensEffect } else Modifier)) {
             Box(Modifier.fillMaxSize()) {
-            if(!adaptiveLayout.sharedBackdrop)AppBackground(themeRecord,m.playing,m.youtubeAccountRevision,prepared,m.backgroundPreferences,
+            if (mcpHostPage) {
+                InkFluidBackground(themeRecord ?: mcpBackdrop, m.playing, m.youtubeAccountRevision,
+                    modifier = Modifier.fillMaxSize(), motionEnabled = m.motionBackground,
+                    prepared = prepared ?: mcpFallback, darkAmount = .55f, busy = scrolling || interacting)
+            } else if(!adaptiveLayout.sharedBackdrop)AppBackground(themeRecord,m.playing,m.youtubeAccountRevision,prepared,m.backgroundPreferences,
                 motionEnabled=m.motionBackground,busy=scrolling || interacting,modifier=Modifier.fillMaxSize())
             AnimatedContent(targetState=m.screen,modifier=Modifier.fillMaxSize(),transitionSpec={
                 if (initialState==Screen.LOADING && targetState==Screen.ALBUM) {
@@ -690,6 +720,17 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
                 exit=slideOutVertically(tween(240,easing=FastOutSlowInEasing)) { -it } + fadeOut(tween(170))) {
                 Header(Modifier.padding(horizontal=8.dp,vertical=6.dp),
                     glass=glassHeader, backdropBlurred=headerLens && lensEffect != null && headerBounds != null) { headerBounds = it }
+            }
+            if (mcpHostPage && showHeader) {
+                val live = m.mcp.connected
+                val tint = if (live) Color(0xff86c9a6) else Muted
+                Row(Modifier.align(Alignment.TopEnd).padding(start = 12.dp, end = 23.dp, top = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Box(Modifier.size(6.dp).background(tint, CircleShape))
+                    Icon(RecordIcons.Radio, if (live) "MCP connected" else "MCP reconnecting",
+                        Modifier.size(22.dp), tint = tint)
+                }
             }
             AnimatedVisibility(editVisibility,Modifier.align(Alignment.TopEnd).padding(horizontal=12.dp,vertical=10.dp),
                 enter=slideInVertically(tween(300,easing=FastOutSlowInEasing)){-it}+fadeIn(tween(200)),

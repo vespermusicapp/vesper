@@ -5,10 +5,16 @@ import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.os.PersistableBundle
+import android.provider.Settings
 import android.content.Intent
 import android.net.ConnectivityManager
+import android.net.Uri
 import android.net.Network
 import android.util.Log
+import `in`.nishantapps.vesper.BuildConfig
+import `in`.nishantapps.vesper.data.session.SessionStore
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -16,6 +22,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.shape.RoundedCornerShape
+import `in`.nishantapps.vesper.ui.components.Accent
+import `in`.nishantapps.vesper.ui.components.GlassActionButton
+import `in`.nishantapps.vesper.ui.components.GlassTextField
+import `in`.nishantapps.vesper.ui.components.Ink
+import `in`.nishantapps.vesper.ui.components.Muted
+import `in`.nishantapps.vesper.ui.components.Night
+import `in`.nishantapps.vesper.ui.components.RecordIcons
+import `in`.nishantapps.vesper.ui.components.SongMenuIcons
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import `in`.nishantapps.vesper.ui.theme.LocalAppFont
 import kotlinx.coroutines.*
 import okhttp3.*
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -26,13 +48,76 @@ import org.json.JSONObject
 import vesper.mcp.AccessCode
 import vesper.mcp.AuthorizedClient
 import vesper.mcp.Consent
+import vesper.mcp.ClientRegistration
 import vesper.mcp.DeviceServer
 import vesper.mcp.Request as TunnelRequest
+import vesper.mcp.Reply
 import java.util.concurrent.TimeUnit
 
 internal class McpConnect(private val app: Application) {
     private var pending: Pair<String, Request>? = null
     private var owner: McpService? = null
+    private var uiVisible = false
+    var openSettingsRequested by mutableStateOf(false)
+        private set
+
+    fun openMcpSettings() { openSettingsRequested = true }
+
+    fun consumeOpenMcpSettings() {
+        openSettingsRequested = false
+    }
+
+    internal var libraryTools: McpLibraryTools? = null
+    private val accessStore by lazy { SessionStore(app, SessionStore.Slot.MCP) }
+    private val accessStoreMutex = Mutex()
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var accessToRemember: AccessCode? = null
+    var savedAccess by mutableStateOf<AccessCode?>(null)
+        private set
+    var accessStorageError by mutableStateOf(false)
+        private set
+
+    fun loadSavedAccess() {
+        appScope.launch {
+            accessStoreMutex.withLock {
+                savedAccess = withContext(Dispatchers.IO) {
+                    accessStore.load()?.takeIf { it.expires > System.currentTimeMillis() }
+                        ?.let { AccessCode.parse(it.token) }
+                        ?.takeIf { gatewayUrl(it.origin) != null }
+                }
+            }
+        }
+    }
+
+    fun rememberAccess(code: AccessCode) {
+        appScope.launch {
+            accessStoreMutex.withLock {
+                if (savedAccess == code) return@withLock
+                val written = withContext(Dispatchers.IO) {
+                    val encoded = AccessCode.encode(code.role, code.origin, code.credential)
+                    accessStore.save(encoded, Long.MAX_VALUE)
+                }
+                accessStorageError = !written
+                if (written) savedAccess = code
+            }
+        }
+    }
+
+    fun forgetAccess(code: AccessCode? = null) {
+        appScope.launch {
+            accessStoreMutex.withLock {
+                if (code != null && code != savedAccess) return@withLock
+                withContext(Dispatchers.IO) { accessStore.clear() }
+                savedAccess = null
+                accessStorageError = false
+            }
+        }
+    }
+
+    fun setUiVisible(visible: Boolean) {
+        uiVisible = visible
+        owner?.showConsentNotification(!visible && consent != null)
+    }
     private var retryDelaySeconds = 1
     private var retryJob: Job? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
@@ -47,6 +132,7 @@ internal class McpConnect(private val app: Application) {
     private var server: DeviceServer? = null
     var status by mutableStateOf("Disconnected")
         private set
+    val connected: Boolean get() = active && status.startsWith("Connected to ")
     var active by mutableStateOf(false)
         private set
     var authorized by mutableStateOf(emptyList<AuthorizedClient>())
@@ -56,6 +142,7 @@ internal class McpConnect(private val app: Application) {
 
     fun disconnect(reason: String = "Disconnected") {
         pending = null
+        accessToRemember = null
         val service = owner
         owner = null
         retryJob?.cancel()
@@ -92,6 +179,7 @@ internal class McpConnect(private val app: Application) {
         if (active || code.role != AccessCode.Role.ADMIN) return
         val url = gatewayUrl(code.origin) ?: return
         val key = code.credential
+        accessToRemember = code
         val base = url.toString().removeSuffix("/")
         pending = base to Request.Builder().url("$base/device")
             .header("Authorization", "Bearer $key")
@@ -112,14 +200,18 @@ internal class McpConnect(private val app: Application) {
         val saved = runCatching { JSONObject(registrations.getString(base, "{}").orEmpty()) }
             .getOrElse { JSONObject() }
         val clients = saved.keys().asSequence().mapNotNull { id ->
-            val redirects = saved.optJSONArray(id) ?: return@mapNotNull null
-            id to (0 until redirects.length()).map { redirects.optString(it) }.toSet()
+            val info = saved.optJSONObject(id)
+            val redirects = (info?.optJSONArray("redirects") ?: saved.optJSONArray(id)) ?: return@mapNotNull null
+            id to ClientRegistration((0 until redirects.length()).map { redirects.optString(it) }.toSet(),
+                info?.opt("name") as? String)
         }.toMap()
         val device = DeviceServer(base, {
             consent = it
             service.showStatus(if (it == null) status else "Open Vesper to review an access request")
-        }, registrations = clients, saveRegistration = { id, redirects ->
-            saved.put(id, JSONArray(redirects))
+            service.offerConsent(it, uiVisible)
+        }, registrations = clients, saveRegistration = { id, registration ->
+            saved.put(id, JSONObject().put("redirects", JSONArray(registration.redirects))
+                .put("name", registration.name))
             registrations.edit().putString(base, saved.toString()).apply()
         }, execute = service::execute)
         server = device
@@ -155,6 +247,34 @@ internal class McpConnect(private val app: Application) {
         }
     }
 
+    private fun logDiscovery(request: TunnelRequest, reply: Reply) {
+        when (request.path) {
+            "/register", "/authorize", "/token" ->
+                Log.d("VesperMcpDiscovery", "${request.path} status=${reply.status}")
+            "/mcp" -> {
+                val rpc = runCatching { JSONObject(request.body) }.getOrNull()
+                val name = when (val method = rpc?.optString("method")) {
+                    "initialize", "notifications/initialized", "tools/list", "ping",
+                    "prompts/list", "resources/list", "resources/templates/list" -> method
+                    else -> return
+                }
+                val origin = when (request.origin) {
+                    "" -> "absent"
+                    "https://chatgpt.com" -> "ChatGPT"
+                    else -> "other"
+                }
+                val response = runCatching { JSONObject(reply.body) }.getOrNull()
+                val error = response?.optJSONObject("error")?.optInt("code")
+                val protocol = if (name == "initialize") {
+                    response?.optJSONObject("result")?.optString("protocolVersion")
+                } else null
+                Log.d("VesperMcpDiscovery",
+                    "$name status=${reply.status} origin=$origin auth=${request.auth.isNotBlank()}" +
+                        " rpcError=$error protocol=$protocol")
+            }
+        }
+    }
+
     private fun open(service: McpService, device: DeviceServer, request: Request, base: String) {
         val scope = service.scope
         status = "Connecting to $base…"
@@ -165,6 +285,8 @@ internal class McpConnect(private val app: Application) {
                     if (webSocket !== socket) return@launch
                     if (text == "ping") return@launch
                     if (text == "ready") {
+                        accessToRemember?.let(::rememberAccess)
+                        accessToRemember = null
                         retryDelaySeconds = 1
                         status = "Connected to $base"
                         service.showStatus(status)
@@ -173,12 +295,19 @@ internal class McpConnect(private val app: Application) {
                     runCatching {
                         require(text.length <= 262144)
                         val frame = JSONObject(text)
-                        val reply = device.handle(TunnelRequest.decode(frame))
+                        val incoming = TunnelRequest.decode(frame)
+                        val reply = withTimeoutOrNull(8_500) { device.handle(incoming) }
+                            ?: Reply(503, """{"error":"operation_timed_out"}""")
+                        if (webSocket !== socket) return@launch
+                        if (BuildConfig.DEBUG) logDiscovery(incoming, reply)
                         updateAuthorized()
                         if (!webSocket.send(reply.encode(frame.getString("id")))) {
                             lost(webSocket, "reply socket closed")
                         }
-                    }.onFailure { lost(webSocket, "invalid relay frame") }
+                    }.onFailure {
+                        if (it is CancellationException) throw it
+                        lost(webSocket, "invalid relay frame")
+                    }
                 }
             }
             private fun lost(ws: WebSocket, detail: String, rejected: Boolean = false) {
@@ -186,6 +315,9 @@ internal class McpConnect(private val app: Application) {
                     if (socket !== ws) return@launch
                     Log.i("VesperMcp", "Tunnel closed: $detail")
                     if (rejected) {
+                        savedAccess?.takeIf { it.role == AccessCode.Role.ADMIN && it.origin == base &&
+                            "Bearer ${it.credential}" == request.header("Authorization")
+                        }?.let { forgetAccess(it) }
                         disconnect("Pairing rejected. Check the key and gateway.")
                         return@launch
                     }
@@ -224,6 +356,8 @@ private val mcpClient by lazy {
         .callTimeout(12, TimeUnit.SECONDS).build()
 }
 
+private class ClientAccessRejected : Exception()
+
 private suspend fun readTool(code: AccessCode, name: String): JSONObject = withContext(Dispatchers.IO) {
     check(code.role == AccessCode.Role.CLIENT)
     val url = checkNotNull(gatewayUrl(code.origin)).newBuilder().addPathSegment("mcp").build()
@@ -235,11 +369,11 @@ private suspend fun readTool(code: AccessCode, name: String): JSONObject = withC
         .post(body.toString().toRequestBody("application/json".toMediaType())).build()
     mcpClient.newCall(request).execute().use { response ->
         when (response.code) {
-            401 -> error("Client access expired or was revoked.")
+            401 -> throw ClientAccessRejected()
             503 -> error("The host phone is offline.")
         }
         check(response.isSuccessful) { "The gateway could not complete the request." }
-        val result = JSONObject(response.body?.string().orEmpty()).optJSONObject("result")
+        val result = JSONObject(response.body.string()).optJSONObject("result")
         check(result != null && !result.optBoolean("isError")) { "Playback information is unavailable." }
         JSONObject(result.getJSONArray("content").getJSONObject(0).getString("text"))
     }
@@ -252,68 +386,199 @@ internal fun McpSettings(connect: McpConnect) {
     var viewer by remember { mutableStateOf<AccessCode?>(null) }
     var issued by remember { mutableStateOf<String?>(null) }
     var issueStatus by remember { mutableStateOf("") }
+    var replacing by remember { mutableStateOf(false) }
     val code = remember(entered) { AccessCode.parse(entered)?.takeIf { gatewayUrl(it.origin) != null } }
-    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (connect.active) {
-            Text(connect.status)
-            Button(onClick = {
-                issued = connect.newClientCode()
-                issueStatus = if (issued == null) "Client code unavailable." else ""
-            }) { Text("Create Client code") }
-            if (issueStatus.isNotEmpty()) Text(issueStatus)
-            Text("Authorized clients", style = MaterialTheme.typography.titleMedium)
-            if (connect.authorized.isEmpty()) Text("No active grants")
-            connect.authorized.forEach { client ->
-                val name = if (client.id.startsWith("Vesper client ")) {
-                    "Vesper client " + client.id.removePrefix("Vesper client ").take(8)
-                } else "OAuth client " + client.id.take(12)
-                Text(name)
-                Text(client.scopes.sorted().joinToString(", "))
-                Text(client.lastUsed?.let { "Last used " + java.text.DateFormat.getDateTimeInstance()
-                    .format(java.util.Date(it)) } ?: "Unused grant")
-                TextButton(onClick = { connect.revokeClient(client.id) }) { Text("Revoke $name") }
-                HorizontalDivider()
+    val saved = connect.savedAccess
+    LaunchedEffect(connect) { connect.loadSavedAccess() }
+    fun open(access: AccessCode) {
+        entered = ""
+        replacing = false
+        if (access.role == AccessCode.Role.ADMIN) connect.connect(access) else viewer = access
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        when {
+            connect.active -> {
+                var more by remember { mutableStateOf(false) }
+                if (!connect.connected) Text(connect.status, color = Muted, fontSize = 13.sp)
+                if (connect.authorized.isEmpty()) Text("No authorized clients yet", color = Muted)
+                connect.authorized.forEach { client ->
+                    val name = client.displayName ?: if (client.id.startsWith("Vesper client ")) {
+                        "Vesper client " + client.id.removePrefix("Vesper client ").take(8)
+                    } else "OAuth client " + client.id.take(8)
+                    Row(Modifier.fillMaxWidth().heightIn(min = 66.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text(name, color = Ink, fontSize = 18.sp, lineHeight = 22.sp,
+                                fontFamily = LocalAppFont.current, fontWeight = FontWeight.SemiBold)
+                            Text("${clientScopeLabel(client.scopes)}  ·  ${clientConnectedSince(client.expires)}",
+                                color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
+                        }
+                        TextButton(onClick = { connect.revokeClient(client.id) }) {
+                            Text("Revoke", color = McpDisconnectTint)
+                        }
+                    }
+                }
+                Box(Modifier.align(Alignment.End)) {
+                    IconButton(onClick = { more = true }) {
+                        Icon(RecordIcons.More, "MCP settings", tint = Muted)
+                    }
+                    DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+                        DropdownMenuItem(text = { Text("Create Client code") }, onClick = {
+                            more = false
+                            issued = connect.newClientCode()
+                            issueStatus = if (issued == null) "Client code unavailable." else ""
+                        })
+                        DropdownMenuItem(text = {
+                            Text(if (Settings.canDrawOverlays(context)) "Popover settings" else "Allow consent popovers")
+                        }, onClick = {
+                            more = false
+                            context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                Uri.parse("package:" + context.packageName)))
+                        })
+                        DropdownMenuItem(text = { Text("Notification settings") }, onClick = {
+                            more = false
+                            context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+                        })
+                    }
+                }
+                if (issueStatus.isNotEmpty()) Text(issueStatus, color = Muted)
             }
-            TextButton(onClick = { issued = null; connect.disconnect() }) { Text("Disconnect & revoke all") }
-        } else if (viewer != null) {
-            McpClientView(checkNotNull(viewer)) { viewer = null }
-        } else {
-            Text(connect.status)
-            OutlinedTextField(entered, { entered = it.take(2048) }, singleLine = true,
-                modifier = Modifier.fillMaxWidth(), visualTransformation = PasswordVisualTransformation(),
-                label = { Text("Access code") })
-            if (code != null) Text("${code.role.label.replaceFirstChar { it.uppercase() }} access · ${code.origin}")
-            if (entered.isNotBlank() && code == null) Text("Enter a valid Vesper Admin or Client code.")
-            Button(enabled = code != null, onClick = {
-                val access = code ?: return@Button
-                entered = ""
-                if (access.role == AccessCode.Role.ADMIN) connect.connect(access) else viewer = access
-            }) { Text("Connect") }
+            viewer != null -> {
+                val access = checkNotNull(viewer)
+                McpPanel("Client connection") {
+                    McpClientView(access, verified = { connect.rememberAccess(access) },
+                        rejected = { connect.forgetAccess(access) }, disconnect = { viewer = null })
+                }
+            }
+            saved != null && !replacing -> McpPanel("Saved connection") {
+                McpIconLabel(SongMenuIcons.Link, saved.origin)
+                Text(if (saved.role == AccessCode.Role.ADMIN) "Admin access" else "Read-only Client access",
+                    color = Muted, fontSize = 13.sp)
+                if (connect.status != "Disconnected") Text(connect.status, color = Muted)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { open(saved) }, modifier = Modifier.weight(1f)) {
+                        Icon(RecordIcons.Sync, null, Modifier.size(18.dp), tint = Accent)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Reconnect", color = Accent)
+                    }
+                    IconButton(onClick = { replacing = true }) {
+                        Icon(RecordIcons.Add, "Use another code", tint = Ink)
+                    }
+                    IconButton(onClick = { connect.forgetAccess() }) {
+                        Icon(RecordIcons.Close, "Forget saved code", tint = Muted)
+                    }
+                }
+            }
+            else -> McpPanel("Connect to MCP") {
+                Text("Paste an Admin or Client code.", color = Muted, fontSize = 13.sp)
+                if (connect.status != "Disconnected") Text(connect.status, color = Muted)
+                GlassTextField(entered, { entered = it.take(2048) }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth(), visualTransformation = PasswordVisualTransformation(),
+                    label = { Text("Access code") }, placeholder = { Text("Paste your Vesper code") },
+                    isError = entered.isNotBlank() && code == null)
+                if (code != null) Text(code.origin, color = Ink, fontSize = 13.sp)
+                if (entered.isNotBlank() && code == null) Text("Enter a valid Vesper access code.",
+                    color = Muted, fontSize = 12.sp)
+                GlassActionButton(enabled = code != null, onClick = { code?.let(::open) },
+                    modifier = Modifier.fillMaxWidth()) { Text("Connect", color = Accent) }
+                if (saved != null) {
+                    TextButton(onClick = { replacing = false; entered = "" }) {
+                        McpIconLabel(RecordIcons.Back, "Use saved connection")
+                    }
+                }
+            }
         }
+        if (connect.accessStorageError) Text("The code could not be saved on this phone.", color = Muted)
     }
     val clientCode = issued
     if (clientCode != null && connect.active) {
-        AlertDialog(
-            onDismissRequest = { issued = null },
-            title = { Text("Client code") },
-            text = { Text("Share this code with someone you trust. It gives read access to this phone’s current track and queue for one hour.") },
-            confirmButton = {
-                Button(onClick = {
-                    val clip = ClipData.newPlainText("Vesper Client code", clientCode)
-                    clip.description.extras = PersistableBundle().apply {
-                        putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+        Dialog(onDismissRequest = { issued = null }) {
+            Surface(shape = RoundedCornerShape(26.dp), color = Night) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Client code", color = Ink, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                    Text("This code gives read-only access to the current track and queue for one hour.",
+                        color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
+                    GlassActionButton(onClick = {
+                        val clip = ClipData.newPlainText("Vesper Client code", clientCode)
+                        clip.description.extras = PersistableBundle().apply {
+                            putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+                        }
+                        context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(clip)
+                        issued = null
+                    }, modifier = Modifier.fillMaxWidth()) { Text("Copy code", color = Accent) }
+                    GlassActionButton(onClick = { issued = null }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Close")
                     }
-                    context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(clip)
-                    issued = null
-                }) { Text("Copy code") }
+                }
+            }
+        }
+    }
+}
+
+private val McpDisconnectTint = Color(0xffefaba9)
+
+@Composable
+internal fun McpDisconnectAction(connect: McpConnect) {
+    var confirm by remember { mutableStateOf(false) }
+    IconButton(onClick = { confirm = true }) {
+        Icon(SongMenuIcons.Link, "Disconnect MCP and revoke all access",
+            Modifier.size(23.dp), tint = McpDisconnectTint)
+    }
+    if (confirm) {
+        AlertDialog(onDismissRequest = { confirm = false },
+            title = { Text("Disconnect MCP?") },
+            text = { Text("This revokes access for all connected clients.") },
+            confirmButton = {
+                TextButton(onClick = { confirm = false; connect.disconnect() }) { Text("Disconnect") }
             },
-            dismissButton = { TextButton(onClick = { issued = null }) { Text("Close") } }
-        )
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } })
+    }
+}
+
+private fun clientScopeLabel(scopes: Set<String>): String = when {
+    scopes.any { it.startsWith("playlist.") } -> "Playlist management"
+    "playback.control" in scopes && "queue.read" in scopes -> "Playback & queue"
+    "playback.control" in scopes -> "Playback control"
+    else -> "Read-only"
+}
+
+@Composable
+private fun clientConnectedSince(expires: Long): String {
+    var now by remember(expires) { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(expires) {
+        while (true) {
+            delay(15_000)
+            now = System.currentTimeMillis()
+        }
+    }
+    val minutes = ((now - (expires - 3_600_000L)) / 60_000L).coerceAtLeast(0)
+    return if (minutes == 0L) "Connected just now" else "Connected ${minutes}m ago"
+}
+
+@Composable
+private fun McpPanel(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(title, color = Ink, fontFamily = LocalAppFont.current, fontSize = 20.sp,
+            fontWeight = FontWeight.SemiBold)
+        content()
     }
 }
 
 @Composable
-private fun McpClientView(code: AccessCode, disconnect: () -> Unit) {
+private fun McpIconLabel(icon: ImageVector, label: String) {
+    Row(verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Icon(icon, null, Modifier.size(18.dp), tint = Muted)
+        Text(label, color = Ink)
+    }
+}
+
+@Composable
+private fun McpClientView(code: AccessCode, verified: () -> Unit, rejected: () -> Unit,
+                          disconnect: () -> Unit) {
     var refresh by remember(code) { mutableIntStateOf(0) }
     var playback by remember(code) { mutableStateOf<JSONObject?>(null) }
     var queue by remember(code) { mutableStateOf<JSONArray?>(null) }
@@ -324,51 +589,34 @@ private fun McpClientView(code: AccessCode, disconnect: () -> Unit) {
             playback = readTool(code, "now_playing")
             queue = readTool(code, "up_next").optJSONArray("tracks")
             status = "Connected"
+            verified()
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
             playback = null
             queue = null
-            status = if (failure is IllegalStateException) failure.message.orEmpty()
-                else "Could not reach the host phone."
+            status = when (failure) {
+                is ClientAccessRejected -> {
+                    rejected()
+                    "Client access expired or was revoked."
+                }
+                is IllegalStateException -> failure.message.orEmpty()
+                else -> "Could not reach the host phone."
+            }
         }
     }
-    Text("Client access · ${code.origin}")
-    Text(status)
-    playback?.let { Text("${it.optString("title")} · ${it.optString("artist")}") }
+    Text(code.origin, color = Ink)
+    Text(status, color = Muted, fontSize = 13.sp)
+    playback?.let { Text("${it.optString("title")} · ${it.optString("artist")}", color = Ink) }
     queue?.let { tracks ->
-        Text("Up next", style = MaterialTheme.typography.titleMedium)
+        Text("Up next", color = Ink, fontWeight = FontWeight.SemiBold)
         for (index in 0 until tracks.length()) {
             val track = tracks.getJSONObject(index)
-            Text("${track.optString("title")} · ${track.optString("artist")}")
+            Text("${track.optString("title")} · ${track.optString("artist")}", color = Muted)
         }
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        TextButton(onClick = { refresh++ }) { Text("Refresh") }
-        TextButton(onClick = disconnect) { Text("Disconnect") }
-    }
-}
-
-@Composable
-internal fun McpConsent(connect: McpConnect) {
-    val request = connect.consent ?: return
-    key(request.number) {
-        AlertDialog(
-            onDismissRequest = { connect.decide(false) },
-            title = { Text("Allow ChatGPT access?") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Only approve if your browser shows this code")
-                    Text(request.number, style = MaterialTheme.typography.headlineMedium)
-                    Text("Client ID · ${request.client}")
-                    if ("playback.read" in request.scopes) Text("Read the current track, playback state, position and duration")
-                    if ("queue.read" in request.scopes) Text("Read the next 20 titles and artists in your queue")
-                    if ("playback.control" in request.scopes) Text("Resume, pause and skip tracks")
-                    Text("Expires in one hour. Disconnect in Settings to revoke sooner.")
-                }
-            },
-            confirmButton = { Button(onClick = { connect.decide(true) }) { Text("Allow") } },
-            dismissButton = { TextButton(onClick = { connect.decide(false) }) { Text("Deny") } }
-        )
+    Row {
+        TextButton(onClick = { refresh++ }) { McpIconLabel(RecordIcons.Sync, "Refresh") }
+        TextButton(onClick = disconnect) { McpIconLabel(RecordIcons.Close, "Disconnect") }
     }
 }
