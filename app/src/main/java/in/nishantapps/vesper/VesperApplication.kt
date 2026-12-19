@@ -5,6 +5,8 @@ import `in`.nishantapps.vesper.core.diagnostics.*
 import android.app.Application
 
 class VesperApplication : Application() {
+    internal val mcp by lazy { `in`.nishantapps.vesper.integration.mcp.McpConnect(this) }
+
     override fun onCreate() {
         super.onCreate()
         StartupTiming.mark("application_create")

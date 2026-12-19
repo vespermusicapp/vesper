@@ -4,6 +4,7 @@
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
@@ -41,6 +42,11 @@
             <intent-filter><action android:name="android.app.appfunctions.AppFunctionService"/></intent-filter>
         </service>
         <property android:name="android.app.appfunctions.app_metadata" android:resource="@xml/vesper_app_function_metadata"/>
+        <service android:name=".integration.mcp.McpService" android:exported="false"
+            android:stopWithTask="false" android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-started live MCP tunnel for remote music controls and on-device authorization, until disconnected." />
+        </service>
         <service android:name=".playback.PlaybackService" android:foregroundServiceType="mediaPlayback" android:exported="false">
             <intent-filter><action android:name="androidx.media3.session.MediaSessionService"/></intent-filter>
         </service>

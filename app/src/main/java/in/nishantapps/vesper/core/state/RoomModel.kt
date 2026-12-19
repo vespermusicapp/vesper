@@ -2323,42 +2323,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     private var detailOrigin = Screen.HOME
     private var playerOrigin = Screen.HOME
     private var opening = 0
-    internal val mcp = `in`.nishantapps.vesper.integration.mcp.McpConnect(viewModelScope) { tool ->
-        val player = checkNotNull(controller).also { check(it.isConnected) }
-        val record = checkNotNull(currentRecord)
-        val index = player.currentMediaItemIndex
-        val track = checkNotNull(record.tracks.getOrNull(index))
-        check(track.id == player.currentMediaItem?.mediaId)
-        when (tool) {
-            "now_playing" -> JSONObject().put("title", track.title).put("artist", track.artist ?: record.artist)
-                .put("playing", player.isPlaying)
-                .put("positionMs", player.currentPosition.coerceAtLeast(0L))
-                .put("durationMs", player.duration.takeIf { it >= 0 } ?: JSONObject.NULL).toString()
-            "up_next" -> {
-                check(queueMatches(player, record))
-                val upcoming = JSONArray()
-                for (i in index + 1 until minOf(index + 21, record.tracks.size)) {
-                    val item = record.tracks[i]
-                    upcoming.put(JSONObject().put("title", item.title).put("artist", item.artist ?: record.artist))
-                }
-                JSONObject().put("tracks", upcoming).put("hasMore", record.tracks.size - index - 1 > 20).toString()
-            }
-            else -> {
-                when (tool) {
-                    "pause" -> player.pause()
-                    "resume" -> {
-                        if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
-                        if (player.playbackState == Player.STATE_IDLE) player.prepare()
-                        player.play()
-                    }
-                    "next" -> next()
-                    "previous" -> previous()
-                    else -> error("Unknown playback action")
-                }
-                "Requested $tool"
-            }
-        }
-    }
+    internal val mcp = (app as `in`.nishantapps.vesper.VesperApplication).mcp
 
     private var controller: MediaController? = null
     private var hapticImportJob: Job? = null
@@ -3002,7 +2967,6 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         }
     }.getOrDefault(emptyList())
     override fun onCleared() {
-        mcp.disconnect()
         stopDeviceIndex(clear=true)
         historyStore.unobserve(historyListener)
         soundPrefs.unregisterOnSharedPreferenceChangeListener(soundPrefsListener)

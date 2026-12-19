@@ -51,7 +51,7 @@ On supported Android 16 or newer devices, you can enable AI playback access in S
 
 ## Experimental MCP Connect
 
-MCP Connect is off by default and separate from Android assistant access. Connecting sends a pairing key to your chosen HTTPS gateway and opens a WebSocket. The gateway can see OAuth codes, tokens, commands and returned data, so use only an operator you trust. Approving read access shares current title, artist, playback status, position and duration with the connected client. Separate queue access shares up to 20 upcoming titles and artists and whether more tracks follow. Control access permits resume, pause and track navigation. Vesper holds grants in memory. Disconnect in Settings → Integrations to revoke them. Data already received by a client is subject to its own retention policy.
+MCP Connect is off by default and separate from Android assistant access. Connecting sends a pairing key to your chosen HTTPS gateway and opens a WebSocket. The gateway can see OAuth codes, tokens, commands and returned data, so use only an operator you trust. Approving read access shares current title, artist, playback status, position and duration with the connected client. Separate queue access shares up to 20 upcoming titles and artists and whether more tracks follow. Control access permits resume, pause and track navigation. The foreground service stays active after closing Vesper and retries temporary network failures. Vesper holds grants and the pairing key in memory. Disconnect in the notification or Settings → Integrations to revoke access. Data already received by a client is subject to its own retention policy.
 
 ## Optional UI extensions
 

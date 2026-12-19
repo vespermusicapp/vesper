@@ -1,5 +1,7 @@
 package `in`.nishantapps.vesper.integration.mcp
 
+import android.app.Application
+import android.content.Intent
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -15,7 +17,12 @@ import vesper.mcp.DeviceServer
 import vesper.mcp.Request as TunnelRequest
 import java.util.concurrent.TimeUnit
 
-internal class McpConnect(private val scope: CoroutineScope, private val execute: (String) -> String) {
+internal class McpConnect(private val app: Application) {
+    private var pending: Pair<String, Request>? = null
+    private var owner: McpService? = null
+    private var retries = 0
+    private val serviceIntent get() = Intent(app, McpService::class.java)
+
     private val client by lazy {
         OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
             .pingInterval(20, TimeUnit.SECONDS).build()
@@ -30,6 +37,9 @@ internal class McpConnect(private val scope: CoroutineScope, private val execute
         private set
 
     fun disconnect(reason: String = "Disconnected") {
+        pending = null
+        val service = owner
+        owner = null
         val old = socket
         socket = null
         old?.cancel()
@@ -37,6 +47,7 @@ internal class McpConnect(private val scope: CoroutineScope, private val execute
         server = null
         active = false
         status = reason
+        service?.stopSelf()
     }
 
     fun decide(allow: Boolean) = server?.decide(allow)
@@ -51,17 +62,49 @@ internal class McpConnect(private val scope: CoroutineScope, private val execute
             return
         }
         val base = url.toString().removeSuffix("/")
-        val device = DeviceServer(base, { consent = it }, execute = execute)
-        val request = Request.Builder().url("$base/device").header("Authorization", "Bearer $key").build()
+        pending = base to Request.Builder().url("$base/device").header("Authorization", "Bearer $key").build()
         status = "Connecting…"
         active = true
+        runCatching { app.startForegroundService(serviceIntent) }
+            .onFailure { disconnect("Open Vesper and retry starting MCP.") }
+    }
+
+    fun start(service: McpService) {
+        val (base, request) = pending ?: return
+        pending = null
+        owner = service
+        retries = 0
+        val device = DeviceServer(base, {
+            consent = it
+            service.showStatus(if (it == null) status else "Open Vesper to review an access request")
+        }, execute = service::execute)
         server = device
+        open(service, device, request, base)
+        service.scope.launch {
+            while (server === device) {
+                delay(1000)
+                if (server === device) device.expire()
+            }
+        }
+    }
+
+    fun stopped(service: McpService) {
+        if (owner === service) {
+            owner = null
+            disconnect()
+        }
+    }
+
+    private fun open(service: McpService, device: DeviceServer, request: Request, base: String) {
+        val scope = service.scope
         val connection = client.newWebSocket(request, object : WebSocketListener() {
             override fun onMessage(webSocket: WebSocket, text: String) {
                 scope.launch(Dispatchers.Main) {
                     if (webSocket !== socket) return@launch
                     if (text == "ready") {
+                        retries = 0
                         status = "Connected to $base"
+                        service.showStatus(status)
                         return@launch
                     }
                     runCatching {
@@ -72,21 +115,31 @@ internal class McpConnect(private val scope: CoroutineScope, private val execute
                     }.onFailure { disconnect("Invalid gateway response") }
                 }
             }
-            private fun lost(ws: WebSocket) {
+            private fun lost(ws: WebSocket, rejected: Boolean) {
                 scope.launch(Dispatchers.Main) {
-                    if (socket === ws) disconnect("Connection lost. Check the gateway and key.")
+                    if (socket !== ws) return@launch
+                    if (rejected || retries >= 8) {
+                        disconnect(if (rejected) "Pairing rejected. Check the key and other devices."
+                            else "Gateway unavailable. Reconnect to retry.")
+                        return@launch
+                    }
+                    socket = null
+                    ws.cancel()
+                    val seconds = minOf(30, 1 shl retries++)
+                    status = "Reconnecting in ${seconds}s…"
+                    service.showStatus(status)
+                    delay(seconds * 1000L)
+                    if (server === device) open(service, device, request, base)
                 }
             }
-            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = lost(webSocket)
-            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) = lost(webSocket)
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) =
+                lost(webSocket, response?.code in listOf(401, 403))
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                webSocket.close(1000, null)
+                lost(webSocket, code == 1008 && reason != "Busy")
+            }
         })
         socket = connection
-        scope.launch {
-            while (socket === connection) {
-                delay(1000)
-                if (socket === connection) device.expire()
-            }
-        }
     }
 }
 
@@ -106,9 +159,9 @@ internal fun McpSettings(connect: McpConnect) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(connect.status)
                 if (connect.active) {
-                    Text("Disconnect to revoke all access. Android may suspend the connection in the background.")
+                    Text("MCP stays active when you close Vesper. Disconnect here or in the notification to revoke access.")
                 } else {
-                    Text("Use a gateway you trust. It can see tokens and playback requests.")
+                    Text("MCP runs in the background until disconnected. Use a gateway you trust. It can see tokens and playback requests.")
                     OutlinedTextField(origin, { origin = it }, singleLine = true,
                         label = { Text("https://your-gateway") })
                     OutlinedTextField(key, { key = it.trim() }, singleLine = true,
