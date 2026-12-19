@@ -37,7 +37,7 @@ class DeviceServer(
 ) {
     private val callback = "https://chatgpt.com/connector_platform_oauth_redirect"
     private val resource = "$base/mcp"
-    private val scopes = listOf("playback.read", "playback.control")
+    private val scopes = listOf("playback.read", "playback.control", "queue.read")
     private val clients = mutableSetOf("vesper-chatgpt")
     private var pending: Pending? = null
     private val codes = mutableMapOf<String, Timed>()

@@ -136,7 +136,8 @@ internal fun McpConsent(connect: McpConnect) {
                     Text("Only approve if your browser shows this code")
                     Text(request.number, style = MaterialTheme.typography.headlineMedium)
                     Text("Client ID · ${request.client}")
-                    if ("playback.read" in request.scopes) Text("Read the current track and playback state")
+                    if ("playback.read" in request.scopes) Text("Read the current track, playback state, position and duration")
+                    if ("queue.read" in request.scopes) Text("Read the next 20 titles and artists in your queue")
                     if ("playback.control" in request.scopes) Text("Resume, pause and skip tracks")
                     Text("Expires in one hour. Disconnect in Settings to revoke sooner.")
                 }

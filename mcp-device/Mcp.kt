@@ -4,14 +4,19 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 private val tools = mapOf(
-    "now_playing" to "Read the current track, artist and playback state.",
+    "now_playing" to "Read the current track, artist, playback state, position and duration in milliseconds.",
+    "up_next" to "List up to 20 upcoming titles and artists in Vesper queue order.",
     "resume" to "Resume the current queue.",
     "pause" to "Pause the current track.",
     "next" to "Skip to the next track.",
     "previous" to "Go back using Vesper's previous button."
 )
 
-private fun scope(tool: String) = if (tool == "now_playing") "playback.read" else "playback.control"
+private fun scope(tool: String) = when (tool) {
+    "now_playing" -> "playback.read"
+    "up_next" -> "queue.read"
+    else -> "playback.control"
+}
 
 internal fun rpc(body: String, scopes: Set<String>, execute: (String) -> String): Reply {
     val msg = runCatching { JSONObject(body) }.getOrNull()
@@ -34,7 +39,7 @@ internal fun rpc(body: String, scopes: Set<String>, execute: (String) -> String)
         }
         "ping" -> json()
         "tools/list" -> json("tools" to JSONArray(tools.filterKeys { scope(it) in scopes }.map { (name, desc) ->
-            json("name" to name, "description" to desc, "annotations" to json("readOnlyHint" to (name == "now_playing")),
+            json("name" to name, "description" to desc, "annotations" to json("readOnlyHint" to (scope(name) != "playback.control")),
                 "inputSchema" to json("type" to "object", "properties" to json(), "additionalProperties" to false))
         }))
         "tools/call" -> {

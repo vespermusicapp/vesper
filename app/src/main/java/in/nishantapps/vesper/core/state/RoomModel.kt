@@ -2326,10 +2326,23 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     internal val mcp = `in`.nishantapps.vesper.integration.mcp.McpConnect(viewModelScope) { tool ->
         val player = checkNotNull(controller).also { check(it.isConnected) }
         val record = checkNotNull(currentRecord)
-        val track = checkNotNull(record.tracks.getOrNull(trackIndex))
+        val index = player.currentMediaItemIndex
+        val track = checkNotNull(record.tracks.getOrNull(index))
+        check(track.id == player.currentMediaItem?.mediaId)
         when (tool) {
             "now_playing" -> JSONObject().put("title", track.title).put("artist", track.artist ?: record.artist)
-                .put("playing", player.isPlaying).toString()
+                .put("playing", player.isPlaying)
+                .put("positionMs", player.currentPosition.coerceAtLeast(0L))
+                .put("durationMs", player.duration.takeIf { it >= 0 } ?: JSONObject.NULL).toString()
+            "up_next" -> {
+                check(queueMatches(player, record))
+                val upcoming = JSONArray()
+                for (i in index + 1 until minOf(index + 21, record.tracks.size)) {
+                    val item = record.tracks[i]
+                    upcoming.put(JSONObject().put("title", item.title).put("artist", item.artist ?: record.artist))
+                }
+                JSONObject().put("tracks", upcoming).put("hasMore", record.tracks.size - index - 1 > 20).toString()
+            }
             else -> {
                 when (tool) {
                     "pause" -> player.pause()
