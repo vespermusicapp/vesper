@@ -23,8 +23,10 @@ private fun form(raw: String): Map<String, String> {
 }
 
 data class Consent(val number: String, val client: String, val scopes: Set<String>)
-private data class Grant(val client: String, val challenge: String, val scopes: Set<String>)
-private data class Pending(val ticket: String, val grant: Grant, val state: String, val expires: Long,
+private data class Grant(
+    val client: String, val redirect: String, val challenge: String, val scopes: Set<String>
+)
+private data class Pending(val ticket: String, val grant: Grant, val state: String?, val expires: Long,
                            var approved: Boolean? = null)
 private data class Timed(val grant: Grant, val expires: Long)
 
@@ -33,12 +35,25 @@ class DeviceServer(
     private val base: String,
     private val prompt: (Consent?) -> Unit,
     private val now: () -> Long = System::currentTimeMillis,
+    registrations: Map<String, Set<String>> = emptyMap(),
+    private val saveRegistration: (String, Set<String>) -> Unit = { _, _ -> },
     private val execute: (String) -> String
 ) {
     private val callback = "https://chatgpt.com/connector_platform_oauth_redirect"
     private val resource = "$base/mcp"
     private val scopes = listOf("playback.read", "playback.control", "queue.read")
-    private val clients = mutableSetOf("vesper-chatgpt")
+    private val connectorCallback = Regex("https://chatgpt\\.com/connector/oauth/[A-Za-z0-9_-]{1,128}")
+
+    private fun supportedCallback(uri: String) = uri == callback || connectorCallback.matches(uri)
+    private val clients = mutableMapOf("vesper-chatgpt" to setOf(callback)).apply {
+        registrations.entries.asSequence()
+            .filter { (id, redirects) ->
+                id.matches(Regex("[A-Za-z0-9_-]{43}")) &&
+                    redirects.isNotEmpty() && redirects.all(::supportedCallback)
+            }
+            .take(127)
+            .forEach { (id, redirects) -> put(id, redirects) }
+    }
     private var pending: Pending? = null
     private val codes = mutableMapOf<String, Timed>()
     private val tokens = mutableMapOf<String, Timed>()
@@ -80,7 +95,8 @@ class DeviceServer(
         val type = r.type.substringBefore(';').trim()
         return when (r.path) {
             "/.well-known/oauth-authorization-server" -> Reply(200, json(
-                "issuer" to base, "authorization_endpoint" to "$base/authorize",
+                "issuer" to base, "authorization_response_iss_parameter_supported" to true,
+                "authorization_endpoint" to "$base/authorize",
                 "token_endpoint" to "$base/token", "registration_endpoint" to "$base/register",
                 "response_types_supported" to JSONArray(listOf("code")),
                 "grant_types_supported" to JSONArray(listOf("authorization_code")),
@@ -93,15 +109,22 @@ class DeviceServer(
             "/register" -> {
                 require(type == "application/json")
                 val data = JSONObject(r.body)
-                val redirects = data.getJSONArray("redirect_uris")
-                if (redirects.length() != 1 || redirects.getString(0) != callback)
-                    return error("invalid_redirect_uri")
+                val redirects = data.optJSONArray("redirect_uris") ?: return error("invalid_redirect_uri")
+                if (redirects.length() !in 1..8) return error("invalid_redirect_uri")
+                val registered = (0 until redirects.length()).map { index ->
+                    val uri = redirects.opt(index) as? String ?: return error("invalid_redirect_uri")
+                    if (!supportedCallback(uri)) return error("invalid_redirect_uri")
+                    uri
+                }.toSet()
                 if (data.optString("token_endpoint_auth_method", "none") != "none")
                     return error("invalid_client_metadata")
                 if (clients.size >= 128) return Reply(429)
                 val id = secret()
-                clients.add(id)
-                Reply(201, json("client_id" to id, "redirect_uris" to redirects,
+                saveRegistration(id, registered)
+                clients[id] = registered
+                Reply(201, json("client_id" to id, "redirect_uris" to JSONArray(registered),
+                    "grant_types" to JSONArray(listOf("authorization_code")),
+                    "response_types" to JSONArray(listOf("code")),
                     "token_endpoint_auth_method" to "none").toString())
             }
             "/authorize" -> authorize(form(r.query))
@@ -122,17 +145,21 @@ class DeviceServer(
 
     private fun authorize(p: Map<String, String>): Reply {
         val client = p.getValue("client_id")
-        require(client in clients && p["redirect_uri"] == callback && p["response_type"] == "code")
-        require(p.getOrDefault("resource", resource) == resource)
-        val challenge = p.getValue("code_challenge")
-        require(p["code_challenge_method"] == "S256" && challenge.matches(Regex("[a-zA-Z0-9_-]{43}")))
-        val requested = (p["scope"] ?: scopes.first()).split(" ").toSet()
-        if (!scopes.containsAll(requested)) return error("invalid_scope")
-        if (pending != null || codes.size + tokens.size >= 32) return Reply(429)
+        val redirect = p.getValue("redirect_uri")
+        require(clients[client]?.contains(redirect) == true)
+        val state = p["state"]
+        require(state == null || state.length <= 1024)
+        fun reject(name: String) = authorizationResponse(redirect, "error=$name", state)
+        if (p["response_type"] != "code") return reject("unsupported_response_type")
+        if (p.getOrDefault("resource", resource) != resource) return reject("invalid_target")
+        val challenge = p["code_challenge"]
+        if (p["code_challenge_method"] != "S256" || challenge == null ||
+            !challenge.matches(Regex("[a-zA-Z0-9_-]{43}"))) return reject("invalid_request")
+        val requested = (p["scope"] ?: scopes.first()).split(" ").filter { it.isNotEmpty() }.toSet()
+        if (requested.isEmpty() || !scopes.containsAll(requested)) return reject("invalid_scope")
+        if (pending != null || codes.size + tokens.size >= 32) return reject("temporarily_unavailable")
         val ticket = secret()
-        val state = p.getValue("state")
-        require(state.length in 1..1024)
-        pending = Pending(ticket, Grant(client, challenge, requested), state, now() + 120000)
+        pending = Pending(ticket, Grant(client, redirect, challenge, requested), state, now() + 120000)
         prompt(Consent(ticket.take(8), client, requested))
         return waiting(ticket)
     }
@@ -153,18 +180,25 @@ class DeviceServer(
             codes[code] = Timed(request.grant, now() + 60000)
             "code=$code"
         } else "error=access_denied"
-        val state = URLEncoder.encode(request.state, "UTF-8")
-        return Reply(302, headers = mapOf("Location" to "$callback?$result&state=$state"))
+        return authorizationResponse(request.grant.redirect, result, request.state)
+    }
+
+    private fun authorizationResponse(redirect: String, result: String, state: String?): Reply {
+        val issuer = URLEncoder.encode(base, "UTF-8")
+        val stateParameter = state?.let { "&state=" + URLEncoder.encode(it, "UTF-8") }.orEmpty()
+        return Reply(302, headers = mapOf("Location" to "$redirect?$result&iss=$issuer$stateParameter"))
     }
 
     private fun exchange(p: Map<String, String>): Reply {
         require(p["grant_type"] == "authorization_code")
-        val grant = codes.remove(p.getValue("code"))?.grant ?: return error("invalid_grant")
+        val code = p.getValue("code")
+        val grant = codes[code]?.grant ?: return error("invalid_grant")
         val verifier = p.getValue("code_verifier")
         val digest = MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray())
         if (!verifier.matches(Regex("[a-zA-Z0-9._~-]{43,128}")) || encode(digest) != grant.challenge ||
-            p["client_id"] != grant.client || p["redirect_uri"] != callback ||
+            p["client_id"] != grant.client || p["redirect_uri"] != grant.redirect ||
             p.getOrDefault("resource", resource) != resource) return error("invalid_grant")
+        codes.remove(code)
         val token = secret()
         tokens[token] = Timed(grant, now() + 3600000)
         return Reply(200, json("access_token" to token, "token_type" to "Bearer",

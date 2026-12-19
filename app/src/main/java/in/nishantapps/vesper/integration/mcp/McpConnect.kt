@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.*
 import okhttp3.*
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import org.json.JSONArray
 import org.json.JSONObject
 import vesper.mcp.Consent
 import vesper.mcp.DeviceServer
@@ -86,9 +87,19 @@ internal class McpConnect(private val app: Application) {
         pending = null
         owner = service
         retryDelaySeconds = 1
+        val registrations = app.getSharedPreferences("mcp_registrations", Application.MODE_PRIVATE)
+        val saved = runCatching { JSONObject(registrations.getString(base, "{}").orEmpty()) }
+            .getOrElse { JSONObject() }
+        val clients = saved.keys().asSequence().mapNotNull { id ->
+            val redirects = saved.optJSONArray(id) ?: return@mapNotNull null
+            id to (0 until redirects.length()).map { redirects.optString(it) }.toSet()
+        }.toMap()
         val device = DeviceServer(base, {
             consent = it
             service.showStatus(if (it == null) status else "Open Vesper to review an access request")
+        }, registrations = clients, saveRegistration = { id, redirects ->
+            saved.put(id, JSONArray(redirects))
+            registrations.edit().putString(base, saved.toString()).apply()
         }, execute = service::execute)
         server = device
         open(service, device, request, base)
