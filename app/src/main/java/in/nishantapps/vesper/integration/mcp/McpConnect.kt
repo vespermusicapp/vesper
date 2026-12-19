@@ -2,6 +2,9 @@ package `in`.nishantapps.vesper.integration.mcp
 
 import android.app.Application
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
+import android.util.Log
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -20,7 +23,10 @@ import java.util.concurrent.TimeUnit
 internal class McpConnect(private val app: Application) {
     private var pending: Pair<String, Request>? = null
     private var owner: McpService? = null
-    private var retries = 0
+    private var retryDelaySeconds = 1
+    private var retryJob: Job? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private val connectivity get() = app.getSystemService(ConnectivityManager::class.java)
     private val serviceIntent get() = Intent(app, McpService::class.java)
 
     private val client by lazy {
@@ -40,6 +46,12 @@ internal class McpConnect(private val app: Application) {
         pending = null
         val service = owner
         owner = null
+        retryJob?.cancel()
+        retryJob = null
+        networkCallback?.let { callback ->
+            runCatching { connectivity?.unregisterNetworkCallback(callback) }
+        }
+        networkCallback = null
         val old = socket
         socket = null
         old?.cancel()
@@ -73,13 +85,26 @@ internal class McpConnect(private val app: Application) {
         val (base, request) = pending ?: return
         pending = null
         owner = service
-        retries = 0
+        retryDelaySeconds = 1
         val device = DeviceServer(base, {
             consent = it
             service.showStatus(if (it == null) status else "Open Vesper to review an access request")
         }, execute = service::execute)
         server = device
         open(service, device, request, base)
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                service.scope.launch {
+                    if (server !== device || retryJob == null || socket != null) return@launch
+                    retryJob?.cancel()
+                    retryJob = null
+                    retryDelaySeconds = 1
+                    open(service, device, request, base)
+                }
+            }
+        }
+        runCatching { connectivity?.registerDefaultNetworkCallback(callback) }
+            .onSuccess { networkCallback = callback }
         service.scope.launch {
             while (server === device) {
                 delay(1000)
@@ -97,12 +122,14 @@ internal class McpConnect(private val app: Application) {
 
     private fun open(service: McpService, device: DeviceServer, request: Request, base: String) {
         val scope = service.scope
+        status = "Connecting to $base…"
+        service.showStatus(status)
         val connection = client.newWebSocket(request, object : WebSocketListener() {
             override fun onMessage(webSocket: WebSocket, text: String) {
                 scope.launch(Dispatchers.Main) {
                     if (webSocket !== socket) return@launch
                     if (text == "ready") {
-                        retries = 0
+                        retryDelaySeconds = 1
                         status = "Connected to $base"
                         service.showStatus(status)
                         return@launch
@@ -111,32 +138,39 @@ internal class McpConnect(private val app: Application) {
                         require(text.length <= 262144)
                         val frame = JSONObject(text)
                         val reply = device.handle(TunnelRequest.decode(frame))
-                        check(webSocket.send(reply.encode(frame.getString("id"))))
-                    }.onFailure { disconnect("Invalid gateway response") }
+                        if (!webSocket.send(reply.encode(frame.getString("id")))) {
+                            lost(webSocket, "reply socket closed")
+                        }
+                    }.onFailure { lost(webSocket, "invalid relay frame") }
                 }
             }
-            private fun lost(ws: WebSocket, rejected: Boolean) {
+            private fun lost(ws: WebSocket, detail: String, rejected: Boolean = false) {
                 scope.launch(Dispatchers.Main) {
                     if (socket !== ws) return@launch
-                    if (rejected || retries >= 8) {
-                        disconnect(if (rejected) "Pairing rejected. Check the key and other devices."
-                            else "Gateway unavailable. Reconnect to retry.")
+                    Log.i("VesperMcp", "Tunnel closed: $detail")
+                    if (rejected) {
+                        disconnect("Pairing rejected. Check the key and gateway.")
                         return@launch
                     }
                     socket = null
                     ws.cancel()
-                    val seconds = minOf(30, 1 shl retries++)
+                    val seconds = retryDelaySeconds
+                    retryDelaySeconds = (seconds * 2).coerceAtMost(30)
                     status = "Reconnecting in ${seconds}s…"
                     service.showStatus(status)
-                    delay(seconds * 1000L)
-                    if (server === device) open(service, device, request, base)
+                    retryJob = scope.launch {
+                        delay(seconds * 1000L)
+                        retryJob = null
+                        if (server === device && socket == null) open(service, device, request, base)
+                    }
                 }
             }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) =
-                lost(webSocket, response?.code in listOf(401, 403))
+                lost(webSocket, response?.let { "HTTP ${it.code}" } ?: t.javaClass.simpleName,
+                    rejected = response?.code in listOf(401, 403))
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
                 webSocket.close(1000, null)
-                lost(webSocket, code == 1008 && reason != "Busy")
+                lost(webSocket, "WebSocket close $code", rejected = code == 1008 && reason == "Unauthorized")
             }
         })
         socket = connection
