@@ -1,6 +1,10 @@
 package `in`.nishantapps.vesper.integration.mcp
 
 import android.app.Application
+import android.content.ClipData
+import android.content.ClipDescription
+import android.content.ClipboardManager
+import android.os.PersistableBundle
 import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.Network
@@ -9,13 +13,18 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.*
 import okhttp3.*
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import vesper.mcp.AccessCode
+import vesper.mcp.AuthorizedClient
 import vesper.mcp.Consent
 import vesper.mcp.DeviceServer
 import vesper.mcp.Request as TunnelRequest
@@ -40,6 +49,8 @@ internal class McpConnect(private val app: Application) {
         private set
     var active by mutableStateOf(false)
         private set
+    var authorized by mutableStateOf(emptyList<AuthorizedClient>())
+        private set
     var consent by mutableStateOf<Consent?>(null)
         private set
 
@@ -58,6 +69,7 @@ internal class McpConnect(private val app: Application) {
         old?.cancel()
         server?.revoke()
         server = null
+        authorized = emptyList()
         active = false
         status = reason
         service?.stopSelf()
@@ -65,17 +77,26 @@ internal class McpConnect(private val app: Application) {
 
     fun decide(allow: Boolean) = server?.decide(allow)
 
-    fun connect(input: String, key: String) {
-        if (active) return
-        val url = input.trim().toHttpUrlOrNull()
-        if (url == null || !url.isHttps || url.encodedPath != "/" || url.query != null ||
-            url.fragment != null || url.username.isNotEmpty() || url.password.isNotEmpty() ||
-            !key.matches(Regex("[a-f0-9]{64}"))) {
-            status = "Enter an HTTPS origin and a 64-character lowercase hex key."
-            return
-        }
+    fun newClientCode(): String? = server?.clientCode()?.also { updateAuthorized() }
+
+    fun revokeClient(id: String) {
+        server?.revokeClient(id)
+        updateAuthorized()
+    }
+
+    private fun updateAuthorized() {
+        authorized = server?.authorizedClients().orEmpty()
+    }
+
+    fun connect(code: AccessCode) {
+        if (active || code.role != AccessCode.Role.ADMIN) return
+        val url = gatewayUrl(code.origin) ?: return
+        val key = code.credential
         val base = url.toString().removeSuffix("/")
-        pending = base to Request.Builder().url("$base/device").header("Authorization", "Bearer $key").build()
+        pending = base to Request.Builder().url("$base/device")
+            .header("Authorization", "Bearer $key")
+            .header("X-Vesper-Heartbeat", "1")
+            .build()
         status = "Connecting…"
         active = true
         runCatching { app.startForegroundService(serviceIntent) }
@@ -119,7 +140,10 @@ internal class McpConnect(private val app: Application) {
         service.scope.launch {
             while (server === device) {
                 delay(1000)
-                if (server === device) device.expire()
+                if (server === device) {
+                    device.expire()
+                    updateAuthorized()
+                }
             }
         }
     }
@@ -139,6 +163,7 @@ internal class McpConnect(private val app: Application) {
             override fun onMessage(webSocket: WebSocket, text: String) {
                 scope.launch(Dispatchers.Main) {
                     if (webSocket !== socket) return@launch
+                    if (text == "ping") return@launch
                     if (text == "ready") {
                         retryDelaySeconds = 1
                         status = "Connected to $base"
@@ -149,6 +174,7 @@ internal class McpConnect(private val app: Application) {
                         require(text.length <= 262144)
                         val frame = JSONObject(text)
                         val reply = device.handle(TunnelRequest.decode(frame))
+                        updateAuthorized()
                         if (!webSocket.send(reply.encode(frame.getString("id")))) {
                             lost(webSocket, "reply socket closed")
                         }
@@ -188,38 +214,139 @@ internal class McpConnect(private val app: Application) {
     }
 }
 
+private fun gatewayUrl(value: String): HttpUrl? = value.toHttpUrlOrNull()?.takeIf {
+    it.isHttps && it.encodedPath == "/" && it.query == null && it.fragment == null &&
+        it.username.isEmpty() && it.password.isEmpty() && value == it.toString().removeSuffix("/")
+}
+
+private val mcpClient by lazy {
+    OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
+        .callTimeout(12, TimeUnit.SECONDS).build()
+}
+
+private suspend fun readTool(code: AccessCode, name: String): JSONObject = withContext(Dispatchers.IO) {
+    check(code.role == AccessCode.Role.CLIENT)
+    val url = checkNotNull(gatewayUrl(code.origin)).newBuilder().addPathSegment("mcp").build()
+    val body = JSONObject().put("jsonrpc", "2.0").put("id", 1).put("method", "tools/call")
+        .put("params", JSONObject().put("name", name))
+    val request = Request.Builder().url(url)
+        .header("Authorization", "Bearer ${code.credential}")
+        .header("Accept", "application/json, text/event-stream")
+        .post(body.toString().toRequestBody("application/json".toMediaType())).build()
+    mcpClient.newCall(request).execute().use { response ->
+        when (response.code) {
+            401 -> error("Client access expired or was revoked.")
+            503 -> error("The host phone is offline.")
+        }
+        check(response.isSuccessful) { "The gateway could not complete the request." }
+        val result = JSONObject(response.body?.string().orEmpty()).optJSONObject("result")
+        check(result != null && !result.optBoolean("isError")) { "Playback information is unavailable." }
+        JSONObject(result.getJSONArray("content").getJSONObject(0).getString("text"))
+    }
+}
+
 @Composable
 internal fun McpSettings(connect: McpConnect) {
-    var show by remember { mutableStateOf(false) }
-    TextButton(onClick = { show = true }) {
-        Text(if (connect.active) "Manage MCP connection" else "Connect a gateway")
-    }
-    if (!show) return
-    var origin by remember { mutableStateOf("") }
-    var key by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = { show = false },
-        title = { Text("MCP Connect · Experimental") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(connect.status)
-                if (connect.active) {
-                    Text("MCP stays active when you close Vesper. Disconnect here or in the notification to revoke access.")
-                } else {
-                    Text("MCP runs in the background until disconnected. Use a gateway you trust. It can see tokens and playback requests.")
-                    OutlinedTextField(origin, { origin = it }, singleLine = true,
-                        label = { Text("https://your-gateway") })
-                    OutlinedTextField(key, { key = it.trim() }, singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(), label = { Text("Pairing key") })
-                }
+    val context = LocalContext.current
+    var entered by remember { mutableStateOf("") }
+    var viewer by remember { mutableStateOf<AccessCode?>(null) }
+    var issued by remember { mutableStateOf<String?>(null) }
+    var issueStatus by remember { mutableStateOf("") }
+    val code = remember(entered) { AccessCode.parse(entered)?.takeIf { gatewayUrl(it.origin) != null } }
+    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (connect.active) {
+            Text(connect.status)
+            Button(onClick = {
+                issued = connect.newClientCode()
+                issueStatus = if (issued == null) "Client code unavailable." else ""
+            }) { Text("Create Client code") }
+            if (issueStatus.isNotEmpty()) Text(issueStatus)
+            Text("Authorized clients", style = MaterialTheme.typography.titleMedium)
+            if (connect.authorized.isEmpty()) Text("No active grants")
+            connect.authorized.forEach { client ->
+                val name = if (client.id.startsWith("Vesper client ")) {
+                    "Vesper client " + client.id.removePrefix("Vesper client ").take(8)
+                } else "OAuth client " + client.id.take(12)
+                Text(name)
+                Text(client.scopes.sorted().joinToString(", "))
+                Text(client.lastUsed?.let { "Last used " + java.text.DateFormat.getDateTimeInstance()
+                    .format(java.util.Date(it)) } ?: "Unused grant")
+                TextButton(onClick = { connect.revokeClient(client.id) }) { Text("Revoke $name") }
+                HorizontalDivider()
             }
-        },
-        confirmButton = {
-            if (connect.active) TextButton(onClick = { connect.disconnect() }) { Text("Disconnect & revoke") }
-            else Button(onClick = { connect.connect(origin, key); key = "" }) { Text("Connect") }
-        },
-        dismissButton = { TextButton(onClick = { show = false }) { Text("Close") } }
-    )
+            TextButton(onClick = { issued = null; connect.disconnect() }) { Text("Disconnect & revoke all") }
+        } else if (viewer != null) {
+            McpClientView(checkNotNull(viewer)) { viewer = null }
+        } else {
+            Text(connect.status)
+            OutlinedTextField(entered, { entered = it.take(2048) }, singleLine = true,
+                modifier = Modifier.fillMaxWidth(), visualTransformation = PasswordVisualTransformation(),
+                label = { Text("Access code") })
+            if (code != null) Text("${code.role.label.replaceFirstChar { it.uppercase() }} access · ${code.origin}")
+            if (entered.isNotBlank() && code == null) Text("Enter a valid Vesper Admin or Client code.")
+            Button(enabled = code != null, onClick = {
+                val access = code ?: return@Button
+                entered = ""
+                if (access.role == AccessCode.Role.ADMIN) connect.connect(access) else viewer = access
+            }) { Text("Connect") }
+        }
+    }
+    val clientCode = issued
+    if (clientCode != null && connect.active) {
+        AlertDialog(
+            onDismissRequest = { issued = null },
+            title = { Text("Client code") },
+            text = { Text("Share this code with someone you trust. It gives read access to this phone’s current track and queue for one hour.") },
+            confirmButton = {
+                Button(onClick = {
+                    val clip = ClipData.newPlainText("Vesper Client code", clientCode)
+                    clip.description.extras = PersistableBundle().apply {
+                        putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+                    }
+                    context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(clip)
+                    issued = null
+                }) { Text("Copy code") }
+            },
+            dismissButton = { TextButton(onClick = { issued = null }) { Text("Close") } }
+        )
+    }
+}
+
+@Composable
+private fun McpClientView(code: AccessCode, disconnect: () -> Unit) {
+    var refresh by remember(code) { mutableIntStateOf(0) }
+    var playback by remember(code) { mutableStateOf<JSONObject?>(null) }
+    var queue by remember(code) { mutableStateOf<JSONArray?>(null) }
+    var status by remember(code) { mutableStateOf("Connecting…") }
+    LaunchedEffect(code, refresh) {
+        status = "Loading…"
+        try {
+            playback = readTool(code, "now_playing")
+            queue = readTool(code, "up_next").optJSONArray("tracks")
+            status = "Connected"
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            playback = null
+            queue = null
+            status = if (failure is IllegalStateException) failure.message.orEmpty()
+                else "Could not reach the host phone."
+        }
+    }
+    Text("Client access · ${code.origin}")
+    Text(status)
+    playback?.let { Text("${it.optString("title")} · ${it.optString("artist")}") }
+    queue?.let { tracks ->
+        Text("Up next", style = MaterialTheme.typography.titleMedium)
+        for (index in 0 until tracks.length()) {
+            val track = tracks.getJSONObject(index)
+            Text("${track.optString("title")} · ${track.optString("artist")}")
+        }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton(onClick = { refresh++ }) { Text("Refresh") }
+        TextButton(onClick = disconnect) { Text("Disconnect") }
+    }
 }
 
 @Composable

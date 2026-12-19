@@ -28,7 +28,9 @@ private data class Grant(
 )
 private data class Pending(val ticket: String, val grant: Grant, val state: String?, val expires: Long,
                            var approved: Boolean? = null)
-private data class Timed(val grant: Grant, val expires: Long)
+data class AuthorizedClient(val id: String, val scopes: Set<String>, val lastUsed: Long?,
+                            val expires: Long)
+private data class Timed(val grant: Grant, val expires: Long, var lastUsed: Long? = null)
 
 // Confined to the Android main thread. One server instance per connection.
 class DeviceServer(
@@ -57,6 +59,30 @@ class DeviceServer(
     private var pending: Pending? = null
     private val codes = mutableMapOf<String, Timed>()
     private val tokens = mutableMapOf<String, Timed>()
+
+    fun clientCode(): String? {
+        expire()
+        if (tokens.size + codes.size >= 32) return null
+        val token = secret()
+        val client = "Vesper client " + java.util.UUID.randomUUID().toString()
+        tokens[token] = Timed(Grant(client, "", "", setOf("playback.read", "queue.read")), now() + 3600000)
+        return AccessCode.encode(AccessCode.Role.CLIENT, base, token)
+    }
+
+    fun authorizedClients(): List<AuthorizedClient> = tokens.values
+        .groupBy { it.grant.client }.map { (id, grants) ->
+            AuthorizedClient(id, grants.flatMap { it.grant.scopes }.toSet(),
+                grants.mapNotNull { it.lastUsed }.maxOrNull(), grants.maxOf { it.expires })
+        }.sortedByDescending { it.lastUsed ?: 0 }
+
+    fun revokeClient(id: String) {
+        tokens.entries.removeAll { it.value.grant.client == id }
+        codes.entries.removeAll { it.value.grant.client == id }
+        if (pending?.grant?.client == id) {
+            pending = null
+            prompt(null)
+        }
+    }
 
     fun revoke() {
         pending = null
@@ -138,6 +164,7 @@ class DeviceServer(
                 if (token == null) return Reply(401, headers = mapOf("WWW-Authenticate" to
                     "Bearer resource_metadata=\"$base/.well-known/oauth-protected-resource/mcp\""))
                 if (type != "application/json") return Reply(415)
+                token.lastUsed = now()
                 rpc(r.body, token.grant.scopes, execute)
             }
         }

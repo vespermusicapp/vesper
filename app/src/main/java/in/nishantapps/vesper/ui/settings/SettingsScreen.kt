@@ -238,10 +238,10 @@ internal fun SettingsScreen(
             SettingsToggle("Wi-Fi only","Avoid mobile data for downloads",m.downloadWifiOnly,m::setDownloadWifiOnly)
         }
         }
+        SettingsCategory.MCP -> SettingsGroup("MCP Connect") {
+            `in`.nishantapps.vesper.integration.mcp.McpSettings(m.mcp)
+        }
         SettingsCategory.INTEGRATIONS -> {
-            SettingsGroup("MCP Connect · Experimental") {
-                `in`.nishantapps.vesper.integration.mcp.McpSettings(m.mcp)
-            }
             val context=LocalContext.current.applicationContext
             val available=remember(context) {
                 Build.VERSION.SDK_INT>=36 && AppFunctionAvailability.supported(context)
@@ -260,7 +260,7 @@ internal fun SettingsScreen(
                         } else "Android registration is not ready. Reopen Settings to retry."
                     } finally { syncing=false }
                 }
-                SettingsGroup("AI & integrations") {
+                SettingsGroup("AI playback access") {
                     SettingsToggle("AI playback access",
                         "Allow supported Android assistants to control playback and read the current queue.",
                         enabled) { value ->
@@ -429,14 +429,14 @@ private fun SettingsCategory.icon():ImageVector=when(this) {
     SettingsCategory.STORAGE->SettingsIcons.Storage
     SettingsCategory.CUSTOMIZATION->SettingsIcons.Customization
     SettingsCategory.EXTENSIONS->SettingsIcons.Extensions
-    SettingsCategory.INTEGRATIONS->SettingsIcons.Integrations
+    SettingsCategory.MCP,SettingsCategory.INTEGRATIONS->SettingsIcons.Integrations
     SettingsCategory.LIBRARY->SettingsIcons.Library
     SettingsCategory.ABOUT->SettingsIcons.About
 }
 
 private fun SettingsCategory.section():Int=when(this) {
     SettingsCategory.ACCOUNT,SettingsCategory.APPEARANCE,SettingsCategory.PLAYBACK,SettingsCategory.STORAGE->0
-    SettingsCategory.CUSTOMIZATION,SettingsCategory.EXTENSIONS,SettingsCategory.INTEGRATIONS->1
+    SettingsCategory.CUSTOMIZATION,SettingsCategory.EXTENSIONS,SettingsCategory.MCP,SettingsCategory.INTEGRATIONS->1
     SettingsCategory.LIBRARY,SettingsCategory.ABOUT->2
 }
 
