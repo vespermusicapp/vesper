@@ -7,10 +7,7 @@ import `in`.nishantapps.vesper.R
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextAlign
-import `in`.nishantapps.vesper.integrations.AssistantAccess
-import vesper.appfunctions.AppFunctionAvailability
 import androidx.compose.ui.platform.LocalContext
-import android.os.Build
 import `in`.nishantapps.vesper.playback.SharedAudioCache
 import `in`.nishantapps.vesper.playback.AudioCacheStats
 import `in`.nishantapps.vesper.playback.AUDIO_CACHE_LIMITS
@@ -240,41 +237,6 @@ internal fun SettingsScreen(
         }
         SettingsCategory.MCP ->
             `in`.nishantapps.vesper.integration.mcp.McpSettings(m.mcp)
-        SettingsCategory.INTEGRATIONS -> {
-            val context=LocalContext.current.applicationContext
-            val available=remember(context) {
-                Build.VERSION.SDK_INT>=36 && AppFunctionAvailability.supported(context)
-            }
-            if(available && Build.VERSION.SDK_INT>=36) {
-                var enabled by remember { mutableStateOf(AssistantAccess.enabled(context)) }
-                var syncing by remember { mutableStateOf(false) }
-                var status by remember { mutableStateOf("") }
-                // Revocation takes effect immediately at the service gate, even if
-                // the OS metadata index is busy. Reconcile on every settings visit.
-                LaunchedEffect(enabled) {
-                    syncing=true
-                    try {
-                        status=if(AppFunctionAvailability.synchronize(context)) {
-                            if(enabled)"Available to authorized Android assistants." else "AI access disabled."
-                        } else "Android registration is not ready. Reopen Settings to retry."
-                    } finally { syncing=false }
-                }
-                SettingsGroup("AI playback access") {
-                    SettingsToggle("AI playback access",
-                        "Allow supported Android assistants to control playback and read the current queue.",
-                        enabled) { value ->
-                            AssistantAccess.setEnabled(context,value)
-                            enabled=value
-                        }
-                    Text(uiText(if(syncing)"Updating Android registration…" else status.ifBlank {
-                        "Off by default. No account credentials or listening history are shared."
-                    }),Modifier.padding(horizontal=15.dp,vertical=10.dp),color=Muted,fontSize=12.sp)
-                }
-            } else SettingsGroup("Android assistants") {
-                Text("AI playback access requires an Android 16 or newer device with AppFunctions support.",
-                    Modifier.padding(horizontal=15.dp,vertical=12.dp),color=Muted,fontSize=14.sp)
-            }
-        }
         SettingsCategory.EXTENSIONS -> SettingsGroup("Native UI extensions") {
             SettingsLink("Manage extensions","Install and arrange native UI extensions",extensions)
         }
@@ -367,7 +329,7 @@ internal fun SettingsScreen(
                     }
                     Spacer(Modifier.height(12.dp))
                     AnimatedContent(targetState=selected,modifier=Modifier.weight(1f).fillMaxWidth().clipToBounds(),
-                        transitionSpec={fadeIn(tween(180,delayMillis=50)) togetherWith fadeOut(tween(100))},
+                        transitionSpec={fadeIn(tween(200)) togetherWith fadeOut(tween(160,delayMillis=40))},
                         label="settings detail") { category ->
                         val current=category==selected
                         holder.SaveableStateProvider(category.name) {
@@ -388,12 +350,12 @@ internal fun SettingsScreen(
         transitionSpec={
             val forward=targetState!=null
             val sign=if(forward)direction else -direction
-            val enterFraction=if(forward).22f else .12f
-            val exitFraction=if(forward).12f else .22f
-            ((slideInHorizontally(tween(340,easing=FastOutSlowInEasing)){(it*sign*enterFraction).toInt()}+
-                fadeIn(tween(240,delayMillis=30))) togetherWith
-                (slideOutHorizontally(tween(300,easing=FastOutSlowInEasing)){(-it*sign*exitFraction).toInt()}+
-                    fadeOut(tween(200)))).using(SizeTransform(clip=true))
+            val enterFraction=if(forward).10f else .06f
+            val exitFraction=if(forward).06f else .10f
+            ((slideInHorizontally(tween(280,easing=FastOutSlowInEasing)){(it*sign*enterFraction).toInt()}+
+                fadeIn(tween(220))) togetherWith
+                (slideOutHorizontally(tween(240,easing=FastOutSlowInEasing)){(-it*sign*exitFraction).toInt()}+
+                    fadeOut(tween(160,delayMillis=60)))).using(SizeTransform(clip=true))
         },label="settings page") { category ->
         val current=category==currentCategory
         holder.SaveableStateProvider(category?.name ?: "directory") {
@@ -434,14 +396,14 @@ private fun SettingsCategory.icon():ImageVector=when(this) {
     SettingsCategory.STORAGE->SettingsIcons.Storage
     SettingsCategory.CUSTOMIZATION->SettingsIcons.Customization
     SettingsCategory.EXTENSIONS->SettingsIcons.Extensions
-    SettingsCategory.MCP,SettingsCategory.INTEGRATIONS->SettingsIcons.Integrations
+    SettingsCategory.MCP->SettingsIcons.Integrations
     SettingsCategory.LIBRARY->SettingsIcons.Library
     SettingsCategory.ABOUT->SettingsIcons.About
 }
 
 private fun SettingsCategory.section():Int=when(this) {
     SettingsCategory.ACCOUNT,SettingsCategory.APPEARANCE,SettingsCategory.PLAYBACK,SettingsCategory.STORAGE->0
-    SettingsCategory.CUSTOMIZATION,SettingsCategory.EXTENSIONS,SettingsCategory.MCP,SettingsCategory.INTEGRATIONS->1
+    SettingsCategory.CUSTOMIZATION,SettingsCategory.EXTENSIONS,SettingsCategory.MCP->1
     SettingsCategory.LIBRARY,SettingsCategory.ABOUT->2
 }
 

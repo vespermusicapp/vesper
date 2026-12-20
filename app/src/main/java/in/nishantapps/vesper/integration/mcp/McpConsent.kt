@@ -16,6 +16,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.heading
@@ -45,12 +46,17 @@ internal fun McpConsent(connect: McpConnect, openVesper: (() -> Unit)? = null) {
     key(request.number) {
         Dialog(
             onDismissRequest = { connect.decide(false) },
-            properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                dismissOnClickOutside = false,
+                decorFitsSystemWindows = banner
+            )
         ) {
             val window = (LocalView.current.parent as? DialogWindowProvider)?.window
             SideEffect {
                 window?.setGravity(if (banner) Gravity.TOP else Gravity.BOTTOM)
                 window?.setDimAmount(if (banner) .14f else .30f)
+                if (!banner && Build.VERSION.SDK_INT >= 29) window?.isNavigationBarContrastEnforced = false
                 if (Build.VERSION.SDK_INT >= 31) window?.setHideOverlayWindows(true)
             }
             Box(
@@ -61,12 +67,13 @@ internal fun McpConsent(connect: McpConnect, openVesper: (() -> Unit)? = null) {
                 contentAlignment = Alignment.Center
             ) {
                 Surface(
-                    shape = RoundedCornerShape(28.dp),
-                    color = Night.copy(alpha = if (banner) .90f else .82f),
+                    shape = if (banner) RoundedCornerShape(28.dp)
+                        else RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                    color = Night.copy(alpha = .90f),
                     modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()
                 ) {
-                    val deny = { connect.decide(false); Unit }
-                    val allow = { connect.decide(true); Unit }
+                    val deny = { connect.decide(false) }
+                    val allow = { connect.decide(true) }
                     if (openVesper != null) ConsentBanner(request, deny, allow, openVesper)
                     else ConsentSheet(request, deny, allow)
                 }
@@ -121,39 +128,56 @@ private fun ConsentBanner(request: Consent, deny: () -> Unit, allow: () -> Unit,
 @Composable
 private fun ConsentSheet(request: Consent, deny: () -> Unit, allow: () -> Unit) {
     Column(
-        Modifier.glass(28, 1.25f).padding(horizontal = 22.dp).padding(top = 10.dp, bottom = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        Modifier.background(Brush.verticalGradient(listOf(Ink.copy(alpha = .09f), Color.Transparent)))
+            .navigationBarsPadding().padding(horizontal = 20.dp).padding(top = 10.dp, bottom = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Box(Modifier.align(Alignment.CenterHorizontally).width(36.dp).height(4.dp)
-            .background(Ink.copy(alpha = .28f), RoundedCornerShape(50)))
+        Box(
+            Modifier.align(Alignment.CenterHorizontally).width(32.dp).height(3.dp)
+                .background(Ink.copy(alpha = .28f), RoundedCornerShape(50))
+        )
         Column(
             Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically) {
-                VesperWordmarkEmblem(Modifier.size(34.dp))
-                Spacer(Modifier.width(5.dp))
-                Text("vesper.", color = Ink, fontSize = 23.sp, fontWeight = FontWeight.SemiBold)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                VesperWordmarkEmblem(Modifier.size(24.dp))
+                ConsentTitle(request.clientName?.let { "Allow $it?" } ?: "Allow MCP access?")
             }
-            ConsentTitle("Authorize client", Modifier.fillMaxWidth(), TextAlign.Center)
-            Text("${clientLabel(request)} wants to connect to your Vesper MCP bridge.",
-                modifier = Modifier.fillMaxWidth(),
-                color = Muted, fontSize = 15.sp, textAlign = TextAlign.Center)
-            CallbackDestination(request, Modifier.fillMaxWidth(), TextAlign.Center)
-            BrowserCode(request, Modifier.fillMaxWidth(), TextAlign.Center)
-            permissionLabels(request).forEach { label ->
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Icon(RecordIcons.Done, null, Modifier.size(18.dp), tint = Muted)
-                    Text(label, color = Ink, fontSize = 14.sp)
+            CallbackDestination(request)
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("Match browser code", Modifier.weight(1f), color = Muted, fontSize = 12.sp)
+                VerificationCode(request.number)
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Permissions", Modifier.semantics { heading() }, color = Muted,
+                    fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                permissionLabels(request).forEach { label ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(RecordIcons.Done, null, Modifier.size(17.dp), tint = Muted)
+                        Text(label, color = Ink, fontSize = 14.sp)
+                    }
                 }
             }
         }
-        GlassActionButton(onClick = allow, modifier = Modifier.fillMaxWidth()) {
-            Text("Allow access", fontWeight = FontWeight.SemiBold)
-        }
-        TextButton(onClick = deny, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-            Text("Deny", color = Muted, fontWeight = FontWeight.Medium)
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            TextButton(onClick = deny, modifier = Modifier.weight(1f)) {
+                Text("Deny", color = Muted)
+            }
+            GlassActionButton(onClick = allow, modifier = Modifier.weight(1f)) {
+                Text("Allow", fontWeight = FontWeight.SemiBold)
+            }
         }
     }
 }
@@ -175,21 +199,26 @@ private fun CallbackDestination(request: Consent, modifier: Modifier = Modifier,
 private fun BrowserCode(request: Consent, modifier: Modifier, align: TextAlign? = null) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text("Match your browser code", Modifier.fillMaxWidth(), color = Muted, fontSize = 12.sp, textAlign = align)
-        Text(request.number, Modifier.fillMaxWidth(), color = Ink, fontSize = 22.sp, letterSpacing = 1.2.sp,
-            fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, textAlign = align)
+        VerificationCode(request.number, Modifier.fillMaxWidth(), align)
     }
+}
+
+@Composable
+private fun VerificationCode(number: String, modifier: Modifier = Modifier, align: TextAlign? = null) {
+    Text(number, modifier, color = Ink, fontSize = 22.sp, letterSpacing = 1.2.sp,
+        fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, textAlign = align)
 }
 
 private fun permissionLabels(request: Consent): List<String> = buildList {
     when {
-        "playback.read" in request.scopes && "queue.read" in request.scopes -> add("View playback & upcoming tracks")
-        "playback.read" in request.scopes -> add("View now playing")
-        "queue.read" in request.scopes -> add("View upcoming tracks")
+        "playback.read" in request.scopes && "queue.read" in request.scopes -> add("See now playing & up next")
+        "playback.read" in request.scopes -> add("See now playing")
+        "queue.read" in request.scopes -> add("See upcoming tracks")
     }
-    if ("library.read" in request.scopes) add("Search library & playlists")
-    if ("playback.control" in request.scopes) add("Control playback")
+    if ("library.read" in request.scopes) add("Search tracks & read playlists")
+    if ("playback.control" in request.scopes) add("Play, skip, seek & edit the queue")
     if ("playlist.write" in request.scopes) add("Create & edit playlists")
     if ("playlist.delete" in request.scopes) add("Delete playlists")
-    if ("playlist.cover" in request.scopes) add("Change playlist covers")
+    if ("playlist.cover" in request.scopes) add("Upload or remove covers")
 }
 

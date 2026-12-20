@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
@@ -39,14 +39,6 @@
         </receiver>
         <receiver android:name=".widget.WidgetActionReceiver" android:exported="false"/>
         <service android:name=".data.downloads.DownloadService" android:foregroundServiceType="dataSync" android:exported="false"/>
-        <service android:name="vesper.appfunctions.VesperAppFunctionService"
-            android:permission="android.permission.BIND_APP_FUNCTION_SERVICE"
-            android:exported="true" tools:targetApi="36">
-            <property android:name="android.app.appfunctions.schema" android:value="app_functions_schema.xsd"/>
-            <property android:name="android.app.appfunctions.v2" android:value="vesper_app_functions.xml"/>
-            <intent-filter><action android:name="android.app.appfunctions.AppFunctionService"/></intent-filter>
-        </service>
-        <property android:name="android.app.appfunctions.app_metadata" android:resource="@xml/vesper_app_function_metadata"/>
         <service android:name=".integration.mcp.McpService" android:exported="false"
             android:stopWithTask="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"

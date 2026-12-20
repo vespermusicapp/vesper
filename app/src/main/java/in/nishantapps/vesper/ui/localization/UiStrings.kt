@@ -85,9 +85,6 @@ internal fun uiStringId(label:String):Int?=when(label) {
     "Wi-Fi only"->R.string.ui_wi_fi_only
     "Avoid mobile data for downloads"->R.string.ui_avoid_mobile_data_for_downloads
     "AI & integrations"->R.string.ui_ai_integrations
-    "AI playback access"->R.string.ui_ai_playback_access
-    "Allow supported Android assistants to control playback and read the current queue."->R.string.ui_allow_supported_android_assistants_to_control_playback_and_read_the_current_queue
-    "Android assistants"->R.string.ui_android_assistants
     "Native UI extensions"->R.string.ui_native_ui_extensions
     "Manage extensions"->R.string.ui_manage_extensions
     "Install and arrange native UI extensions"->R.string.ui_install_and_arrange_native_ui_extensions
@@ -173,11 +170,6 @@ internal fun uiStringId(label:String):Int?=when(label) {
     "No history matches these filters."->R.string.ui_no_history_matches_these_filters
     "Clear search"->R.string.ui_clear_search
     "Version"->R.string.ui_version
-    "Updating Android registration…"->R.string.ui_updating_android_registration
-    "Available to authorized Android assistants."->R.string.ui_available_to_authorized_android_assistants
-    "AI access disabled."->R.string.ui_ai_access_disabled
-    "Android registration is not ready. Reopen Settings to retry."->R.string.ui_android_registration_is_not_ready_reopen_settings_to_retry
-    "Off by default. No account credentials or listening history are shared."->R.string.ui_off_by_default_no_account_credentials_or_listening_history_are_shared
     "Android 16 or newer required."->R.string.ui_android_16_or_newer_required
     "Player"->R.string.ui_player
     "Now playing"->R.string.ui_now_playing

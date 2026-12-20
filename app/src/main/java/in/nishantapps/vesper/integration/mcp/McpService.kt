@@ -3,6 +3,7 @@ package `in`.nishantapps.vesper.integration.mcp
 import android.app.*
 import android.content.ComponentName
 import android.content.Intent
+import android.os.Build
 import android.os.PowerManager
 import android.util.Log
 import android.provider.Settings
@@ -38,14 +39,15 @@ class McpService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == "disconnect" || !connection.active) {
-            connection.disconnect()
+            if (intent?.action == "disconnect") connection.disconnectByUser()
+            else connection.disconnect()
             stopSelf()
             return START_NOT_STICKY
         }
-        notifications.createNotificationChannel(NotificationChannel(channel, "MCP Connect",
+        notifications.createNotificationChannel(NotificationChannel(channel, "MCP background service",
             NotificationManager.IMPORTANCE_LOW))
         try {
-            startForeground(notificationId, notification("Connecting…"))
+            startForeground(notificationId, notification())
             attached = true
             controller.addListener({
                 if (attached && runCatching { controller.get() }.isFailure)
@@ -60,20 +62,20 @@ class McpService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun notification(message: String): Notification {
+    private fun notification(): Notification {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getService(this, 1, Intent(this, McpService::class.java)
             .setAction("disconnect"), PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(this, channel).setSmallIcon(R.drawable.ic_vesper)
-            .setContentTitle("Vesper MCP Connect").setContentText(message)
-            .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
-            .addAction(Notification.Action.Builder(null, "Disconnect", stop).build()).build()
-    }
-
-    @android.annotation.SuppressLint("MissingPermission")
-    internal fun showStatus(message: String) {
-        if (attached && notifications.areNotificationsEnabled()) notifications.notify(notificationId, notification(message))
+            .setContentTitle("Vesper MCP").setContentText("Background service")
+            .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false)
+            .addAction(Notification.Action.Builder(null, "Disconnect", stop).build())
+            .apply {
+                if (Build.VERSION.SDK_INT >= 31) {
+                    setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_DEFERRED)
+                }
+            }.build()
     }
 
     internal fun offerConsent(request: Consent?, appVisible: Boolean) {

@@ -9,6 +9,7 @@ import java.net.URLEncoder
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
+import java.util.Locale
 
 private val random = SecureRandom()
 private fun encode(bytes: ByteArray) = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
@@ -34,7 +35,7 @@ private fun displayName(value: String?): String? = value?.take(160)
 private data class Grant(
     val client: String, val redirect: String, val challenge: String, val scopes: Set<String>
 )
-private data class Pending(val ticket: String, val grant: Grant, val state: String?, val expires: Long,
+private data class Pending(val ticket: String, val grant: Grant, val encodedState: String?, val expires: Long,
                            var approved: Boolean? = null)
 data class AuthorizedClient(val id: String, val scopes: Set<String>, val lastUsed: Long?,
                             val expires: Long, val displayName: String? = null)
@@ -70,6 +71,27 @@ class DeviceServer(
             URLDecoder.decode(it.substringBefore('='), "UTF-8") in reserved
         }
     }
+    private fun matchesRegisteredCallback(redirect: String, registration: ClientRegistration): Boolean {
+        if (redirect in registration.redirects) return true
+        if (!supportedCallback(redirect)) return false
+        // Native clients may select a new port on a literal loopback interface.
+        val candidate = URI(redirect)
+        if (candidate.scheme != "http" || candidate.host !in setOf("127.0.0.1", "[::1]")) return false
+        return registration.redirects.any { value ->
+            val registered = URI(value)
+            registered.scheme == candidate.scheme && registered.host == candidate.host &&
+                registered.rawPath == candidate.rawPath && registered.rawQuery == candidate.rawQuery
+        }
+    }
+
+    private fun callbackOrigin(redirect: String): String? {
+        if (redirect.isEmpty()) return null
+        val uri = URI(redirect)
+        val defaultPort = if (uri.scheme == "https") 443 else 80
+        val port = if (uri.port == -1 || uri.port == defaultPort) "" else ":${uri.port}"
+        return "${uri.scheme}://${uri.host.lowercase(Locale.ROOT)}$port"
+    }
+
     private val clients = mutableMapOf("vesper-chatgpt" to ClientRegistration(setOf(callback), "ChatGPT")).apply {
         registrations.entries.asSequence()
             .filter { (id, registration) ->
@@ -143,10 +165,7 @@ class DeviceServer(
 
     private suspend fun route(r: Request): Reply {
         if (endpoints[r.path] != r.method) return Reply(405)
-        if (r.path == "/mcp" && r.origin.isNotEmpty() && r.origin != base && r.origin != chatGptOrigin) {
-            return Reply(403)
-        }
-        val type = r.type.substringBefore(';').trim()
+        val type = r.type.substringBefore(';').trim().lowercase(Locale.ROOT)
         return when (r.path) {
             "/.well-known/oauth-authorization-server" -> Reply(200, json(
                 "issuer" to base, "authorization_response_iss_parameter_supported" to true,
@@ -189,7 +208,11 @@ class DeviceServer(
                 exchange(form(r.body))
             }
             else -> {
-                val token = if (r.auth.startsWith("Bearer ")) tokens[r.auth.drop(7)] else null
+                val token = if (r.auth.startsWith("Bearer ", ignoreCase = true)) tokens[r.auth.drop(7)] else null
+                if (r.origin.isNotEmpty() && r.origin != base && r.origin != chatGptOrigin &&
+                    r.origin != token?.grant?.redirect?.let(::callbackOrigin)) {
+                    return Reply(403, diagnostic = "origin_rejected")
+                }
                 if (token == null) return Reply(401, headers = mapOf("WWW-Authenticate" to
                     "Bearer resource_metadata=\"$base/.well-known/oauth-protected-resource/mcp\""))
                 if (type != "application/json") return Reply(415)
@@ -203,9 +226,12 @@ class DeviceServer(
         val client = p.getValue("client_id")
         val redirect = p.getValue("redirect_uri")
         val registration = clients[client]
-        require(registration != null && redirect in registration.redirects)
-        val state = p["state"]
-        require(state == null || state.length <= 1024)
+        require(registration != null && matchesRegisteredCallback(redirect, registration))
+        val state = p["state"]?.let { URLEncoder.encode(it, "UTF-8") }
+        // Bound the encoded value so it fits in the callback's Location header.
+        if (state != null && state.length > 4096) {
+            return error("invalid_request").copy(diagnostic = "oauth_state_too_long")
+        }
         fun reject(name: String) = if (isChatGptCallback(redirect))
             authorizationResponse(redirect, "error=$name", state)
         else error(name)
@@ -249,12 +275,12 @@ class DeviceServer(
             codes[code] = Timed(request.grant, now() + 60000)
             "code=$code"
         } else "error=access_denied"
-        return authorizationResponse(request.grant.redirect, result, request.state)
+        return authorizationResponse(request.grant.redirect, result, request.encodedState)
     }
 
-    private fun authorizationResponse(redirect: String, result: String, state: String?): Reply {
+    private fun authorizationResponse(redirect: String, result: String, encodedState: String?): Reply {
         val issuer = URLEncoder.encode(base, "UTF-8")
-        val stateParameter = state?.let { "&state=" + URLEncoder.encode(it, "UTF-8") }.orEmpty()
+        val stateParameter = encodedState?.let { "&state=$it" }.orEmpty()
         val separator = if ('?' in redirect) '&' else '?'
         return Reply(302, headers = mapOf("Location" to "$redirect$separator$result&iss=$issuer$stateParameter"))
     }

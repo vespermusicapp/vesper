@@ -79,9 +79,6 @@
     <string name="ui_wi_fi_only">Wi-Fi only</string>
     <string name="ui_avoid_mobile_data_for_downloads">Avoid mobile data for downloads</string>
     <string name="ui_ai_integrations">AI &amp; integrations</string>
-    <string name="ui_ai_playback_access">AI playback access</string>
-    <string name="ui_allow_supported_android_assistants_to_control_playback_and_read_the_current_queue">Allow supported Android assistants to control playback and read the current queue.</string>
-    <string name="ui_android_assistants">Android assistants</string>
     <string name="ui_native_ui_extensions">Native UI extensions</string>
     <string name="ui_manage_extensions">Manage extensions</string>
     <string name="ui_install_and_arrange_native_ui_extensions">Install and arrange native UI extensions</string>
@@ -167,11 +164,6 @@
     <string name="ui_no_history_matches_these_filters">No history matches these filters.</string>
     <string name="ui_clear_search">Clear search</string>
     <string name="ui_version">Version</string>
-    <string name="ui_updating_android_registration">Updating Android registration…</string>
-    <string name="ui_available_to_authorized_android_assistants">Available to authorized Android assistants.</string>
-    <string name="ui_ai_access_disabled">AI access disabled.</string>
-    <string name="ui_android_registration_is_not_ready_reopen_settings_to_retry">Android registration is not ready. Reopen Settings to retry.</string>
-    <string name="ui_off_by_default_no_account_credentials_or_listening_history_are_shared">Off by default. No account credentials or listening history are shared.</string>
     <string name="ui_android_16_or_newer_required">Android 16 or newer required.</string>
     <string name="ui_player">Player</string>
     <string name="ui_now_playing">Now playing</string>

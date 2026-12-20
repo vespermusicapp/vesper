@@ -1,20 +1,22 @@
 package `in`.nishantapps.vesper.integration.mcp
 
+import android.Manifest
 import android.app.Application
-import android.content.ClipData
-import android.content.ClipDescription
-import android.content.ClipboardManager
-import android.os.PersistableBundle
 import android.provider.Settings
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.Uri
 import android.net.Network
+import android.os.Build
 import android.os.SystemClock
 import android.util.Log
 import `in`.nishantapps.vesper.data.session.SessionStore
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -23,9 +25,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
+import androidx.core.app.NotificationManagerCompat
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.foundation.shape.RoundedCornerShape
 import `in`.nishantapps.vesper.ui.components.Accent
 import `in`.nishantapps.vesper.ui.components.GlassActionButton
 import `in`.nishantapps.vesper.ui.components.GlassTextField
@@ -72,6 +73,15 @@ internal class McpConnect(private val app: Application) {
     internal var libraryTools: McpLibraryTools? = null
     private val accessStore by lazy { SessionStore(app, SessionStore.Slot.MCP) }
     private val accessStoreMutex = Mutex()
+    private val settings by lazy { app.getSharedPreferences("mcp_preferences", Application.MODE_PRIVATE) }
+    private var startupChecked = false
+    var consentSetupReviewed by mutableStateOf(settings.getBoolean("consent_setup_reviewed", false))
+        private set
+
+    fun finishConsentSetup() {
+        consentSetupReviewed = true
+        settings.edit().putBoolean("consent_setup_reviewed", true).apply()
+    }
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var accessToRemember: AccessCode? = null
     var savedAccess by mutableStateOf<AccessCode?>(null)
@@ -79,15 +89,23 @@ internal class McpConnect(private val app: Application) {
     var accessStorageError by mutableStateOf(false)
         private set
 
-    fun loadSavedAccess() {
-        appScope.launch {
-            accessStoreMutex.withLock {
-                savedAccess = withContext(Dispatchers.IO) {
-                    accessStore.load()?.takeIf { it.expires > System.currentTimeMillis() }
-                        ?.let { AccessCode.parse(it.token) }
-                        ?.takeIf { gatewayUrl(it.origin) != null }
-                }
+    suspend fun loadSavedAccess() {
+        accessStoreMutex.withLock {
+            savedAccess = withContext(Dispatchers.IO) {
+                accessStore.load()?.takeIf { it.expires > System.currentTimeMillis() }
+                    ?.let { AccessCode.parse(it.token) }
+                    ?.takeIf { gatewayUrl(it.origin) != null }
             }
+        }
+    }
+
+    suspend fun reconnectOnStartup() {
+        if (startupChecked || active) return
+        loadSavedAccess()
+        if (startupChecked || !uiVisible) return
+        startupChecked = true
+        if (settings.getBoolean("reconnect_on_startup", true)) {
+            savedAccess?.takeIf { it.role == AccessCode.Role.ADMIN }?.let(::connect)
         }
     }
 
@@ -143,6 +161,11 @@ internal class McpConnect(private val app: Application) {
     var consent by mutableStateOf<Consent?>(null)
         private set
 
+    fun disconnectByUser() {
+        settings.edit().putBoolean("reconnect_on_startup", false).apply()
+        disconnect()
+    }
+
     fun disconnect(reason: String = "Disconnected") {
         if (active) Log.i("VesperMcp", "host_stopped attempt=$attemptNumber")
         pending = null
@@ -171,8 +194,6 @@ internal class McpConnect(private val app: Application) {
         server?.decide(allow)
     }
 
-    fun newClientCode(): String? = server?.clientCode()?.also { updateAuthorized() }
-
     fun revokeClient(id: String) {
         server?.revokeClient(id)
         updateAuthorized()
@@ -185,6 +206,7 @@ internal class McpConnect(private val app: Application) {
     fun connect(code: AccessCode) {
         if (active || code.role != AccessCode.Role.ADMIN) return
         val url = gatewayUrl(code.origin) ?: return
+        startupChecked = true
         val key = code.credential
         accessToRemember = code
         val base = url.toString().removeSuffix("/")
@@ -217,7 +239,6 @@ internal class McpConnect(private val app: Application) {
         }.toMap()
         val device = DeviceServer(base, {
             consent = it
-            service.showStatus(if (it == null) status else "Open Vesper to review an access request")
             service.offerConsent(it, uiVisible)
         }, registrations = clients, saveRegistration = { id, registration ->
             saved.put(id, JSONObject().put("redirects", JSONArray(registration.redirects))
@@ -277,20 +298,21 @@ internal class McpConnect(private val app: Application) {
         val startedAt = SystemClock.elapsedRealtime()
         Log.i("VesperMcp", "tunnel_connecting attempt=$attempt")
         status = "Connecting to $base…"
-        service.showStatus(status)
         val connection = client.newWebSocket(request, object : WebSocketListener() {
             override fun onMessage(webSocket: WebSocket, text: String) {
                 scope.launch(Dispatchers.Main) {
                     if (webSocket !== socket) return@launch
                     if (text == "ping") return@launch
                     if (text == "ready") {
-                        accessToRemember?.let(::rememberAccess)
+                        accessToRemember?.let {
+                            settings.edit().putBoolean("reconnect_on_startup", true).apply()
+                            rememberAccess(it)
+                        }
                         accessToRemember = null
                         retryDelaySeconds = 1
                         val elapsed = SystemClock.elapsedRealtime() - startedAt
                         Log.i("VesperMcp", "tunnel_ready attempt=$attempt elapsedMs=$elapsed")
                         status = "Connected to $base"
-                        service.showStatus(status)
                         return@launch
                     }
                     runCatching {
@@ -331,7 +353,6 @@ internal class McpConnect(private val app: Application) {
                     retryDelaySeconds = (seconds * 2).coerceAtMost(30)
                     Log.i("VesperMcp", "tunnel_retry attempt=$attempt delaySeconds=$seconds")
                     status = "Reconnecting in ${seconds}s…"
-                    service.showStatus(status)
                     retryJob = scope.launch {
                         delay(seconds * 1000L)
                         retryJob = null
@@ -389,13 +410,17 @@ internal fun McpSettings(connect: McpConnect) {
     val context = LocalContext.current
     var entered by remember { mutableStateOf("") }
     var viewer by remember { mutableStateOf<AccessCode?>(null) }
-    var issued by remember { mutableStateOf<String?>(null) }
-    var issueStatus by remember { mutableStateOf("") }
     var replacing by remember { mutableStateOf(false) }
+    var pendingHost by remember { mutableStateOf<AccessCode?>(null) }
     val code = remember(entered) { AccessCode.parse(entered)?.takeIf { gatewayUrl(it.origin) != null } }
     val saved = connect.savedAccess
     LaunchedEffect(connect) { connect.loadSavedAccess() }
     fun open(access: AccessCode) {
+        if (access.role == AccessCode.Role.ADMIN && !connect.consentSetupReviewed &&
+            (!mcpNotificationsEnabled(context) || !Settings.canDrawOverlays(context))) {
+            pendingHost = access
+            return
+        }
         entered = ""
         replacing = false
         if (access.role == AccessCode.Role.ADMIN) connect.connect(access) else viewer = access
@@ -404,7 +429,6 @@ internal fun McpSettings(connect: McpConnect) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         when {
             connect.active -> {
-                var more by remember { mutableStateOf(false) }
                 if (!connect.connected) Text(connect.status, color = Muted, fontSize = 13.sp)
                 if (connect.authorized.isEmpty()) Text("No authorized clients yet", color = Muted)
                 connect.authorized.forEach { client ->
@@ -424,31 +448,6 @@ internal fun McpSettings(connect: McpConnect) {
                         }
                     }
                 }
-                Box(Modifier.align(Alignment.End)) {
-                    IconButton(onClick = { more = true }) {
-                        Icon(RecordIcons.More, "MCP settings", tint = Muted)
-                    }
-                    DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
-                        DropdownMenuItem(text = { Text("Create Client code") }, onClick = {
-                            more = false
-                            issued = connect.newClientCode()
-                            issueStatus = if (issued == null) "Client code unavailable." else ""
-                        })
-                        DropdownMenuItem(text = {
-                            Text(if (Settings.canDrawOverlays(context)) "Popover settings" else "Allow consent popovers")
-                        }, onClick = {
-                            more = false
-                            context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                Uri.parse("package:" + context.packageName)))
-                        })
-                        DropdownMenuItem(text = { Text("Notification settings") }, onClick = {
-                            more = false
-                            context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
-                        })
-                    }
-                }
-                if (issueStatus.isNotEmpty()) Text(issueStatus, color = Muted)
             }
             viewer != null -> {
                 val access = checkNotNull(viewer)
@@ -497,29 +496,65 @@ internal fun McpSettings(connect: McpConnect) {
         }
         if (connect.accessStorageError) Text("The code could not be saved on this phone.", color = Muted)
     }
-    val clientCode = issued
-    if (clientCode != null && connect.active) {
-        Dialog(onDismissRequest = { issued = null }) {
-            Surface(shape = RoundedCornerShape(26.dp), color = Night) {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Client code", color = Ink, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-                    Text("This code gives read-only access to the current track and queue for one hour.",
-                        color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
-                    GlassActionButton(onClick = {
-                        val clip = ClipData.newPlainText("Vesper Client code", clientCode)
-                        clip.description.extras = PersistableBundle().apply {
-                            putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
-                        }
-                        context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(clip)
-                        issued = null
-                    }, modifier = Modifier.fillMaxWidth()) { Text("Copy code", color = Accent) }
-                    GlassActionButton(onClick = { issued = null }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Close")
-                    }
-                }
+    pendingHost?.let { host ->
+        McpPermissionSetup(
+            onDismiss = { pendingHost = null },
+            onContinue = {
+                pendingHost = null
+                connect.finishConsentSetup()
+                entered = ""
+                replacing = false
+                connect.connect(host)
             }
-        }
+        )
     }
+}
+
+private fun mcpNotificationsEnabled(context: Context) =
+    NotificationManagerCompat.from(context).areNotificationsEnabled()
+
+@Composable
+private fun McpPermissionSetup(onDismiss: () -> Unit, onContinue: () -> Unit) {
+    val context = LocalContext.current
+    var canNotify by remember { mutableStateOf(mcpNotificationsEnabled(context)) }
+    var canShowPopovers by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
+    var requestedNotifications by remember { mutableStateOf(false) }
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        canNotify = mcpNotificationsEnabled(context)
+    }
+    val settingsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        canNotify = mcpNotificationsEnabled(context)
+        canShowPopovers = Settings.canDrawOverlays(context)
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("MCP permissions") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("See access requests when Vesper is in the background.")
+                TextButton(onClick = {
+                    if (!canNotify && !requestedNotifications && Build.VERSION.SDK_INT >= 33 &&
+                        context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                        requestedNotifications = true
+                        permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                        settingsLauncher.launch(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+                    }
+                }) { Text(if (canNotify || requestedNotifications) "Notification settings" else "Allow notifications") }
+                TextButton(onClick = {
+                    settingsLauncher.launch(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:" + context.packageName)))
+                }) { Text(if (canShowPopovers) "Popover settings" else "Allow consent popovers") }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onContinue) { Text("Connect") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
 }
 
 private val McpDisconnectTint = Color(0xffefaba9)
@@ -536,7 +571,7 @@ internal fun McpDisconnectAction(connect: McpConnect) {
             title = { Text("Disconnect MCP?") },
             text = { Text("This revokes access for all connected clients.") },
             confirmButton = {
-                TextButton(onClick = { confirm = false; connect.disconnect() }) { Text("Disconnect") }
+                TextButton(onClick = { confirm = false; connect.disconnectByUser() }) { Text("Disconnect") }
             },
             dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } })
     }
