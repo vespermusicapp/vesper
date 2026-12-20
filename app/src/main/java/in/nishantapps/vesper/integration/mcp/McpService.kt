@@ -4,6 +4,7 @@ import android.app.*
 import android.content.ComponentName
 import android.content.Intent
 import android.os.PowerManager
+import android.util.Log
 import android.provider.Settings
 import vesper.mcp.Consent
 import androidx.core.content.ContextCompat
@@ -51,7 +52,8 @@ class McpService : Service() {
                     connection.disconnect("Playback service unavailable")
             }, ContextCompat.getMainExecutor(this))
             connection.start(this)
-        } catch (_: RuntimeException) {
+        } catch (failure: RuntimeException) {
+            Log.w("VesperMcp", "foreground_start_failed error=${failure.javaClass.simpleName}")
             connection.disconnect("Could not start background MCP")
             stopSelf()
         }
@@ -109,7 +111,7 @@ class McpService : Service() {
 
     internal suspend fun execute(tool: String, args: JSONObject): String {
         if (tool !in playbackTools) {
-            val library = connection.libraryTools ?: throw McpToolError("Open Vesper to use library and queue editing tools.")
+            val library = connection.libraryTools ?: throw McpToolError("Open Vesper to use library and queue editing tools.", "library_unavailable")
             return library.execute(tool, args)
         }
         if (!controller.isDone) throw McpToolError("Playback is starting. Try again.")

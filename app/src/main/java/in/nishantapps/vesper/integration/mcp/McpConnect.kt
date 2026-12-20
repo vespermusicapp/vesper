@@ -10,8 +10,8 @@ import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.Uri
 import android.net.Network
+import android.os.SystemClock
 import android.util.Log
-import `in`.nishantapps.vesper.BuildConfig
 import `in`.nishantapps.vesper.data.session.SessionStore
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -52,6 +52,8 @@ import vesper.mcp.ClientRegistration
 import vesper.mcp.DeviceServer
 import vesper.mcp.Request as TunnelRequest
 import vesper.mcp.Reply
+import vesper.mcp.endpoints
+import vesper.mcp.rpcOperation
 import java.util.concurrent.TimeUnit
 
 internal class McpConnect(private val app: Application) {
@@ -118,6 +120,7 @@ internal class McpConnect(private val app: Application) {
         uiVisible = visible
         owner?.showConsentNotification(!visible && consent != null)
     }
+    private var attemptNumber = 0L
     private var retryDelaySeconds = 1
     private var retryJob: Job? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
@@ -141,6 +144,7 @@ internal class McpConnect(private val app: Application) {
         private set
 
     fun disconnect(reason: String = "Disconnected") {
+        if (active) Log.i("VesperMcp", "host_stopped attempt=$attemptNumber")
         pending = null
         accessToRemember = null
         val service = owner
@@ -162,7 +166,10 @@ internal class McpConnect(private val app: Application) {
         service?.stopSelf()
     }
 
-    fun decide(allow: Boolean) = server?.decide(allow)
+    fun decide(allow: Boolean) {
+        if (consent != null) Log.i("VesperMcp", "oauth_consent approved=$allow")
+        server?.decide(allow)
+    }
 
     fun newClientCode(): String? = server?.clientCode()?.also { updateAuthorized() }
 
@@ -188,7 +195,10 @@ internal class McpConnect(private val app: Application) {
         status = "Connecting…"
         active = true
         runCatching { app.startForegroundService(serviceIntent) }
-            .onFailure { disconnect("Open Vesper and retry starting MCP.") }
+            .onFailure {
+                Log.w("VesperMcp", "service_launch_failed error=${it.javaClass.simpleName}")
+                disconnect("Open Vesper and retry starting MCP.")
+            }
     }
 
     fun start(service: McpService) {
@@ -229,6 +239,7 @@ internal class McpConnect(private val app: Application) {
         }
         runCatching { connectivity?.registerDefaultNetworkCallback(callback) }
             .onSuccess { networkCallback = callback }
+            .onFailure { Log.w("VesperMcp", "network_monitor_failed error=${it.javaClass.simpleName}") }
         service.scope.launch {
             while (server === device) {
                 delay(1000)
@@ -247,36 +258,24 @@ internal class McpConnect(private val app: Application) {
         }
     }
 
-    private fun logDiscovery(request: TunnelRequest, reply: Reply) {
-        when (request.path) {
-            "/register", "/authorize", "/token" ->
-                Log.d("VesperMcpDiscovery", "${request.path} status=${reply.status}")
-            "/mcp" -> {
-                val rpc = runCatching { JSONObject(request.body) }.getOrNull()
-                val name = when (val method = rpc?.optString("method")) {
-                    "initialize", "notifications/initialized", "tools/list", "ping",
-                    "prompts/list", "resources/list", "resources/templates/list" -> method
-                    else -> return
-                }
-                val origin = when (request.origin) {
-                    "" -> "absent"
-                    "https://chatgpt.com" -> "ChatGPT"
-                    else -> "other"
-                }
-                val response = runCatching { JSONObject(reply.body) }.getOrNull()
-                val error = response?.optJSONObject("error")?.optInt("code")
-                val protocol = if (name == "initialize") {
-                    response?.optJSONObject("result")?.optString("protocolVersion")
-                } else null
-                Log.d("VesperMcpDiscovery",
-                    "$name status=${reply.status} origin=$origin auth=${request.auth.isNotBlank()}" +
-                        " rpcError=$error protocol=$protocol")
-            }
-        }
+    private fun logRequest(id: String, request: TunnelRequest, reply: Reply, startedAt: Long) {
+        val route = request.path.takeIf { it in endpoints } ?: "other"
+        val operation = if (route == "/mcp") rpcOperation(request.body) else route
+        val response = if (route == "/mcp") runCatching { JSONObject(reply.body) }.getOrNull() else null
+        val rpcError = response?.optJSONObject("error")?.optInt("code")
+        val elapsedMs = SystemClock.elapsedRealtime() - startedAt
+        val line = "request id=$id operation=$operation status=${reply.status} elapsedMs=$elapsedMs" +
+            " auth=${request.auth.isNotBlank()} rpcError=$rpcError diagnostic=${reply.diagnostic ?: "none"}"
+        if (reply.status >= 400 && reply.status != 401 || rpcError != null || reply.diagnostic != null) {
+            Log.w("VesperMcp", line)
+        } else Log.i("VesperMcp", line)
     }
 
     private fun open(service: McpService, device: DeviceServer, request: Request, base: String) {
         val scope = service.scope
+        val attempt = ++attemptNumber
+        val startedAt = SystemClock.elapsedRealtime()
+        Log.i("VesperMcp", "tunnel_connecting attempt=$attempt")
         status = "Connecting to $base…"
         service.showStatus(status)
         val connection = client.newWebSocket(request, object : WebSocketListener() {
@@ -288,6 +287,8 @@ internal class McpConnect(private val app: Application) {
                         accessToRemember?.let(::rememberAccess)
                         accessToRemember = null
                         retryDelaySeconds = 1
+                        val elapsed = SystemClock.elapsedRealtime() - startedAt
+                        Log.i("VesperMcp", "tunnel_ready attempt=$attempt elapsedMs=$elapsed")
                         status = "Connected to $base"
                         service.showStatus(status)
                         return@launch
@@ -295,25 +296,28 @@ internal class McpConnect(private val app: Application) {
                     runCatching {
                         require(text.length <= 262144)
                         val frame = JSONObject(text)
+                        val id = frame.getString("id")
+                        val logId = id.takeIf { it.length == 36 && it.all { ch -> ch in "0123456789abcdef-" } } ?: "unknown"
                         val incoming = TunnelRequest.decode(frame)
+                        val requestStartedAt = SystemClock.elapsedRealtime()
                         val reply = withTimeoutOrNull(8_500) { device.handle(incoming) }
-                            ?: Reply(503, """{"error":"operation_timed_out"}""")
+                            ?: Reply(503, """{"error":"operation_timed_out"}""", diagnostic = "operation_timeout")
                         if (webSocket !== socket) return@launch
-                        if (BuildConfig.DEBUG) logDiscovery(incoming, reply)
+                        logRequest(logId, incoming, reply, requestStartedAt)
                         updateAuthorized()
-                        if (!webSocket.send(reply.encode(frame.getString("id")))) {
+                        if (!webSocket.send(reply.encode(id))) {
                             lost(webSocket, "reply socket closed")
                         }
                     }.onFailure {
                         if (it is CancellationException) throw it
-                        lost(webSocket, "invalid relay frame")
+                        lost(webSocket, "invalid_frame:${it.javaClass.simpleName}")
                     }
                 }
             }
             private fun lost(ws: WebSocket, detail: String, rejected: Boolean = false) {
                 scope.launch(Dispatchers.Main) {
                     if (socket !== ws) return@launch
-                    Log.i("VesperMcp", "Tunnel closed: $detail")
+                    Log.w("VesperMcp", "tunnel_lost attempt=$attempt detail=$detail rejected=$rejected")
                     if (rejected) {
                         savedAccess?.takeIf { it.role == AccessCode.Role.ADMIN && it.origin == base &&
                             "Bearer ${it.credential}" == request.header("Authorization")
@@ -325,6 +329,7 @@ internal class McpConnect(private val app: Application) {
                     ws.cancel()
                     val seconds = retryDelaySeconds
                     retryDelaySeconds = (seconds * 2).coerceAtMost(30)
+                    Log.i("VesperMcp", "tunnel_retry attempt=$attempt delaySeconds=$seconds")
                     status = "Reconnecting in ${seconds}s…"
                     service.showStatus(status)
                     retryJob = scope.launch {
@@ -589,10 +594,12 @@ private fun McpClientView(code: AccessCode, verified: () -> Unit, rejected: () -
             playback = readTool(code, "now_playing")
             queue = readTool(code, "up_next").optJSONArray("tracks")
             status = "Connected"
+            Log.i("VesperMcp", "client_connected")
             verified()
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
+            Log.w("VesperMcp", "client_request_failed error=${failure.javaClass.simpleName}")
             playback = null
             queue = null
             status = when (failure) {

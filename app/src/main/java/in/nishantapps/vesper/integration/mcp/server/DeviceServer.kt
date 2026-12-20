@@ -131,14 +131,14 @@ class DeviceServer(
         prompt(null)
     }
 
-    private fun error(name: String) = Reply(400, json("error" to name).toString())
+    private fun error(name: String) = Reply(400, json("error" to name).toString(), diagnostic = name)
     suspend fun handle(r: Request): Reply = try {
         expire()
         route(r)
     } catch (cancelled: CancellationException) {
         throw cancelled
-    } catch (_: Exception) {
-        error("invalid_request")
+    } catch (failure: Exception) {
+        error("invalid_request").copy(diagnostic = "invalid_request:${failure.javaClass.simpleName}")
     }
 
     private suspend fun route(r: Request): Reply {

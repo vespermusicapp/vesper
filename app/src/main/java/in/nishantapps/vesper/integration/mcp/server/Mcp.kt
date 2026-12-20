@@ -4,7 +4,7 @@ import kotlinx.coroutines.CancellationException
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal class McpToolError(message: String) : IllegalStateException(message)
+internal class McpToolError(message: String, val diagnostic: String = "tool_rejected") : IllegalStateException(message)
 
 private data class Field(val type: String, val required: Boolean, val limit: Int = 0)
 private data class Tool(val scope: String, val description: String, val readOnly: Boolean = false,
@@ -61,6 +61,19 @@ private val tools = linkedMapOf(
         destructive = true, fields = mapOf(playlist))
 )
 
+internal fun rpcOperation(body: String): String {
+    val rpc = runCatching { JSONObject(body) }.getOrNull() ?: return "invalid_json"
+    return when (val method = rpc.optString("method")) {
+        "tools/call" -> {
+            val tool = rpc.optJSONObject("params")?.optString("name")
+            if (tool != null && tool in tools) "$method/$tool" else method
+        }
+        "initialize", "notifications/initialized", "notifications/cancelled",
+        "tools/list", "ping", "prompts/list", "resources/list", "resources/templates/list" -> method
+        else -> "other"
+    }
+}
+
 internal val availableScopes = tools.values.map { it.scope }.distinct()
 internal val defaultScope = "playback.read"
 
@@ -83,6 +96,7 @@ internal suspend fun rpc(body: String, scopes: Set<String>, execute: suspend (St
     if (id == null && method.startsWith("notifications/")) return Reply(202)
     if (id !is Number && id !is String) return failure(-32600, "Invalid request", 400)
     val params = msg.optJSONObject("params")
+    var diagnostic: String? = null
     val result = when (method) {
         "initialize" -> {
             val supported = listOf("2025-11-25", "2025-06-18", "2025-03-26")
@@ -120,13 +134,15 @@ internal suspend fun rpc(body: String, scopes: Set<String>, execute: suspend (St
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: McpToolError) {
+                diagnostic = error.diagnostic
                 error.message.orEmpty() to true
-            } catch (_: Exception) {
+            } catch (failure: Exception) {
+                diagnostic = "tool_exception:${failure.javaClass.simpleName}"
                 "Vesper could not complete the request." to true
             }
             json("isError" to failed, "content" to JSONArray().put(json("type" to "text", "text" to output)))
         }
         else -> return failure(-32601, "Method not found")
     }
-    return Reply(200, json("jsonrpc" to "2.0", "id" to id, "result" to result).toString())
+    return Reply(200, json("jsonrpc" to "2.0", "id" to id, "result" to result).toString(), diagnostic = diagnostic)
 }

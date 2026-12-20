@@ -16,10 +16,10 @@ internal class McpLibraryTools(private val room: RoomModel) {
 
     suspend fun execute(tool: String, args: JSONObject): String {
         fun playlist() = room.nativePlaylists.firstOrNull { it.id == args.getString("playlist_id") }
-            ?: throw McpToolError("Playlist not found.")
+            ?: throw McpToolError("Playlist not found.", "playlist_not_found")
         fun track() = findTrack(args.getString("track_id"))
-        fun requireSuccess(success: Boolean, message: String) {
-            if (!success) throw McpToolError(message)
+        fun requireSuccess(success: Boolean, message: String, diagnostic: String = "tool_rejected") {
+            if (!success) throw McpToolError(message, diagnostic)
         }
         return when (tool) {
             "search_tracks" -> {
@@ -84,7 +84,8 @@ internal class McpLibraryTools(private val room: RoomModel) {
             "add_playlist_track" -> {
                 val selected = playlist()
                 val found = track()
-                requireSuccess(room.addPlaylistSong(selected.id, found), "Track is unavailable, already added, or the playlist is full.")
+                requireSuccess(room.addPlaylistSong(selected.id, found),
+                    "Track is unavailable, already added, or the playlist is full.", "playlist_add_rejected")
                 json("playlist_id" to selected.id, "added" to found.track.id).toString()
             }
             "remove_playlist_track" -> {
@@ -143,7 +144,7 @@ internal class McpLibraryTools(private val room: RoomModel) {
         for (record in room.records + room.nativePlaylistRecords) {
             record.tracks.firstOrNull { it.id == id }?.let { return SongMenuTarget(record, it) }
         }
-        throw McpToolError("Track not found. Search for it first.")
+        throw McpToolError("Track not found. Search for it first.", "track_not_found")
     }
 
     private fun trackInfo(track: Track, fallback: String? = null) =
