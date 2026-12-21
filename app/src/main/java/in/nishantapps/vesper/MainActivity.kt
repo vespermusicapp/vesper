@@ -28,6 +28,7 @@ import `in`.nishantapps.vesper.ui.playlists.*
 import `in`.nishantapps.vesper.ui.search.*
 import `in`.nishantapps.vesper.ui.settings.*
 import `in`.nishantapps.vesper.extensions.ExtensionManagerContent
+import `in`.nishantapps.vesper.extensions.uiRoute
 import `in`.nishantapps.vesper.ui.theme.*
 
 import android.content.Intent
@@ -572,6 +573,7 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
     val editLens=editVisibility.currentState || editVisibility.targetState
     var feedOrigin by remember { mutableStateOf(Offset.Zero) }
     var homeDrag by remember { mutableStateOf<HomeDragOverlay?>(null) }
+    val uiPack = `in`.nishantapps.vesper.extensions.rememberUiPack()?.takeIf { it.enabled }?.pack
     val dragOverlay = homeDrag.takeIf { m.screen == Screen.HOME && homeEditing }
     val density = LocalDensity.current
     val dragInset = with(density) { HomeEditFrameInset.toPx() }
@@ -659,7 +661,13 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
                     if(route==Screen.ALBUM && backdrop != null) AlbumBackdrop(backdrop,artHandoff,transparentBody=true)
                     Column(Modifier.fillMaxSize().windowInsetsPadding(when { detail -> WindowInsets.safeDrawing; route==Screen.SETTINGS -> settingsInsets; else -> feedInsets })) {
                         Box(Modifier.weight(1f).then(if (!detail) Modifier.nestedScroll(headerScroll) else Modifier)) {
-                            when(route) {
+                            val customRoute = route.uiRoute()
+                            if (uiPack != null && customRoute != null && customRoute in uiPack.screens &&
+                                !(route == Screen.HOME && homeEditing)) {
+                                val top = if (route == Screen.PLAYER) 0.dp else topClearance
+                                val bottom = if (route == Screen.PLAYER || searchKeyboardVisible) 0.dp else chromeClearance
+                                `in`.nishantapps.vesper.extensions.UiPackScreen(uiPack, customRoute, m, top, bottom)
+                            } else when(route) {
                                 Screen.HOME -> if (BuildConfig.VESPER_SDK_HOME && !homeEditing) {
                                     vesper.sdk.VesperSdkHome(m, topClearance, homeClearance) {
                                         vesper.ui.generated.SdkHome(arg_vesper = it)
