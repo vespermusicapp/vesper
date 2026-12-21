@@ -192,6 +192,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        FeedbackPrompt(this).session()
         room.setUiVisible(true)
         room.mcp.libraryTools = mcpLibraryTools
         if(firstUiFrame)scheduleSessionRenewal()
@@ -356,6 +357,7 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
             if(!granted)notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
         }
     }
+    val feedbackPrompt=remember(context){FeedbackPrompt(context.applicationContext)}
     val tour=remember(context){TourController(context.applicationContext)}
     val tourRegistry=remember{TourRegistry()}
     val tourTarget=tour.step?.target?.let { tourRegistry.bounds[it] }?.takeIf{it.width>0 && it.height>0}
@@ -511,6 +513,12 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
         else -> null
     }
     SideEffect { sideHost.modalOpen=activePopup!=null || tourTarget!=null }
+    LaunchedEffect(activePopup,tour.group,m.screen,editingHome) {
+        if(activePopup==null && tour.group==null && m.screen==Screen.HOME && !editingHome && feedbackPrompt.eligible()) {
+            delay(5000)
+            if(feedbackPrompt.eligible()) { feedbackPrompt.defer(); sheet="Feedback" }
+        }
+    }
     // Collect progress inside the update sheet; only observe readiness here,
     // to avoid recomposing the entire playback UI with every downloaded chunk.
     val readyTag by produceState<String?>(null,updates) {
@@ -694,7 +702,7 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
                                     account={sheet="YouTube Music account"},
                                     customize={m.navigate(Screen.HOME);homeEditing=true},
                                     playback={sheet="Playback settings"},resetHome={confirmHomeReset=true},
-                                    background={sheet="Background"},openInsights={sheet="Insights"},playerAppearance={sheet="Player layout"},miniAppearance={sheet="Mini-player style"},lyricsAppearance={sheet="Lyrics appearance"},replayTour={tour.replay();m.navigate(Screen.HOME)},checkUpdates={sheet="Software update"},changelog={sheet="Changelog"},playerSettings={sheet="Player settings"},downloads={sheet="Downloads"},extensions={sheet="Extensions"},appFont={sheet="App font"},language={sheet="App language"})
+                                    background={sheet="Background"},openInsights={sheet="Insights"},playerAppearance={sheet="Player layout"},miniAppearance={sheet="Mini-player style"},lyricsAppearance={sheet="Lyrics appearance"},replayTour={tour.replay();m.navigate(Screen.HOME)},checkUpdates={sheet="Software update"},changelog={sheet="Changelog"},playerSettings={sheet="Player settings"},downloads={sheet="Downloads"},extensions={sheet="Extensions"},appFont={sheet="App font"},language={sheet="App language"},feedback={sheet="Feedback"})
                             }
                         }
                     }
@@ -837,6 +845,7 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
                     })
                 }
                 "sheet:Download audio" -> if(FeatureFlags.DOWNLOADS)DownloadAudioContent(m) {sheet=null}
+                "sheet:Feedback" -> FeedbackSheet(feedbackPrompt) { sheet=null }
                 "sheet:Extensions" -> ExtensionManagerContent()
                 "sheet:Downloads" -> if(FeatureFlags.DOWNLOADS)DownloadsManagerContent(m,
                     onDownloadAudio={m.clearDownloadError();sheet="Download audio"},

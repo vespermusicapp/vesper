@@ -82,7 +82,7 @@ import androidx.compose.ui.unit.sp
 internal fun SettingsScreen(
     m:RoomModel, scrolls:Map<SettingsCategory?,ScrollState>, topClearance:Dp,bottomClearance:Dp,
     currentCategory:SettingsCategory?,onCategory:(SettingsCategory?)->Unit,
-    account:()->Unit,customize:()->Unit,playback:()->Unit,resetHome:()->Unit,background:()->Unit,openInsights:()->Unit,playerAppearance:()->Unit,miniAppearance:()->Unit,lyricsAppearance:()->Unit,replayTour:()->Unit,checkUpdates:()->Unit,changelog:()->Unit,playerSettings:()->Unit,downloads:()->Unit,extensions:()->Unit,appFont:()->Unit,language:()->Unit
+    account:()->Unit,customize:()->Unit,playback:()->Unit,resetHome:()->Unit,background:()->Unit,openInsights:()->Unit,playerAppearance:()->Unit,miniAppearance:()->Unit,lyricsAppearance:()->Unit,replayTour:()->Unit,checkUpdates:()->Unit,changelog:()->Unit,playerSettings:()->Unit,downloads:()->Unit,extensions:()->Unit,appFont:()->Unit,language:()->Unit,feedback:()->Unit
 ) {
     val options=m.homePreferences
     val holder=rememberSaveableStateHolder()
@@ -276,6 +276,8 @@ internal fun SettingsScreen(
                     lineHeight=21.sp,textAlign=TextAlign.Center)
             }
             SettingsGroup("Project") {
+                SettingsLink("Send feedback","Share your experience",feedback)
+                SettingsDivider()
                 SettingsLink("Source code","Explore Vesper on GitHub"){openProjectLink()}
                 SettingsDivider()
                 SettingsLink("Report a bug or suggest a feature","Help improve Vesper"){openProjectLink("/issues")}
