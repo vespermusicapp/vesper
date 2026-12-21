@@ -235,6 +235,12 @@ Interested in building Vesper from source or contributing?
 
 </details>
 
+## Hosting Vesper MCP
+
+The [Vesper Gateway](https://github.com/vespermusicapp/vesper-gateway)
+is the standalone HTTPS relay for Vesper MCP. Use its README to deploy
+the relay and connect the Android app.
+
 ## Project information
 
 | Resource | Description |
