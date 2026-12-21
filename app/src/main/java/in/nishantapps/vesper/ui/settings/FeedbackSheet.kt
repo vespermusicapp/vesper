@@ -2,15 +2,24 @@ package `in`.nishantapps.vesper.ui.settings
 
 import android.content.Context
 import android.os.Build
-import androidx.compose.foundation.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.semantics.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import `in`.nishantapps.vesper.ui.components.*
+import `in`.nishantapps.vesper.ui.components.Accent
+import `in`.nishantapps.vesper.ui.components.GlassActionButton
+import `in`.nishantapps.vesper.ui.components.Ink
+import `in`.nishantapps.vesper.ui.components.Muted
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
@@ -70,53 +79,108 @@ internal fun FeedbackSheet(prompt: FeedbackPrompt, onClose: () -> Unit) {
     var error by remember { mutableStateOf(false) }
     var success by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(22.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(if(success) "Thank you!" else "Help improve Vesper", color = Ink, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+    Column(
+        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Text(
+            if (success) "Thank you!" else "Help improve Vesper",
+            modifier = Modifier.semantics { heading() },
+            color = Ink,
+            fontSize = 23.sp,
+            fontWeight = FontWeight.SemiBold
+        )
         if(success) {
             Text("Your feedback has been submitted.", color = Muted, fontSize = 14.sp)
             GlassActionButton(onClick = onClose, modifier = Modifier.fillMaxWidth()) { Text("Done", color = Accent) }
         } else {
-            RatingRow("Overall experience", overall, !busy) { overall = it }
-            RatingRow("UI and design", design, !busy) { design = it }
-            RatingRow("Playback experience", playback, !busy) { playback = it }
-            GlassTextField(bugs, { if(!busy) bugs = it.take(2000) }, modifier = Modifier.fillMaxWidth(), placeholder = { Text("Bugs or issues (optional)", color = Muted) }, maxLines = 4)
-            GlassTextField(suggestions, { if(!busy) suggestions = it.take(2000) }, modifier = Modifier.fillMaxWidth(), placeholder = { Text("Feature suggestions (optional)", color = Muted) }, maxLines = 4)
-            GlassTextField(extra, { if(!busy) extra = it.take(2000) }, modifier = Modifier.fillMaxWidth(), placeholder = { Text("Additional feedback (optional)", color = Muted) }, maxLines = 4)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                RatingRow("Overall experience", overall, !busy) { overall = it }
+                RatingRow("UI and design", design, !busy) { design = it }
+                RatingRow("Playback experience", playback, !busy) { playback = it }
+            }
+            HorizontalDivider(color = Muted.copy(alpha = .22f))
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Optional feedback", color = Ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                FeedbackField("Bugs or issues", bugs, !busy) { bugs = it.take(2000) }
+                FeedbackField("Feature suggestions", suggestions, !busy) { suggestions = it.take(2000) }
+                FeedbackField("Other feedback", extra, !busy) { extra = it.take(2000) }
+            }
             Text("Your answers, app version and Android version are sent to Google Forms. Please avoid including personal information.", color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
             if(error) Text("Submission could not be confirmed. Please try again.", color = androidx.compose.ui.graphics.Color(0xffffaaa8))
-            GlassActionButton(enabled = !busy && overall > 0 && design > 0 && playback > 0, modifier = Modifier.fillMaxWidth(), onClick = {
-                busy = true
-                error = false
-                scope.launch {
-                    try {
-                        if(submitFeedback(listOf(overall.toString(), design.toString(), playback.toString(), bugs, suggestions, extra, BuildConfig.VERSION_NAME, Build.VERSION.RELEASE))) {
-                            prompt.submitted()
-                            success = true
-                        } else error = true
-                    } catch(e: CancellationException) { throw e }
-                    catch(e: Exception) { error = true }
-                    finally { busy = false }
-                }
-            }) { Text(if(busy) "Sending…" else "Send feedback", color = Accent) }
-            GlassActionButton(onClick = onClose, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Not now", color = Muted) }
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(onClick = onClose, enabled = !busy) { Text("Not now", color = Muted) }
+                GlassActionButton(enabled = !busy && overall > 0 && design > 0 && playback > 0, modifier = Modifier.weight(1f), onClick = {
+                    busy = true
+                    error = false
+                    scope.launch {
+                        try {
+                            if(submitFeedback(listOf(overall.toString(), design.toString(), playback.toString(), bugs, suggestions, extra, BuildConfig.VERSION_NAME, Build.VERSION.RELEASE))) {
+                                prompt.submitted()
+                                success = true
+                            } else error = true
+                        } catch(e: CancellationException) { throw e }
+                        catch(e: Exception) { error = true }
+                        finally { busy = false }
+                    }
+                }) { Text(if(busy) "Sending…" else "Send feedback", color = Accent) }
+            }
         }
     }
 }
 
 @Composable
 private fun RatingRow(label: String, rating: Int, enabled: Boolean, onRating: (Int) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column {
         Text(label, color = Ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-        Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            for(i in 1..5) {
-                Box(Modifier.weight(1f).height(44.dp).glass(16, if(i <= rating) 1.25f else .55f)
-                    .selectable(selected = i == rating, enabled = enabled, role = Role.RadioButton, onClick = { onRating(i) })
-                    .semantics { contentDescription = "$label: $i out of 5" },
-                    contentAlignment = Alignment.Center) {
-                    Text(if(i <= rating) "★" else "☆", color = if(i <= rating) Accent else Muted, fontSize = 24.sp)
+        Row(Modifier.fillMaxWidth().selectableGroup()) {
+            for (i in 1..5) {
+                Box(
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                        .selectable(selected = i == rating, enabled = enabled, role = Role.RadioButton, onClick = { onRating(i) })
+                        .semantics { contentDescription = "$label: $i out of 5" },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        if (i <= rating) "★" else "☆",
+                        modifier = Modifier.clearAndSetSemantics { },
+                        color = if (i <= rating) Accent else Muted,
+                        fontSize = 26.sp
+                    )
                 }
             }
         }
     }
+}
+
+@Composable
+private fun FeedbackField(label: String, value: String, enabled: Boolean, onValueChange: (String) -> Unit) {
+    TextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = Modifier.fillMaxWidth(),
+        enabled = enabled,
+        label = { Text(label) },
+        maxLines = 4,
+        colors = TextFieldDefaults.colors(
+            focusedContainerColor = Color.Transparent,
+            unfocusedContainerColor = Color.Transparent,
+            disabledContainerColor = Color.Transparent,
+            focusedTextColor = Ink,
+            unfocusedTextColor = Ink,
+            disabledTextColor = Muted,
+            focusedLabelColor = Accent,
+            unfocusedLabelColor = Muted,
+            disabledLabelColor = Muted,
+            cursorColor = Accent,
+            focusedIndicatorColor = Accent,
+            unfocusedIndicatorColor = Muted.copy(alpha = .28f),
+            disabledIndicatorColor = Muted.copy(alpha = .18f)
+        )
+    )
 }

@@ -66,7 +66,7 @@ internal fun UpdateOptions(controller:UpdateController,onChangelog:()->Unit,onDo
                     }
                 }
                 release?.let {
-                    if(it.notes.isNotBlank())ReleaseNoteCards(listOf(ReleaseNotes(it.tag,null,noteSections(it.notes))))
+                    if(it.notes.isNotBlank())ReleaseTimeline(listOf(ReleaseNotes(it.tag,null,noteSections(it.notes))))
                     GlassActionButton({open(it.releaseUrl)},Modifier.fillMaxWidth()){Text("View release on GitHub")}
                 }
                 if(result !is AppUpdateState.Checking && result !is AppUpdateState.Downloading && ready==null)
