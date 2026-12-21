@@ -292,3 +292,13 @@ Beautiful by design. Open by choice.
 [Join the project](CONTRIBUTING.md)
 
 </div>
+
+### Installable UI extensions
+
+Open **Settings → Extensions** and select **Import UI ZIP**, or choose
+**Try Afterglow** to preview the bundled example. Review its data
+permissions, approve the installation, then enable the pack. An installed
+pack can replace Home, Search, the Library tab with Downloads, and Now
+Playing. Use **Restore built-in screens** to switch back.
+
+Author packs with the TypeScript [Vesper SDK](https://github.com/vespermusicapp/sdk-js).

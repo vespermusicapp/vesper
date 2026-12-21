@@ -76,6 +76,7 @@ internal fun ExtensionManagerContent() {
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=20.dp).padding(bottom=24.dp),
         verticalArrangement=Arrangement.spacedBy(12.dp)) {
         Headline("Extensions",30)
+        UiPackControls()
         Text("Customize native Vesper components. Extensions are off until you enable them.",color=Muted,fontSize=13.sp)
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
             GlassActionButton({picker.launch(arrayOf("*/*"))},Modifier.weight(1f),enabled=!busy && pending==null){Text("Import file")}
