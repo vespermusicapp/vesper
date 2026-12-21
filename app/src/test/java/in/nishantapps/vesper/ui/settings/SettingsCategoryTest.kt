@@ -11,7 +11,6 @@ class SettingsCategoryTest {
         assertEquals(listOf(SettingsCategory.PLAYBACK),matchingSettingsCategories("  CrossFADE "))
         assertEquals(listOf(SettingsCategory.STORAGE),matchingSettingsCategories("smart downloads"))
         assertEquals(listOf(SettingsCategory.CUSTOMIZATION),matchingSettingsCategories("double-tap artwork"))
-        assertEquals(listOf(SettingsCategory.INTEGRATIONS),matchingSettingsCategories("appfunctions"))
         assertEquals(listOf(SettingsCategory.APPEARANCE),matchingSettingsCategories("lyrics blur"))
     }
     @Test fun localizedCategorySearch() {
@@ -19,6 +18,7 @@ class SettingsCategoryTest {
         assertEquals(listOf(SettingsCategory.APPEARANCE),matchingSettingsCategories("language"))
     }
     @Test fun unmatchedQueryDoesNotShowUnrelatedCategories() {
+        assertTrue(matchingSettingsCategories("appfunctions").isEmpty())
         assertTrue(matchingSettingsCategories("nonexistentxyz").isEmpty())
         assertTrue(matchingSettingsCategories("crossfade extension").isEmpty())
     }

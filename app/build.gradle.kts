@@ -1,10 +1,8 @@
 plugins {
-    id("com.google.devtools.ksp")
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
 }
 android {
-    sourceSets.getByName("main").kotlin.srcDirs("../mcp-protocol", "../mcp-device")
     namespace = "in.nishantapps.vesper"
     compileSdk = 37
     defaultConfig {
@@ -55,8 +53,6 @@ configurations.matching { it.name == "androidLintTool" }.configureEach {
     )
 }
 dependencies {
-    implementation("androidx.appfunctions:appfunctions:1.0.0")
-    ksp("androidx.appfunctions:appfunctions-compiler:1.0.0")
     constraints {
         implementation("com.google.guava:guava:33.7.2-android") {
             because("CVE-2026-102554")

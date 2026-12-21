@@ -10,7 +10,7 @@ internal enum class SettingsCategory(val title:String,val subtitle:String,val ke
     STORAGE("Storage & downloads","Offline music and download settings","streaming audio cache clear cache storage limit manage downloads quality wifi wi-fi only smart downloads download liked songs offline storage verify queue backup restore export import migration"),
     CUSTOMIZATION("Customization","Home shelves and player gestures","customize home reset layout compact cards artist names subtitles play buttons widgets swipe left swipe right swipe down swipe up double-tap artwork gestures"),
     EXTENSIONS("Extensions","Manage installed extensions","import file install extension enable disable native UI"),
-    INTEGRATIONS("Integrations","AI assistants and connected apps","mcp connect gateway chatgpt android appfunctions ai playback access assistant gemini permissions"),
+    MCP("MCP","Connect a gateway or view another Vesper device","mcp connect gateway chatgpt pairing admin client code"),
     LIBRARY("Library & insights","Saved music and listening statistics","saved records imported songs music on device listening time top songs artists albums vesper insights history automatic music scan index mediastore permissions device audio"),
     ABOUT("About","Updates, changelog and version","app information source code github open source license privacy acknowledgements report bug feature check for updates software update release notes changelog replay introduction spotlight tour version")
 }

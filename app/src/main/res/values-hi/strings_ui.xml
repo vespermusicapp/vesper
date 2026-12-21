@@ -79,9 +79,6 @@
     <string name="ui_wi_fi_only">केवल Wi-Fi</string>
     <string name="ui_avoid_mobile_data_for_downloads">डाउनलोड के लिए मोबाइल डेटा का इस्तेमाल न करें</string>
     <string name="ui_ai_integrations">AI और इंटीग्रेशन</string>
-    <string name="ui_ai_playback_access">AI प्लेबैक ऐक्सेस</string>
-    <string name="ui_allow_supported_android_assistants_to_control_playback_and_read_the_current_queue">समर्थित Android असिस्टेंट को प्लेबैक नियंत्रित करने और क्यू पढ़ने दें।</string>
-    <string name="ui_android_assistants">Android असिस्टेंट</string>
     <string name="ui_native_ui_extensions">नेटिव UI एक्सटेंशन</string>
     <string name="ui_manage_extensions">एक्सटेंशन प्रबंधित करें</string>
     <string name="ui_install_and_arrange_native_ui_extensions">नेटिव UI एक्सटेंशन इंस्टॉल करें और क्रम बदलें</string>
@@ -167,11 +164,6 @@
     <string name="ui_no_history_matches_these_filters">इन फ़िल्टर से कोई इतिहास नहीं मिला।</string>
     <string name="ui_clear_search">खोज साफ़ करें</string>
     <string name="ui_version">वर्शन</string>
-    <string name="ui_updating_android_registration">Android रजिस्ट्रेशन अपडेट हो रहा है…</string>
-    <string name="ui_available_to_authorized_android_assistants">अधिकृत Android असिस्टेंट के लिए उपलब्ध।</string>
-    <string name="ui_ai_access_disabled">AI ऐक्सेस बंद है।</string>
-    <string name="ui_android_registration_is_not_ready_reopen_settings_to_retry">Android रजिस्ट्रेशन तैयार नहीं है। फिर कोशिश करने के लिए सेटिंग्स खोलें।</string>
-    <string name="ui_off_by_default_no_account_credentials_or_listening_history_are_shared">डिफ़ॉल्ट रूप से बंद। खाते की जानकारी या सुनने का इतिहास साझा नहीं होता।</string>
     <string name="ui_android_16_or_newer_required">Android 16 या नया वर्शन चाहिए।</string>
     <string name="ui_player">प्लेयर</string>
     <string name="ui_now_playing">अभी चल रहा है</string>

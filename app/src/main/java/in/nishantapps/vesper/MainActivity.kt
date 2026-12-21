@@ -100,10 +100,18 @@ class MainActivity : ComponentActivity() {
     }
 
     private val room by viewModels<RoomModel>()
+    private val mcpLibraryTools by lazy { `in`.nishantapps.vesper.integration.mcp.McpLibraryTools(room) }
+
+    override fun onDestroy() {
+        if (room.mcp.libraryTools === mcpLibraryTools) room.mcp.libraryTools = null
+        super.onDestroy()
+    }
+
     private val updates by viewModels<UpdateController>()
     private var widgetOpen by mutableStateOf(false)
     private var firstUiFrame=false
     private var renewalJob:kotlinx.coroutines.Job?=null
+    private var mcpStartupJob: kotlinx.coroutines.Job? = null
 
     private fun scheduleSessionRenewal() {
         renewalJob?.cancel()
@@ -185,15 +193,20 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         room.setUiVisible(true)
+        room.mcp.libraryTools = mcpLibraryTools
         if(firstUiFrame)scheduleSessionRenewal()
     }
     override fun onResume() {
         super.onResume()
+        room.mcp.setUiVisible(true)
+        mcpStartupJob = lifecycleScope.launch { room.mcp.reconnectOnStartup() }
         room.refreshDeviceMusicAccess()
         AudioPulse.visualsVisible=true
     }
 
     override fun onPause() {
+        mcpStartupJob?.cancel()
+        room.mcp.setUiVisible(false)
         AudioPulse.visualsVisible=false
         super.onPause()
     }
@@ -353,6 +366,15 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
     val searchScroll = rememberLazyListState()
     val libraryScroll = rememberLazyListState()
     var settingsCategory by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<SettingsCategory?>(null) }
+    val openMcpSettingsRequested = m.mcp.openSettingsRequested
+    LaunchedEffect(openMcpSettingsRequested) {
+        if (openMcpSettingsRequested) {
+            m.navigate(Screen.SETTINGS)
+            settingsCategory = SettingsCategory.MCP
+            m.mcp.consumeOpenMcpSettings()
+        }
+    }
+    val mcpHostPage = m.screen == Screen.SETTINGS && settingsCategory == SettingsCategory.MCP && m.mcp.active
     // Each destination owns its scroll position throughout the incoming/outgoing animation.
     val settingsScrolls=(listOf<SettingsCategory?>(null)+SettingsCategory.entries).associateWith { category ->
         key(category) { rememberScrollState() }
@@ -690,6 +712,22 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
                 exit=slideOutVertically(tween(240,easing=FastOutSlowInEasing)) { -it } + fadeOut(tween(170))) {
                 Header(Modifier.padding(horizontal=8.dp,vertical=6.dp),
                     glass=glassHeader, backdropBlurred=headerLens && lensEffect != null && headerBounds != null) { headerBounds = it }
+            }
+            AnimatedVisibility(
+                visible = mcpHostPage && showHeader,
+                modifier = Modifier.align(Alignment.TopEnd).padding(start = 12.dp, end = 23.dp, top = 20.dp),
+                enter = fadeIn(tween(180)),
+                exit = fadeOut(tween(120))
+            ) {
+                val live = m.mcp.connected
+                val tint = if (live) Color(0xff86c9a6) else Muted
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Box(Modifier.size(6.dp).background(tint, CircleShape))
+                    Icon(RecordIcons.Radio, if (live) "MCP connected" else "MCP reconnecting",
+                        Modifier.size(22.dp), tint = tint)
+                }
             }
             AnimatedVisibility(editVisibility,Modifier.align(Alignment.TopEnd).padding(horizontal=12.dp,vertical=10.dp),
                 enter=slideInVertically(tween(300,easing=FastOutSlowInEasing)){-it}+fadeIn(tween(200)),

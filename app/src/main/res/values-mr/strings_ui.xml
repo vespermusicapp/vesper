@@ -79,9 +79,6 @@
     <string name="ui_wi_fi_only">फक्त Wi-Fi</string>
     <string name="ui_avoid_mobile_data_for_downloads">डाउनलोडसाठी मोबाइल डेटा वापरू नका</string>
     <string name="ui_ai_integrations">AI आणि एकत्रीकरण</string>
-    <string name="ui_ai_playback_access">AI प्लेबॅक प्रवेश</string>
-    <string name="ui_allow_supported_android_assistants_to_control_playback_and_read_the_current_queue">समर्थित Android सहाय्यकांना प्लेबॅक नियंत्रित करू द्या आणि रांग वाचू द्या.</string>
-    <string name="ui_android_assistants">Android सहाय्यक</string>
     <string name="ui_native_ui_extensions">नेटिव UI एक्स्टेन्शन्स</string>
     <string name="ui_manage_extensions">एक्स्टेन्शन्स व्यवस्थापित करा</string>
     <string name="ui_install_and_arrange_native_ui_extensions">नेटिव UI एक्स्टेन्शन्स इंस्टॉल करा आणि क्रम बदला</string>
@@ -167,11 +164,6 @@
     <string name="ui_no_history_matches_these_filters">या फिल्टरशी जुळणारा इतिहास नाही.</string>
     <string name="ui_clear_search">शोध साफ करा</string>
     <string name="ui_version">आवृत्ती</string>
-    <string name="ui_updating_android_registration">Android नोंदणी अपडेट होत आहे…</string>
-    <string name="ui_available_to_authorized_android_assistants">अधिकृत Android सहाय्यकांसाठी उपलब्ध.</string>
-    <string name="ui_ai_access_disabled">AI प्रवेश बंद आहे.</string>
-    <string name="ui_android_registration_is_not_ready_reopen_settings_to_retry">Android नोंदणी तयार नाही. पुन्हा प्रयत्न करण्यासाठी सेटिंग्ज उघडा.</string>
-    <string name="ui_off_by_default_no_account_credentials_or_listening_history_are_shared">मूळतः बंद. खात्याची माहिती किंवा ऐकण्याचा इतिहास शेअर होत नाही.</string>
     <string name="ui_android_16_or_newer_required">Android 16 किंवा नवीन आवृत्ती आवश्यक.</string>
     <string name="ui_player">प्लेअर</string>
     <string name="ui_now_playing">सध्या वाजत आहे</string>

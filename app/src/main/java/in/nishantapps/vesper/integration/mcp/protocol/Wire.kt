@@ -20,7 +20,9 @@ data class Request(
     }
 }
 
-data class Reply(val status: Int, val body: String = "", val headers: Map<String, String> = emptyMap()) {
+data class Reply(val status: Int, val body: String = "", val headers: Map<String, String> = emptyMap(),
+                 val diagnostic: String? = null) {
+    // Diagnostics stay with the process that produced the reply.
     fun encode(id: String) = json("id" to id, "status" to status, "body" to body,
         "headers" to JSONObject(headers)).toString()
 }

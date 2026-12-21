@@ -1,13 +1,16 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
     <!-- The common APK is installable without touch input; TV is optional; small-screen compatibility is not a dedicated Wear OS package. -->
     <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
     <uses-feature android:name="android.software.leanback" android:required="false"/>
@@ -17,6 +20,9 @@
         <intent><action android:name="android.intent.action.SEND"/><data android:mimeType="video/mp4"/></intent>
     </queries>
     <application android:name=".VesperApplication" android:theme="@style/Theme.Vesper" android:label="@string/app_name" android:icon="@drawable/ic_vesper" android:allowBackup="true" android:fullBackupContent="@xml/account_backup_rules" android:dataExtractionRules="@xml/account_extraction_rules" android:supportsRtl="true" android:localeConfig="@xml/locales_config" android:resizeableActivity="true" android:banner="@drawable/vesper_tv_banner">
+        <activity android:name=".integration.mcp.McpConsentActivity"
+            android:exported="false" android:excludeFromRecents="true" android:launchMode="singleTop"
+            android:taskAffinity="${applicationId}.mcpConsent" android:theme="@style/Theme.Vesper.McpConsent" />
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop" android:theme="@style/Theme.Vesper.Starting">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LEANBACK_LAUNCHER"/></intent-filter>
@@ -33,14 +39,11 @@
         </receiver>
         <receiver android:name=".widget.WidgetActionReceiver" android:exported="false"/>
         <service android:name=".data.downloads.DownloadService" android:foregroundServiceType="dataSync" android:exported="false"/>
-        <service android:name="vesper.appfunctions.VesperAppFunctionService"
-            android:permission="android.permission.BIND_APP_FUNCTION_SERVICE"
-            android:exported="true" tools:targetApi="36">
-            <property android:name="android.app.appfunctions.schema" android:value="app_functions_schema.xsd"/>
-            <property android:name="android.app.appfunctions.v2" android:value="vesper_app_functions.xml"/>
-            <intent-filter><action android:name="android.app.appfunctions.AppFunctionService"/></intent-filter>
+        <service android:name=".integration.mcp.McpService" android:exported="false"
+            android:stopWithTask="false" android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-started live MCP tunnel for remote music controls and on-device authorization, until disconnected." />
         </service>
-        <property android:name="android.app.appfunctions.app_metadata" android:resource="@xml/vesper_app_function_metadata"/>
         <service android:name=".playback.PlaybackService" android:foregroundServiceType="mediaPlayback" android:exported="false">
             <intent-filter><action android:name="androidx.media3.session.MediaSessionService"/></intent-filter>
         </service>
