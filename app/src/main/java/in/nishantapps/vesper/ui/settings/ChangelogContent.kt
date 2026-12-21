@@ -7,6 +7,22 @@ import `in`.nishantapps.vesper.data.updates.*
 import `in`.nishantapps.vesper.ui.components.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -17,24 +33,57 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Composable
-internal fun ReleaseNoteCards(notes:List<ReleaseNotes>) {
-    notes.forEach { release ->
-        Column(Modifier.fillMaxWidth().glass(20).padding(14.dp),
-            verticalArrangement=Arrangement.spacedBy(12.dp)) {
-            Box(Modifier.glass(12,1.3f).padding(horizontal=12.dp,vertical=6.dp)) {
-                Text(release.tag,color=Accent,fontSize=17.sp,fontWeight=FontWeight.SemiBold)
-            }
-            release.date?.let { Text(it,color=Muted,fontSize=12.sp) }
-            release.sections.forEach { section ->
-                Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                    Box(Modifier.glass(10,.8f).padding(horizontal=9.dp,vertical=5.dp)) {
-                        Text(section.title,color=Accent,fontWeight=FontWeight.Medium,fontSize=13.sp)
+internal fun ReleaseTimeline(notes: List<ReleaseNotes>) {
+    val accent = Accent
+    val rail = Muted.copy(alpha = .32f)
+    Column(Modifier.fillMaxWidth()) {
+        notes.forEachIndexed { index, release ->
+            key(release.tag) {
+                var expanded by rememberSaveable { mutableStateOf(index == 0) }
+                val reveal = remember { Animatable(0f) }
+                LaunchedEffect(Unit) {
+                    reveal.animateTo(1f, tween(260, delayMillis = 40 * index.coerceAtMost(4)))
+                }
+                val rotation by animateFloatAsState(if (expanded) 90f else 0f, label = "Release chevron")
+                Column(
+                    Modifier.fillMaxWidth().graphicsLayer {
+                        alpha = reveal.value
+                        translationY = 6.dp.toPx() * (1f - reveal.value)
+                    }.drawBehind {
+                        val x = if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Ltr)
+                            7.dp.toPx() else size.width - 7.dp.toPx()
+                        val dot = Offset(x, 24.dp.toPx())
+                        if (index > 0) drawLine(rail, Offset(x, 0f), dot, 1.dp.toPx())
+                        if (index < notes.lastIndex) drawLine(rail, dot, Offset(x, size.height), 1.dp.toPx())
+                        drawCircle(if (index == 0) accent else Muted, 4.dp.toPx(), dot)
+                    }.padding(start = 24.dp)
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().clickable(role = Role.Button) { expanded = !expanded }
+                            .semantics { heading(); stateDescription = if (expanded) "Expanded" else "Collapsed" }
+                            .heightIn(min = 48.dp).padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(release.tag, color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 19.sp)
+                            release.date?.let { Text(it, color = Muted, fontSize = 12.sp) }
+                        }
+                        Icon(RecordIcons.Chevron, null, Modifier.size(18.dp).rotate(rotation), tint = Muted)
                     }
-                    section.entries.forEach { entry ->
-                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(9.dp),
-                            verticalAlignment=Alignment.Top) {
-                            Text("•",color=Accent,fontSize=14.sp)
-                            Text(entry,Modifier.weight(1f),color=Ink,fontSize=13.sp,lineHeight=19.sp)
+                    AnimatedVisibility(expanded, enter = expandVertically(), exit = shrinkVertically()) {
+                        Column(Modifier.padding(top = 4.dp, bottom = 18.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            release.sections.forEach { section ->
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(section.title, color = accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                    section.entries.forEach { entry ->
+                                        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                            Text("•", color = Muted, fontSize = 14.sp, lineHeight = 20.sp)
+                                            Text(entry, Modifier.weight(1f), color = Ink, fontSize = 14.sp, lineHeight = 20.sp)
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -76,7 +125,7 @@ internal fun ChangelogContent(previousVersion:String?=null,automatic:Boolean=fal
                     color=Accent,fontSize=12.sp)
                 if(history==null)Text("Loading release notes…",color=Muted)
                 else if(selected.isEmpty())Text("No release notes available.",color=Muted)
-                else ReleaseNoteCards(selected)
+                else ReleaseTimeline(selected)
                 if(!all && notes.isNotEmpty())GlassActionButton({all=true},Modifier.fillMaxWidth()){Text("View all versions")}
                 if(all && BuildConfig.DEBUG && previous!=null)GlassActionButton({all=false},Modifier.fillMaxWidth()){Text("Previous release preview")}
             }

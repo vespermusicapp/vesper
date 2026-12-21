@@ -26,6 +26,10 @@ Provider availability, retention and privacy practices are controlled by those p
 
 Automatic and manual update checks send a request to GitHub’s public releases API. No account token, listening history or library information is sent; ordinary network connection information is visible to GitHub. Release APKs and checksums may be downloaded into private application storage and verified before Android presents an installation confirmation.
 
+## Optional feedback
+
+If you choose to submit feedback, your ratings, written comments, app version and Android version are sent to Google Forms. Google receives ordinary network information such as your IP address. No account details or listening history are attached. Feedback prompts and dismissal timing are stored locally. Submission is optional.
+
 ## Permissions
 
 | Android permission or capability | Purpose |

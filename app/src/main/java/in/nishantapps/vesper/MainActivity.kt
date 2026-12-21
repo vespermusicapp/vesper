@@ -28,6 +28,7 @@ import `in`.nishantapps.vesper.ui.playlists.*
 import `in`.nishantapps.vesper.ui.search.*
 import `in`.nishantapps.vesper.ui.settings.*
 import `in`.nishantapps.vesper.extensions.ExtensionManagerContent
+import `in`.nishantapps.vesper.extensions.uiRoute
 import `in`.nishantapps.vesper.ui.theme.*
 
 import android.content.Intent
@@ -192,6 +193,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        FeedbackPrompt(this).session()
         room.setUiVisible(true)
         room.mcp.libraryTools = mcpLibraryTools
         if(firstUiFrame)scheduleSessionRenewal()
@@ -356,6 +358,7 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
             if(!granted)notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
         }
     }
+    val feedbackPrompt=remember(context){FeedbackPrompt(context.applicationContext)}
     val tour=remember(context){TourController(context.applicationContext)}
     val tourRegistry=remember{TourRegistry()}
     val tourTarget=tour.step?.target?.let { tourRegistry.bounds[it] }?.takeIf{it.width>0 && it.height>0}
@@ -511,6 +514,12 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
         else -> null
     }
     SideEffect { sideHost.modalOpen=activePopup!=null || tourTarget!=null }
+    LaunchedEffect(activePopup,tour.group,m.screen,editingHome) {
+        if(activePopup==null && tour.group==null && m.screen==Screen.HOME && !editingHome && feedbackPrompt.eligible()) {
+            delay(5000)
+            if(feedbackPrompt.eligible()) { feedbackPrompt.defer(); sheet="Feedback" }
+        }
+    }
     // Collect progress inside the update sheet; only observe readiness here,
     // to avoid recomposing the entire playback UI with every downloaded chunk.
     val readyTag by produceState<String?>(null,updates) {
@@ -564,6 +573,7 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
     val editLens=editVisibility.currentState || editVisibility.targetState
     var feedOrigin by remember { mutableStateOf(Offset.Zero) }
     var homeDrag by remember { mutableStateOf<HomeDragOverlay?>(null) }
+    val uiPack = `in`.nishantapps.vesper.extensions.rememberUiPack()?.takeIf { it.enabled }?.pack
     val dragOverlay = homeDrag.takeIf { m.screen == Screen.HOME && homeEditing }
     val density = LocalDensity.current
     val dragInset = with(density) { HomeEditFrameInset.toPx() }
@@ -651,8 +661,20 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
                     if(route==Screen.ALBUM && backdrop != null) AlbumBackdrop(backdrop,artHandoff,transparentBody=true)
                     Column(Modifier.fillMaxSize().windowInsetsPadding(when { detail -> WindowInsets.safeDrawing; route==Screen.SETTINGS -> settingsInsets; else -> feedInsets })) {
                         Box(Modifier.weight(1f).then(if (!detail) Modifier.nestedScroll(headerScroll) else Modifier)) {
-                            when(route) {
-                                Screen.HOME -> HomeScreen(m,homeScroll,homeClearance,topClearance,homeEditing,{ homeEditing=it },{ homeDrag=it },homeViewport,homePicker,{homePicker=it},homeMenu,{homeMenu=it})
+                            val customRoute = route.uiRoute()
+                            if (uiPack != null && customRoute != null && customRoute in uiPack.screens &&
+                                !(route == Screen.HOME && homeEditing)) {
+                                val top = if (route == Screen.PLAYER) 0.dp else topClearance
+                                val bottom = if (route == Screen.PLAYER || searchKeyboardVisible) 0.dp else chromeClearance
+                                `in`.nishantapps.vesper.extensions.UiPackScreen(uiPack, customRoute, m, top, bottom)
+                            } else when(route) {
+                                Screen.HOME -> if (BuildConfig.VESPER_SDK_HOME && !homeEditing) {
+                                    vesper.sdk.VesperSdkHome(m, topClearance, homeClearance) {
+                                        vesper.ui.generated.SdkHome(arg_vesper = it)
+                                    }
+                                } else {
+                                    HomeScreen(m,homeScroll,homeClearance,topClearance,homeEditing,{ homeEditing=it },{ homeDrag=it },homeViewport,homePicker,{homePicker=it},homeMenu,{homeMenu=it})
+                                }
                                 Screen.SEARCH -> SearchScreen(m,searchScroll,if(searchKeyboardVisible)0.dp else chromeClearance,topClearance)
                                 Screen.LIBRARY -> LibraryScreen(m,libraryScroll,{sheet="Add to library"},chromeClearance,topClearance,
                                     onLayout={target->libraryLayoutTarget=target;sheet="Library layout"},
@@ -688,7 +710,7 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
                                     account={sheet="YouTube Music account"},
                                     customize={m.navigate(Screen.HOME);homeEditing=true},
                                     playback={sheet="Playback settings"},resetHome={confirmHomeReset=true},
-                                    background={sheet="Background"},openInsights={sheet="Insights"},playerAppearance={sheet="Player layout"},miniAppearance={sheet="Mini-player style"},lyricsAppearance={sheet="Lyrics appearance"},replayTour={tour.replay();m.navigate(Screen.HOME)},checkUpdates={sheet="Software update"},changelog={sheet="Changelog"},playerSettings={sheet="Player settings"},downloads={sheet="Downloads"},extensions={sheet="Extensions"},appFont={sheet="App font"},language={sheet="App language"})
+                                    background={sheet="Background"},openInsights={sheet="Insights"},playerAppearance={sheet="Player layout"},miniAppearance={sheet="Mini-player style"},lyricsAppearance={sheet="Lyrics appearance"},replayTour={tour.replay();m.navigate(Screen.HOME)},checkUpdates={sheet="Software update"},changelog={sheet="Changelog"},playerSettings={sheet="Player settings"},downloads={sheet="Downloads"},extensions={sheet="Extensions"},appFont={sheet="App font"},language={sheet="App language"},feedback={sheet="Feedback"})
                             }
                         }
                     }
@@ -831,6 +853,7 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
                     })
                 }
                 "sheet:Download audio" -> if(FeatureFlags.DOWNLOADS)DownloadAudioContent(m) {sheet=null}
+                "sheet:Feedback" -> FeedbackSheet(feedbackPrompt) { sheet=null }
                 "sheet:Extensions" -> ExtensionManagerContent()
                 "sheet:Downloads" -> if(FeatureFlags.DOWNLOADS)DownloadsManagerContent(m,
                     onDownloadAudio={m.clearDownloadError();sheet="Download audio"},
