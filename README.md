@@ -241,6 +241,13 @@ The [Vesper Gateway](https://github.com/vespermusicapp/vesper-gateway)
 is the standalone HTTPS relay for Vesper MCP. Use its README to deploy
 the relay and connect the Android app.
 
+## Vesper SDK
+
+Use the [TypeScript SDK](https://github.com/vespermusicapp/sdk-js) to compile a
+custom native Home screen. Its Vesper data binding exposes Home shelves and
+playback state and actions. Generate the `SdkHome` composable into a directory,
+then include it in your Android build with `-PvesperSdkHomeDir=/path/to/generated`.
+
 ## Project information
 
 | Resource | Description |

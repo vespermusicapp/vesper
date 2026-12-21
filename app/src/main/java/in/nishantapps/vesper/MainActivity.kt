@@ -652,7 +652,13 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
                     Column(Modifier.fillMaxSize().windowInsetsPadding(when { detail -> WindowInsets.safeDrawing; route==Screen.SETTINGS -> settingsInsets; else -> feedInsets })) {
                         Box(Modifier.weight(1f).then(if (!detail) Modifier.nestedScroll(headerScroll) else Modifier)) {
                             when(route) {
-                                Screen.HOME -> HomeScreen(m,homeScroll,homeClearance,topClearance,homeEditing,{ homeEditing=it },{ homeDrag=it },homeViewport,homePicker,{homePicker=it},homeMenu,{homeMenu=it})
+                                Screen.HOME -> if (BuildConfig.VESPER_SDK_HOME && !homeEditing) {
+                                    vesper.sdk.VesperSdkHome(m, topClearance, homeClearance) {
+                                        vesper.ui.generated.SdkHome(arg_vesper = it)
+                                    }
+                                } else {
+                                    HomeScreen(m,homeScroll,homeClearance,topClearance,homeEditing,{ homeEditing=it },{ homeDrag=it },homeViewport,homePicker,{homePicker=it},homeMenu,{homeMenu=it})
+                                }
                                 Screen.SEARCH -> SearchScreen(m,searchScroll,if(searchKeyboardVisible)0.dp else chromeClearance,topClearance)
                                 Screen.LIBRARY -> LibraryScreen(m,libraryScroll,{sheet="Add to library"},chromeClearance,topClearance,
                                     onLayout={target->libraryLayoutTarget=target;sheet="Library layout"},

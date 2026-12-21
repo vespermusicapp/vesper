@@ -2,7 +2,9 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+val sdkHomeDirectory = providers.gradleProperty("vesperSdkHomeDir").orNull
 android {
+    sourceSets.getByName("main").kotlin.srcDir(sdkHomeDirectory ?: "src/stockSdkHome/kotlin")
     namespace = "in.nishantapps.vesper"
     compileSdk = 37
     defaultConfig {
@@ -14,6 +16,7 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Authorized FLAC playback is enabled in every build; runtime checks still apply.
         buildConfigField("boolean", "AUTHORIZED_FLAC_ENABLED", "true")
+        buildConfigField("boolean", "VESPER_SDK_HOME", (sdkHomeDirectory != null).toString())
     }
     buildTypes {
         debug {
