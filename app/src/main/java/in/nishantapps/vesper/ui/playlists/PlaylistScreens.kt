@@ -4,8 +4,6 @@ import `in`.nishantapps.vesper.core.model.*
 import `in`.nishantapps.vesper.core.state.RoomModel
 import `in`.nishantapps.vesper.data.playlists.*
 import `in`.nishantapps.vesper.ui.components.*
-import `in`.nishantapps.vesper.ui.album.BannerGlassIcon
-import `in`.nishantapps.vesper.ui.adaptive.LocalAdaptiveLayout
 import `in`.nishantapps.vesper.ui.player.ReorderableQueueList
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -19,78 +17,67 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 internal enum class PlaylistSort(val label:String) { MANUAL("Custom order"), TITLE("Title"), ARTIST("Artist") }
 
+internal fun PlaylistSort.collectionLabel(native:Boolean):String =
+    if(this==PlaylistSort.MANUAL && !native)"Default ordering" else label
+
+/** Keep the collection display and playback order aligned. */
+internal fun PlaylistSort.applyTo(tracks:List<Track>):List<Track> = when(this) {
+    PlaylistSort.MANUAL -> tracks
+    PlaylistSort.TITLE -> tracks.sortedBy { it.title.lowercase() }
+    PlaylistSort.ARTIST -> tracks.sortedWith(compareBy<Track>{it.artist.orEmpty().lowercase()}.thenBy{it.title.lowercase()})
+}
+
+/** Editing belongs in a separate sheet, not the listening page. */
 @Composable
-internal fun NativePlaylistScreen(m:RoomModel,record:Record,more:(String)->Unit,bottomClearance:Dp,sort:PlaylistSort) {
-    val p=m.nativePlaylists.firstOrNull { it.id==record.id } ?: return
+internal fun PlaylistManageContent(m:RoomModel,record:Record,sort:PlaylistSort,
+    onSort:(PlaylistSort)->Unit,onAdd:()->Unit,onDone:()->Unit) {
+    val playlist=m.nativePlaylists.firstOrNull { it.id==record.id } ?: return
     var query by remember(record.id) { mutableStateOf("") }
+    var choosingSort by remember(record.id) { mutableStateOf(false) }
     val visible=remember(record.tracks,query,sort) {
-        val tracks=record.tracks.filter { t -> query.isBlank() ||
-            t.title.contains(query.trim(),true) || t.artist.orEmpty().contains(query.trim(),true) }
-        when(sort) {
-            PlaylistSort.MANUAL->tracks
-            PlaylistSort.TITLE->tracks.sortedBy { it.title.lowercase() }
-            PlaylistSort.ARTIST->tracks.sortedWith(compareBy<Track>{it.artist.orEmpty().lowercase()}.thenBy{it.title.lowercase()})
-        }
+        sort.applyTo(record.tracks.filter { t ->
+            query.isBlank() || t.title.contains(query.trim(),true) || t.artist.orEmpty().contains(query.trim(),true)
+        })
     }
-    val layout=LocalAdaptiveLayout.current
-    Column(Modifier.fillMaxSize().padding(horizontal=if(layout.compact)8.dp else 20.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-        val headerScroll=rememberScrollState()
-        BoxWithConstraints(Modifier.fillMaxWidth().then(if(layout.short)Modifier.weight(1f,fill=false) else Modifier)) {
-            // On short screens the controls scroll independently from the queue.
-            Column(Modifier.fillMaxWidth().then(if(layout.short)Modifier.verticalScroll(headerScroll) else Modifier),
-                verticalArrangement=Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.fillMaxWidth().height(53.dp),verticalAlignment=Alignment.CenterVertically) {
-            BannerGlassIcon(RecordIcons.Down,"Back",onClick=m::back)
-            Spacer(Modifier.weight(1f))
-            Eyebrow("PLAYLIST",Muted)
-            Spacer(Modifier.weight(1f))
-            BannerGlassIcon(RecordIcons.More,"Playlist options"){more("Playlist options")}
+    val reorder=query.isBlank() && sort==PlaylistSort.MANUAL
+    Column(Modifier.fillMaxWidth().heightIn(max=540.dp).padding(start=20.dp,end=20.dp,bottom=16.dp),
+        verticalArrangement=Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+            Text("Manage songs",Modifier.weight(1f),color=Ink,fontSize=22.sp,fontWeight=FontWeight.Medium)
+            GlassIcon(RecordIcons.Add,"Add songs",size=40,onClick=onAdd)
+            GlassIcon(RecordIcons.Done,"Done",size=40,onClick=onDone)
         }
-        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(16.dp)) {
-            Cover(record,Modifier.size(if(layout.compact || layout.short)64.dp else 112.dp).clip(RoundedCornerShape(16.dp)))
-            Column(Modifier.weight(1f)) {
-                Text(p.title,color=Ink,fontSize=if(layout.compact)19.sp else 27.sp,fontWeight=FontWeight.Bold,maxLines=2,overflow=TextOverflow.Ellipsis)
-                Text("${record.tracks.size} songs",color=Muted,fontSize=13.sp)
-                if(p.description.isNotBlank())Text(p.description,color=Muted,fontSize=12.sp,maxLines=3,overflow=TextOverflow.Ellipsis)
-            }
-        }
-        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(9.dp)) {
-            BannerGlassIcon(RecordIcons.Play,"Play playlist",size=if(layout.compact)40 else 54,selected=true) {
-                if(visible.isNotEmpty())m.play(record.copy(tracks=visible))
-                else m.message="Add songs to this playlist first."
-            }
-            BannerGlassIcon(RecordIcons.Shuffle,"Shuffle playlist",size=if(layout.compact)40 else 46) {
-                if(visible.isNotEmpty())m.play(record.copy(tracks=visible),visible.indices.random(),true)
-            }
-            if(FeatureFlags.DOWNLOADS && record.tracks.any{it.isRemoteTrack})
-                BannerGlassIcon(RecordIcons.Download,"Download playlist",size=if(layout.compact)40 else 46){m.downloadCollection(record)}
-            Spacer(Modifier.weight(1f))
-            if(!layout.compact)GlassActionButton(onClick={more("Playlist songs")}) { Icon(RecordIcons.Add,null);Spacer(Modifier.width(5.dp));Text("Add songs") }
-        }
-        if(layout.compact)GlassActionButton(onClick={more("Playlist songs")},modifier=Modifier.fillMaxWidth()){ Text("Add songs") }
         GlassTextField(query,{query=it.take(200)},Modifier.fillMaxWidth(),singleLine=true,
             placeholder={Text("Search in playlist")},leadingIcon={Icon(RecordIcons.Search,null)},
             trailingIcon={if(query.isNotEmpty())IconButton(onClick={query=""}){Icon(RecordIcons.Close,"Clear search")}})
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-            Text(if(sort==PlaylistSort.MANUAL && query.isBlank())"Drag to reorder · Hold for options" else "${visible.size} songs",Modifier.weight(1f),color=Muted,fontSize=11.sp)
-            GlassActionButton(onClick={more("Playlist sort")}) { Text(sort.label,color=Ink) }
-        }
+            Text(visible.size.toString()+" songs",Modifier.weight(1f),color=Muted,fontSize=13.sp)
+            Box {
+                GlassActionButton(onClick={choosingSort=true}) {
+                    Text(sort.label,color=Ink)
+                    Spacer(Modifier.width(8.dp))
+                    Icon(RecordIcons.Down,"Sort playlist",Modifier.size(18.dp),tint=Muted)
+                }
+                DropdownMenu(expanded=choosingSort,onDismissRequest={choosingSort=false}) {
+                    PlaylistSort.entries.forEach { choice ->
+                        DropdownMenuItem(text={Text(choice.label)},onClick={onSort(choice);choosingSort=false},
+                            trailingIcon={if(sort==choice)Icon(RecordIcons.Done,"Selected")})
+                    }
+                }
             }
         }
         if(visible.isEmpty())Box(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.Center) {
-            Text(if(record.tracks.isEmpty())"Add some songs to get started." else "No matching songs.",color=Muted)
+            Text(if(record.tracks.isEmpty())"No songs yet" else "No matching songs",color=Muted)
         } else ReorderableQueueList(m,record,visible,-1,Modifier.weight(1f).fillMaxWidth(),playlist=true,
-            allowReorder=query.isBlank() && sort==PlaylistSort.MANUAL,
-            onMove={from,to->m.movePlaylistSong(p.id,from,to)},
-            onRemove={index->visible.getOrNull(index)?.let { m.removePlaylistSong(p.id,it.id) }},
-            onPlay={index->m.play(record.copy(tracks=visible),index)})
-        Spacer(Modifier.height(bottomClearance))
+            allowReorder=reorder,
+            onMove={from,to->m.movePlaylistSong(playlist.id,from,to)},
+            onRemove={index->visible.getOrNull(index)?.let { m.removePlaylistSong(playlist.id,it.id) }},
+            onPlay={index->m.play(record.copy(tracks=visible),index);onDone()})
     }
 }
 
@@ -141,19 +128,5 @@ internal fun AddToPlaylistContent(m:RoomModel,target:SongMenuTarget,onNew:()->Un
             }
         }
         GlassActionButton(onClick=onDone,modifier=Modifier.fillMaxWidth()){Text("Cancel")}
-    }
-}
-
-@Composable
-internal fun PlaylistOptions(record:Record,onEdit:()->Unit,onCover:()->Unit,onDelete:()->Unit,
-    onExport:()->Unit,onSync:(()->Unit)?=null,syncBusy:Boolean=false,onPin:(()->Unit)?=null,pinned:Boolean=false) {
-    Column(Modifier.fillMaxWidth().padding(horizontal=22.dp).padding(bottom=22.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-        Headline(record.title,28)
-        GlassActionButton(onClick=onEdit,modifier=Modifier.fillMaxWidth()){Text("Edit name and description")}
-        GlassActionButton(onClick=onCover,modifier=Modifier.fillMaxWidth()){Text("Change cover artwork")}
-        GlassActionButton(onClick=onExport,modifier=Modifier.fillMaxWidth()){Text("Export playlist")}
-        if(onPin!=null)GlassActionButton(onClick=onPin,modifier=Modifier.fillMaxWidth()){Text(if(pinned)"Remove from Speed Dial" else "Pin to Speed Dial")}
-        if(onSync!=null)GlassActionButton(onClick=onSync,enabled=!syncBusy,modifier=Modifier.fillMaxWidth()){Text("Sync new songs from YouTube Music")}
-        GlassActionButton(onClick=onDelete,modifier=Modifier.fillMaxWidth()){Text("Delete playlist",color=MaterialTheme.colorScheme.error)}
     }
 }

@@ -23,6 +23,27 @@ class PlaybackQualitySelectionTest {
         assertNull(streamOption(StreamChoice.LARGE,high.copy(transport=AudioTransport.HLS)))
     }
 
+    @Test fun recoverySelectsLowerRepresentationAndNeverRepeatsDowngrade() {
+        val current=PreparedAudioSource(PlaybackOrigin.YOUTUBE,139,selection=AudioQuality.HIGH,itag=251)
+        val tag=recoveryStreamChoice(current,AudioQuality.HIGH,null)!!
+        assertEquals(StreamChoice.SMALL,tag.choice)
+        val from=tag.recoveryFrom!!
+        assertTrue(from.accepts(RemoteAudioStream(url,120,itag=250,bitrateKbps=68)))
+        assertFalse(from.accepts(RemoteAudioStream(url,120,itag=251,bitrateKbps=139)))
+        assertFalse(from.accepts(RemoteAudioStream(url,120,itag=140,bitrateKbps=160)))
+        assertFalse(from.accepts(RemoteAudioStream(url,120,itag=250,bitrateKbps=0)))
+        assertNull(recoveryStreamChoice(current,AudioQuality.HIGH,tag))
+        assertNull(recoveryStreamChoice(current.copy(selection=AudioQuality.LOW),AudioQuality.HIGH,null))
+        assertNull(recoveryStreamChoice(PreparedAudioSource(PlaybackOrigin.LOCAL),AudioQuality.HIGH,null))
+    }
+    @Test fun recoveryCanUseLossyWhenLosslessFailsAndRespectsExplicitQuality() {
+        val tag=recoveryStreamChoice(PreparedAudioSource(PlaybackOrigin.MONOCHROME),AudioQuality.LOW,null)!!
+        assertTrue(tag.recoveryFrom!!.lossless)
+        assertEquals(StreamChoice.SMALL,tag.choice)
+        assertTrue(tag.recoveryFrom!!.accepts(RemoteAudioStream(url,120,itag=250,bitrateKbps=68)))
+        assertNull(recoveryStreamChoice(null,AudioQuality.HIGH,StreamChoiceTag(StreamChoice.SMALL)))
+        assertEquals(AudioQuality.MP4,recoveryStreamChoice(null,AudioQuality.LOW,StreamChoiceTag(StreamChoice.AAC))!!.recoveryFrom!!.previousQuality)
+    }
     @Test fun activeSelectionRequiresMatchingResolvedFormat() {
         val active=activeAudioFormat("song",PreparedAudioSource(PlaybackOrigin.YOUTUBE,139,
             selection=AudioQuality.HIGH,itag=251,sampleRateHz=48000,channels=2),"audio/opus",-1,-1)!!

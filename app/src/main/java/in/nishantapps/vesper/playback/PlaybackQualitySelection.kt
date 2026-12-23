@@ -9,7 +9,30 @@ internal enum class StreamChoice(val quality:AudioQuality?) {
     SMALL(AudioQuality.LOW), LARGE(AudioQuality.HIGH), AAC(AudioQuality.MP4), LOSSLESS(null)
 }
 /** Unique per decoder, while keeping the explicitly requested source immutable. */
-internal class StreamChoiceTag(val choice:StreamChoice)
+internal class StreamChoiceTag(val choice:StreamChoice,val recoveryFrom:RecoveryStreamFormat?=null)
+
+/** A downgrade applies only to the failed queue entry, never to the saved quality preference.
+ * The replacement must be resolved as a new media source, not spliced at an encoded byte offset. */
+internal data class RecoveryStreamFormat(val previousQuality:AudioQuality,val bitrateKbps:Int?,
+    val itag:Int?,val lossless:Boolean,val requireDifferentFormat:Boolean=false) {
+    fun accepts(candidate:RemoteAudioStream):Boolean {
+        if(lossless)return true // the existing streaming provider supplies lossy audio
+        if(itag!=null && candidate.itag==itag)return false
+        val previous=bitrateKbps?.takeIf{it>0}
+        if(previous!=null)return candidate.bitrateKbps in 1 until previous
+        // At preparation time the original format may not have been discovered yet.
+        return true
+    }
+}
+internal fun recoveryStreamChoice(source:PreparedAudioSource?,requested:AudioQuality,
+    existing:StreamChoiceTag?,requireDifferentFormat:Boolean=false):StreamChoiceTag? {
+    if(source?.origin==PlaybackOrigin.LOCAL || existing?.recoveryFrom!=null)return null
+    val lossless=source?.origin==PlaybackOrigin.MONOCHROME || existing?.choice==StreamChoice.LOSSLESS
+    val original=source?.selection ?: existing?.choice?.quality ?: requested
+    if(!lossless && original==AudioQuality.LOW)return null
+    return StreamChoiceTag(StreamChoice.SMALL,RecoveryStreamFormat(original,source?.bitrateKbps,
+        source?.itag,lossless,requireDifferentFormat))
+}
 internal data class StreamOption(val choice:StreamChoice,val codec:String,val kbps:Int?=null,val itag:Int?=null,val sampleRateHz:Int?=null,val channels:Int?=null) {
     val label get()=listOfNotNull(codec,kbps?.let{"$it kbps"}).joinToString(" · ")
     val sampleRateLabel get()=sampleRateHz?.takeIf{it>0}?.let {

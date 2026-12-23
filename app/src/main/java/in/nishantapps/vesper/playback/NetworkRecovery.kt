@@ -15,10 +15,11 @@ import java.net.UnknownHostException
 
 internal const val NETWORK_RECOVERY_KEY="network_recovery"
 
-internal enum class RecoveryFailure { TRANSIENT, EXPIRED_MEDIA, TERMINAL }
+internal enum class RecoveryFailure { TRANSIENT, EXPIRED_MEDIA, MEDIA_FORMAT, TERMINAL }
 
 /** Classify only known transport failures. Never infer retry eligibility from
- * provider messages, generic IO errors, access denials or parser failures. */
+ * provider messages, generic IO errors or access denials. Explicit player
+ * format failures may try another representation, but never the same one. */
 @UnstableApi
 internal fun recoveryFailure(error:Throwable):RecoveryFailure {
     val causes=generateSequence(error){it.cause}.take(16).toList()
@@ -45,9 +46,15 @@ internal fun recoveryFailure(error:Throwable):RecoveryFailure {
         is androidx.media3.datasource.DataSourceException -> it.reason
         else -> null
     }}
-    return if(PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED in codes ||
-        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT in codes)
-        RecoveryFailure.TRANSIENT else RecoveryFailure.TERMINAL
+    return when {
+        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED in codes ||
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT in codes -> RecoveryFailure.TRANSIENT
+        codes.any{it in setOf(PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
+            PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
+            PlaybackException.ERROR_CODE_DECODING_FAILED,
+            PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED)} -> RecoveryFailure.MEDIA_FORMAT
+        else -> RecoveryFailure.TERMINAL
+    }
 }
 
 internal class NetworkRetryBudget {
@@ -97,12 +104,14 @@ internal class NetworkRecovery(
     private val validAccount:(MediaItem,Long)->Boolean,
     private val revision:()->Long,
     private val retry:(MediaItem,Int,Long)->Unit,
-    private val now:()->Long=SystemClock::elapsedRealtime
+    private val now:()->Long=SystemClock::elapsedRealtime,
+    private val lowerQuality:(MediaItem,RecoveryFailure)->MediaItem?={_,_->null}
 ):Player.Listener {
     private val handler=Handler(player.applicationLooper)
     private val budget=NetworkRetryBudget()
     private data class Pending(val item:MediaItem,val index:Int,val position:Long,
-        val revision:Long,val error:PlaybackException,val failure:RecoveryFailure,val notBefore:Long)
+        val revision:Long,val error:PlaybackException,val failure:RecoveryFailure,val notBefore:Long,
+        val replacement:MediaItem?)
     private var pending:Pending?=null
     private var mutating=false
     private var closed=false
@@ -118,8 +127,11 @@ internal class NetworkRecovery(
         if(pending?.error===error)return true
         cancel(false)
         val failure=recoveryFailure(error)
+        val replacement=if(failure==RecoveryFailure.TRANSIENT || failure==RecoveryFailure.MEDIA_FORMAT)
+            lowerQuality(item,failure) else null
+        if(failure==RecoveryFailure.MEDIA_FORMAT && replacement==null)return false
         val at=budget.plan(failure,now()) ?: return false
-        pending=Pending(item,player.currentMediaItemIndex,player.currentPosition.coerceAtLeast(0),rev,error,failure,at)
+        pending=Pending(item,player.currentMediaItemIndex,player.currentPosition.coerceAtLeast(0),rev,error,failure,at,replacement)
         debugPlayback("network_recovery_pending attempt="+(budget.attempts+1))
         schedule()
         return true
@@ -147,7 +159,7 @@ internal class NetworkRecovery(
         mutating=true
         try {
             debugPlayback("network_recovery_attempt number="+budget.attempts)
-            retry(p.item,p.index,p.position)
+            retry(p.replacement ?: p.item,p.index,p.position)
         } catch(_:Exception) {
             debugPlayback("network_recovery_action_failed")
         } finally {mutating=false}

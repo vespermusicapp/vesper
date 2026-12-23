@@ -37,6 +37,8 @@ internal data class BufferMedia(val remote:Boolean,val bitrateBps:Long?=null,val
 internal object NetworkBufferPolicy {
     const val SAMPLE_LIFETIME_MS=60_000L
     const val UNKNOWN_AUDIO_BPS=1_500_000L
+    // Two nominal two-second parts of playable audio (not encoded byte ranges).
+    const val STARTUP_BUFFER_MS=2*2_000
     val primaryBaseline=BufferProfile(15_000,30_000,1_000,2_000,10_000)
     val secondaryBaseline=BufferProfile(8_000,16_000,750,1_500,0)
     fun connection(network:BufferNetwork,bitrateBps:Long?,speed:Float,now:Long):BufferConnection {
@@ -56,7 +58,8 @@ internal object NetworkBufferPolicy {
                 secondary:Boolean=false,enabled:Boolean=true):BufferProfile {
         val base=if(secondary)secondaryBaseline else primaryBaseline
         if(!enabled || !media.remote || media.live)return base
-        return when(connection(network,media.bitrateBps,speed,now)) {
+        val connection=connection(network,media.bitrateBps,speed,now)
+        val target=when(connection) {
             // Continue loading the audible source; reconnect/retry is a separate feature.
             // Do not delay already buffered playback just because the network is offline.
             BufferConnection.OFFLINE -> base.copy(preloadMs=0)
@@ -66,6 +69,10 @@ internal object NetworkBufferPolicy {
                 else BufferProfile(20_000,40_000,1_000,3_000,if(network.metered)2_000 else 5_000)
             BufferConnection.FAST -> base
         }
+        // Do not slow down local playback, offline cached audio or muted crossfade decks.
+        if(secondary || connection==BufferConnection.OFFLINE)return target
+        return target.copy(startMs=maxOf(target.startMs,STARTUP_BUFFER_MS),
+            resumeMs=maxOf(target.resumeMs,STARTUP_BUFFER_MS))
     }
     // Fast reaction to congestion; slower recovery avoids oscillation.
     fun smooth(previous:Long?,sample:Long):Long {

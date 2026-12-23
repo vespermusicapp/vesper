@@ -388,8 +388,13 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
     val adaptiveLayout=LocalAdaptiveLayout.current
     val effectiveMiniStyle=if(adaptiveLayout.compact || adaptiveLayout.short)MiniPlayerStyle.COMPACT else m.miniPlayerStyle
     val miniRecord = m.currentRecord?.takeIf { !it.isDemo && it.tracks.getOrNull(m.trackIndex) != null }
+    val executableExtensions = `in`.nishantapps.vesper.extensions.rememberExecutableExtensions()
+    val activeHomeExtension = executableExtensions.firstOrNull { it.enabled && "home" in it.manifest.screens }
+    var customChromeOwner by remember { mutableStateOf<String?>(null) }
+    val extensionChrome = m.screen == Screen.HOME && !homeEditing && activeHomeExtension != null &&
+        customChromeOwner == activeHomeExtension.manifest.id
     // Only reserve room at the end of scrollable content, never shrink its viewport.
-    val chromeClearance = 82.dp + if (miniRecord != null && !adaptiveLayout.twoPane) effectiveMiniStyle.height.dp else 0.dp
+    val chromeClearance = 82.dp + if (miniRecord != null && !adaptiveLayout.twoPane && !extensionChrome) effectiveMiniStyle.height.dp else 0.dp
     val homeClearance by animateDpAsState(if(editingHome)0.dp else chromeClearance,tween(300,easing=FastOutSlowInEasing),label="home edit clearance")
     // Reserve the header/cutout only at the beginning of scrollable feeds.
     // The viewport itself extends behind the former status-bar area.
@@ -408,7 +413,7 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
     val showChrome=m.screen in listOf(Screen.HOME,Screen.SEARCH,Screen.LIBRARY,Screen.BROWSE,Screen.SETTINGS)
     val bottomModalOpen = sheet!=null || m.songMenu!=null || showAccountLogin || confirmHomeReset || homePicker || homeMenu!=null
     val searchKeyboardVisible=m.screen in listOf(Screen.SEARCH,Screen.SETTINGS) && WindowInsets.ime.getBottom(LocalDensity.current)>0
-    val showMini = !adaptiveLayout.twoPane && !editingHome && !bottomModalOpen && !searchKeyboardVisible && miniRecord != null && (showChrome || m.screen == Screen.ALBUM)
+    val showMini = !extensionChrome && !adaptiveLayout.twoPane && !editingHome && !bottomModalOpen && !searchKeyboardVisible && miniRecord != null && (showChrome || m.screen == Screen.ALBUM)
     val miniVisibility=remember { MutableTransitionState(showMini) }
     miniVisibility.targetState=showMini
     val miniLens=miniVisibility.currentState || miniVisibility.targetState
@@ -456,7 +461,7 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
             }
         }
     }
-    val showHeader = m.screen !in listOf(Screen.SEARCH,Screen.LIBRARY) && showChrome && (atTop || !(if(m.screen==Screen.HOME)homeHeaderCollapsed else headerCollapsed) || homeEditing)
+    val showHeader = !extensionChrome && m.screen !in listOf(Screen.SEARCH,Screen.LIBRARY) && showChrome && (atTop || !(if(m.screen==Screen.HOME)homeHeaderCollapsed else headerCollapsed) || homeEditing)
     val glassHeader = showChrome && !atTop
     val headerVisibility = remember { MutableTransitionState(showHeader) }
     headerVisibility.targetState = showHeader
@@ -565,6 +570,9 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
             "song-menu" -> m.closeSongMenu()
             "sheet:Equalizer preset" -> sheet=if(returnToParent)"Playback settings" else null
             "sheet:Personal mix" -> sheet=if(returnToParent)"Made for you" else null
+            "sheet:Collection sort", "sheet:Find in collection" ->
+                sheet=if(returnToParent && m.selected!=null)
+                    (if(m.selected?.isNativePlaylist==true)"Playlist options" else "Album options") else null
             else -> sheet=null
         }
     }
@@ -573,6 +581,7 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
     val editLens=editVisibility.currentState || editVisibility.targetState
     var feedOrigin by remember { mutableStateOf(Offset.Zero) }
     var homeDrag by remember { mutableStateOf<HomeDragOverlay?>(null) }
+
     val uiPack = `in`.nishantapps.vesper.extensions.rememberUiPack()?.takeIf { it.enabled }?.pack
     val dragOverlay = homeDrag.takeIf { m.screen == Screen.HOME && homeEditing }
     val density = LocalDensity.current
@@ -661,6 +670,7 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
                     if(route==Screen.ALBUM && backdrop != null) AlbumBackdrop(backdrop,artHandoff,transparentBody=true)
                     Column(Modifier.fillMaxSize().windowInsetsPadding(when { detail -> WindowInsets.safeDrawing; route==Screen.SETTINGS -> settingsInsets; else -> feedInsets })) {
                         Box(Modifier.weight(1f).then(if (!detail) Modifier.nestedScroll(headerScroll) else Modifier)) {
+                            val nativeContent: @Composable () -> Unit = {
                             val customRoute = route.uiRoute()
                             if (uiPack != null && customRoute != null && customRoute in uiPack.screens &&
                                 !(route == Screen.HOME && homeEditing)) {
@@ -682,11 +692,8 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
                                     refreshPlaylists={sheet="Sync playlists"},openMixes={sheet="Made for you"})
                                 Screen.BROWSE -> BrowseScreen(m,browseScroll,chromeClearance,topClearance)
                                 Screen.LOADING -> LoadingScreen(m,artHandoff)
-                                Screen.ALBUM -> {
-                                    val r=m.selected
-                                    if(r?.isNativePlaylist==true)NativePlaylistScreen(m,r,{sheet=it},if(miniRecord!=null)effectiveMiniStyle.albumClearance.dp else 0.dp,playlistSort)
-                                    else AlbumScreen(m,{ sheet=it },if(miniRecord != null) effectiveMiniStyle.albumClearance.dp else 0.dp)
-                                }
+                                Screen.ALBUM -> AlbumScreen(m,{ sheet=it },
+                                    if(miniRecord != null) effectiveMiniStyle.albumClearance.dp else 0.dp,playlistSort)
                                 Screen.PLAYER -> {
                                     val visibility=this@AnimatedContent
                                     val handoff=with(playerShared) {
@@ -712,6 +719,24 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
                                     playback={sheet="Playback settings"},resetHome={confirmHomeReset=true},
                                     background={sheet="Background"},openInsights={sheet="Insights"},playerAppearance={sheet="Player layout"},miniAppearance={sheet="Mini-player style"},lyricsAppearance={sheet="Lyrics appearance"},replayTour={tour.replay();m.navigate(Screen.HOME)},checkUpdates={sheet="Software update"},changelog={sheet="Changelog"},playerSettings={sheet="Player settings"},downloads={sheet="Downloads"},extensions={sheet="Extensions"},appFont={sheet="App font"},language={sheet="App language"},feedback={sheet="Feedback"})
                             }
+                            }
+                            val extensionRoute = route.name.lowercase()
+                            val executable = executableExtensions.firstOrNull {
+                                it.enabled && extensionRoute in it.manifest.screens
+                            }
+                            if (executable != null && route == m.screen && !(route == Screen.HOME && homeEditing)) {
+                                `in`.nishantapps.vesper.extensions.ExecutableScreen(
+                                    executable, extensionRoute, m,
+                                    if (route == Screen.PLAYER) 0.dp else topClearance,
+                                    if (route == Screen.PLAYER || searchKeyboardVisible) 0.dp else chromeClearance,
+                                    ::openPlayerSheet, nativeContent,
+                                    onCustomChrome = { custom ->
+                                        if (custom) customChromeOwner = executable.manifest.id
+                                        else if (customChromeOwner == executable.manifest.id) customChromeOwner = null
+                                    }
+                                )
+                            } else nativeContent()
+
                         }
                     }
                 }
@@ -870,18 +895,31 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
                         playlistSong=null
                     },onCancel={sheet=null;playlistSong=null})
                 }
+                "sheet:Manage playlist songs" -> m.selected?.takeIf { it.isNativePlaylist }?.let { r ->
+                    PlaylistManageContent(m,r,playlistSort,onSort={playlistSort=it},
+                        onAdd={sheet="Playlist songs"},onDone={sheet=null})
+                }
                 "sheet:Playlist songs" -> m.selected?.takeIf { it.isNativePlaylist }?.let { r ->
                     Box(Modifier.fillMaxWidth()) {
                         QueueSongPicker(m,true,{sheet=null},playlistId=r.id)
                     }
                 }
-                "sheet:Playlist options" -> m.selected?.takeIf { it.isNativePlaylist }?.let { r ->
-                    Box(Modifier.fillMaxWidth()) {
-                        PlaylistOptions(r,{sheet="Edit playlist"},{sheet=null;chooseCover(r)},{sheet="Delete playlist"},
-                            onExport={sheet="Export playlist"},
-                            onSync=if(m.canRefreshPlaylist(r.id))({sheet=null;m.refreshLinkedPlaylist(r.id)}) else null,
-                            syncBusy=m.playlistSyncBusy,onPin={m.toggleSpeedDial(r);sheet=null},pinned=m.isPinned(r))
-                    }
+                "sheet:Album options", "sheet:Playlist options" -> m.selected?.let { r ->
+                    CollectionOptionsSheet(m,r,playlistSort,onOpen={sheet=it},onClose={sheet=null},
+                        onCover={sheet=null;chooseCover(r)})
+                }
+                "sheet:Collection sort" -> m.selected?.let { r ->
+                    val optionsRoute=if(r.isNativePlaylist)"Playlist options" else "Album options"
+                    SheetChoices("Sort collection",
+                        PlaylistSort.entries.map { it.collectionLabel(r.isNativePlaylist) },
+                        playlistSort.collectionLabel(r.isNativePlaylist),onChoose={label ->
+                            PlaylistSort.entries.firstOrNull { it.collectionLabel(r.isNativePlaylist)==label }
+                                ?.let { playlistSort=it }
+                            sheet=optionsRoute
+                        })
+                }
+                "sheet:Find in collection" -> m.selected?.let { r ->
+                    CollectionFindSheet(m,r,playlistSort,onClose={sheet=null})
                 }
                 "sheet:Export playlist" -> m.selected?.takeIf { it.isNativePlaylist }?.let { r ->
                     Box(Modifier.fillMaxWidth()) {
@@ -962,11 +1000,6 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
                         }
                         sheet="Playback settings"
                     })
-                "sheet:Playlist sort" -> SheetChoices("Sort playlist",
-                    PlaylistSort.entries.map { it.label },playlistSort.label,onChoose={label ->
-                        PlaylistSort.entries.firstOrNull { it.label==label }?.let { playlistSort=it }
-                        sheet=null
-                    })
                 "sheet:Software update" -> UpdateOptions(updates,onChangelog={sheet="Changelog"}){sheet=null}
                 "sheet:Changelog" -> ChangelogContent {sheet=null}
                 "sheet:What's new" -> {
@@ -1044,11 +1077,6 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
                             if(r.isGeneratedMix)GlassActionButton(onClick={m.saveMix(r);sheet=null}){Text("Save as playlist")}
                             if(!r.isGeneratedMix && (name=="Album options" || r.remoteKind==`in`.nishantapps.vesper.data.catalog.YouTubeKind.ARTIST))
                                 GlassActionButton(onClick={m.toggleSpeedDial(r);sheet=null}){Text(if(m.isPinned(r))"Remove from Speed Dial" else "Pin to Speed Dial")}
-                            if(name=="Album options") r.remoteRadioEndpoint?.let { endpoint ->
-                                GlassActionButton(onClick={sheet=null;m.playRemoteEndpoint(endpoint)}) { Text("Start radio") }
-                            }
-                            if(name=="Album options" && r.remoteKind==`in`.nishantapps.vesper.data.catalog.YouTubeKind.PLAYLIST)
-                                GlassActionButton(enabled=!m.playlistSyncBusy,onClick={sheet=null;m.syncYoutubePlaylist(r)}) { Text("Sync to Vesper") }
                             if(!r.isGeneratedMix)GlassActionButton(onClick={m.toggleLike(r);sheet=null}){Text(if(r.id in m.liked)"Remove from your shelf" else "Save to your shelf")}
                         }
                     }

@@ -23,6 +23,13 @@ class NetworkRecoveryTest {
         assertEquals(RecoveryFailure.EXPIRED_MEDIA,recoveryFailure(MediaHttpFailure(403)))
         assertEquals(RecoveryFailure.EXPIRED_MEDIA,recoveryFailure(MediaHttpFailure(410)))
     }
+    @Test fun explicitFormatErrorsMayUseAnotherRendition() {
+        for(code in listOf(androidx.media3.common.PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
+            androidx.media3.common.PlaybackException.ERROR_CODE_DECODING_FAILED)) {
+            val error=object:androidx.media3.common.PlaybackException("fixture",null,code,android.os.Bundle.EMPTY,0L){}
+            assertEquals(RecoveryFailure.MEDIA_FORMAT,recoveryFailure(error))
+        }
+    }
     @Test fun boundedBackoffDoesNotResetOnRepeatedFailure() {
         val b=NetworkRetryBudget()
         val kind=RecoveryFailure.TRANSIENT
