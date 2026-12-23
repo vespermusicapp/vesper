@@ -175,4 +175,8 @@
     <string name="ui_repeat_one">Repetir una</string>
     <string name="ui_repeat_all">Repetir todo</string>
     <string name="ui_repeat_off">Repetición desactivada</string>
+    <string name="ui_play_music_video">Reproducir video musical</string>
+    <string name="ui_back_to_audio">Volver al audio</string>
+    <string name="ui_finding_music_video">Buscando el video musical</string>
+    <string name="ui_music_video">Video musical</string>
 </resources>

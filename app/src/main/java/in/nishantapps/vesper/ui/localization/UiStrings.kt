@@ -172,6 +172,10 @@ internal fun uiStringId(label:String):Int?=when(label) {
     "Version"->R.string.ui_version
     "Android 16 or newer required."->R.string.ui_android_16_or_newer_required
     "Player"->R.string.ui_player
+    "Play music video"->R.string.ui_play_music_video
+    "Back to audio"->R.string.ui_back_to_audio
+    "Finding music video"->R.string.ui_finding_music_video
+    "Music video"->R.string.ui_music_video
     "Now playing"->R.string.ui_now_playing
     "Close lyrics"->R.string.ui_close_lyrics
     "Minimize player"->R.string.ui_minimize_player

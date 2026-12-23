@@ -84,7 +84,8 @@ internal fun PlayerScreen(m:RoomModel,more:(String)->Unit,artHandoff:Modifier=Mo
     val layout=m.playerLayout
     val vinyl=layout==PlayerLayout.VINYL
     val immersive=layout==PlayerLayout.IMMERSIVE
-    val wantsLyrics=(lyricsMode || immersive) && active
+    val showVideo=m.musicVideo.isOpen && m.musicVideo.trackId==track.id
+    val wantsLyrics=(lyricsMode || immersive || showVideo) && active
     LaunchedEffect(track.id,m.youtubeAccountRevision,wantsLyrics,active) {
         if(active && r.remoteKind!=null) {
             m.loadRemotePlaybackContext()
@@ -102,6 +103,12 @@ internal fun PlayerScreen(m:RoomModel,more:(String)->Unit,artHandoff:Modifier=Mo
     }
     // Only the active player owns lyric lookup; an outgoing full-screen
     // transition must not cancel an incoming embedded player's request.
+    if(showVideo && !embedded) {
+        MusicVideoPlayer(m,track.id,track.title,track.artist ?: r.artist,artwork=r,initialLyrics=true,
+            active=active,modalOpen=qualitySheetOpen,more=more,
+            onOptions={m.openSongMenu(record,track)},onMinimize={m.closeMusicVideo();onMinimize()})
+        return
+    }
     BackHandler(lyricsMode && active && !qualitySheetOpen) { lyricsMode=false }
     val transition=updateTransition(lyricsMode,label="artwork to lyrics")
     val progress by transition.animateFloat(transitionSpec={tween(460,easing=FastOutSlowInEasing)},label="player layout") { if(it)1f else 0f }
@@ -125,6 +132,8 @@ internal fun PlayerScreen(m:RoomModel,more:(String)->Unit,artHandoff:Modifier=Mo
         ringRotation=ringStartRotation
         ringDraft=null
     }
+
+    val artworkAlpha by animateFloatAsState(if(showVideo)0f else 1f,tween(260),label="artwork behind video")
 
     val gestures=m.playerGestures
     val swipeDirections=remember { setOf(PlayerGesture.NEXT,PlayerGesture.PREVIOUS,PlayerGesture.MINIMIZE) }
@@ -184,7 +193,7 @@ internal fun PlayerScreen(m:RoomModel,more:(String)->Unit,artHandoff:Modifier=Mo
             else Modifier.graphicsLayer { translationY=motionY.value }
         ).padding(horizontal=horizontal).padding(top=if(embedded)8.dp else 0.dp),horizontalAlignment=Alignment.CenterHorizontally) {
         Box(Modifier.fillMaxWidth().height(48.dp)) {
-            Box(Modifier.fillMaxSize().padding(start=54.dp,end=if(embedded)88.dp else 54.dp)
+            Box(Modifier.fillMaxSize().padding(start=if(embedded)54.dp else 102.dp,end=if(embedded)128.dp else 102.dp)
                 .playerGestureSurface(track.id,gestures,swipeDirections,onGesture,animate=false,onDragMotion=reportMotion),
                 contentAlignment=Alignment.Center) {
                 Box(Modifier.width(30.dp).height(3.dp).clip(RoundedCornerShape(2.dp))
@@ -195,12 +204,21 @@ internal fun PlayerScreen(m:RoomModel,more:(String)->Unit,artHandoff:Modifier=Mo
                 if(lyricsMode) lyricsMode=false else minimize()
             }
             Row(Modifier.align(Alignment.CenterEnd),verticalAlignment=Alignment.CenterVertically) {
+                MusicVideoButton(m.musicVideo.phase,if(embedded)40 else 48) {
+                    if(embedded && m.musicVideo.phase==`in`.nishantapps.vesper.playback.video.MusicVideoPhase.CLOSED)m.showPlayer()
+                    m.toggleMusicVideo(displayedLyrics=lyricsMode || immersive)
+                }
                 if(embedded)PlayerAction(RecordIcons.Album,"Open full player",size=40,onClick=m::showPlayer)
                 PlayerAction(RecordIcons.More,"Song options",size=if(embedded)40 else 48) { m.openSongMenu(record,track) }
             }
         }
         Spacer(Modifier.height(8.dp))
         if(immersive) {
+            if(showVideo) {
+                MusicVideoSurface(m.musicVideo,m.playing,active,18.dp,Modifier.heightIn(max=if(short)150.dp else 320.dp)
+                    .aspectRatio(m.musicVideo.aspectRatio))
+                Spacer(Modifier.height(8.dp))
+            }
             PlayerLyrics(m,Modifier.weight(1f).fillMaxWidth(),visible=wantsLyrics,focused=!lyricsMode,immersive=true,
                 onExpand={lyricsMode=true})
             Spacer(Modifier.height(8.dp))
@@ -228,13 +246,13 @@ internal fun PlayerScreen(m:RoomModel,more:(String)->Unit,artHandoff:Modifier=Mo
             // Keep this node mounted (and its rotation state intact) throughout the transition.
             Box(Modifier.offset(x=discX,y=discY).size(artworkWidth,artworkHeight)
                 .playerGestureSurface(track.id,gestures,swipeDirections,onGesture,doubleTap=true,
-                    ringSeek=if(vinyl && m.duration>0)commitRing else null,onDragMotion=reportMotion,
+                    ringSeek=if(vinyl && !showVideo && m.duration>0)commitRing else null,onDragMotion=reportMotion,
                     onRingPreview=previewRing,onRingCancel=cancelRing),
                 contentAlignment=Alignment.Center) {
-                TrackArtworkExchange(track.id,r,direction,vinyl,Modifier.fillMaxSize().then(artHandoff).then(if(vinyl)Modifier else Modifier.clipToBounds()),motionX) { item ->
+                TrackArtworkExchange(track.id,r,direction,vinyl,Modifier.fillMaxSize().graphicsLayer { alpha=artworkAlpha }.then(artHandoff).then(if(vinyl)Modifier else Modifier.clipToBounds()),motionX) { item ->
                 if(vinyl) {
-                    VinylSeekFace(item,m.playing && item.id==r.id,ringDraft ?: smoothState.value,ringDraft!=null,
-                        ringRotation,onSeek={ value -> previewRing(value);commitRing(value) },enabled=m.duration>0,artworkDecodeSize=largeSize*.40f)
+                    VinylSeekFace(item,m.playing && !showVideo && item.id==r.id,ringDraft ?: smoothState.value,ringDraft!=null,
+                        ringRotation,onSeek={ value -> previewRing(value);commitRing(value) },enabled=m.duration>0 && !showVideo,artworkDecodeSize=largeSize*.40f)
                 } else {
                     val corner=between(24.dp,13.dp)
                     val shape=RoundedCornerShape(corner)
@@ -243,6 +261,8 @@ internal fun PlayerScreen(m:RoomModel,more:(String)->Unit,artHandoff:Modifier=Mo
                     }
                 }
                 }
+                if(showVideo) MusicVideoSurface(m.musicVideo,m.playing,active,between(18.dp,8.dp),
+                    Modifier.graphicsLayer { translationX=motionX.value }.aspectRatio(m.musicVideo.aspectRatio))
             }
             // Fade metadata briefly while its path crosses the moving disc.
             val infoAlpha=(abs(progress-.5f)*3.3f-.35f).coerceIn(0f,1f)

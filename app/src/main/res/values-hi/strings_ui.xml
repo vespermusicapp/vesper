@@ -175,4 +175,8 @@
     <string name="ui_repeat_one">एक गाना दोहराएँ</string>
     <string name="ui_repeat_all">सभी दोहराएँ</string>
     <string name="ui_repeat_off">दोहराना बंद</string>
+    <string name="ui_play_music_video">म्यूज़िक वीडियो चलाएँ</string>
+    <string name="ui_back_to_audio">ऑडियो पर वापस जाएँ</string>
+    <string name="ui_finding_music_video">म्यूज़िक वीडियो खोजा जा रहा है</string>
+    <string name="ui_music_video">म्यूज़िक वीडियो</string>
 </resources>

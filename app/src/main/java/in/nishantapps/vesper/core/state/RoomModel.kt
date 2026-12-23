@@ -16,6 +16,7 @@ import `in`.nishantapps.vesper.playback.history.*
 import `in`.nishantapps.vesper.playback.insights.*
 import java.time.LocalDate
 import `in`.nishantapps.vesper.playback.lyrics.*
+import `in`.nishantapps.vesper.playback.video.*
 import `in`.nishantapps.vesper.ui.home.*
 import `in`.nishantapps.vesper.ui.library.*
 import `in`.nishantapps.vesper.ui.player.*
@@ -310,9 +311,10 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     private var richLyricsTrackId by mutableStateOf<String?>(null)
     private var richLyricsLoading by mutableStateOf(false)
     private var richLyricsJob:Job?=null
+    private var pinnedPlayerLyrics by mutableStateOf<PinnedPlayerLyrics?>(null)
     private fun shareTimedLyrics(trackId:String,cues:List<YouTubeTranscriptCue>,source:String,priority:Int) {
         val track=currentRecord?.tracks?.getOrNull(trackIndex)?.takeIf{it.id==trackId} ?: return
-        val seconds=lyricDurationSeconds(duration,track.seconds)
+        val seconds=lyricDurationSeconds(lyricAudioDuration(),track.seconds)
         if(seconds !in 1..3600 || cues.isEmpty())return
         SharedLyricLines.put(LyricLineKey(playbackScope(app),trackId,seconds),LyricLines(cues,source,priority))
         `in`.nishantapps.vesper.widget.WidgetUpdates.lyricsChanged(app)
@@ -320,7 +322,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     internal fun keepLyricsOffline(trackId:String) {
         val track=currentRecord?.tracks?.getOrNull(trackIndex)?.takeIf{it.id==trackId} ?: return
         val result=wordLyricsFor(trackId) ?: return
-        val seconds=lyricDurationSeconds(duration,track.seconds)
+        val seconds=lyricDurationSeconds(lyricAudioDuration(),track.seconds)
         if(seconds !in 1..3600)return
         val key=LyricLineKey(playbackScope(app),trackId,seconds)
         val savedId=savedCopyIdFor(track)
@@ -335,7 +337,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     }
     internal fun removeOfflineLyrics(trackId:String) {
         val track=currentRecord?.tracks?.getOrNull(trackIndex)?.takeIf{it.id==trackId} ?: return
-        val key=LyricLineKey(playbackScope(app),trackId,lyricDurationSeconds(duration,track.seconds))
+        val key=LyricLineKey(playbackScope(app),trackId,lyricDurationSeconds(lyricAudioDuration(),track.seconds))
         val savedId=savedCopyIdFor(track)
         viewModelScope.launch {
             withContext(Dispatchers.IO){
@@ -347,16 +349,29 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
     internal fun wordLyricsFor(trackId:String)=richLyrics.takeIf { richLyricsTrackId==trackId }
+    internal fun playerLyricDocument(trackId:String):PlayerLyricDocument =
+        pinnedPlayerLyrics?.forTrack(trackId) ?: selectPlayerLyricDocument(
+            lyricsFor(trackId).orEmpty(),captionsFor(trackId),wordLyricsFor(trackId),timingSource(trackId))
     internal fun wordLyricsLoadingFor(trackId:String)=richLyricsTrackId==trackId && richLyricsLoading
     internal fun lyricClock(trackId:String):Long {
+        // Video lyrics now contain video-native timestamps. Do not inverse-map the clock again.
+        if(musicVideo.isOpen && musicVideo.trackId==trackId)return musicVideo.positionMs
         val c=controller
         return if(c?.currentMediaItem?.mediaId==trackId)c.currentPosition.coerceAtLeast(0L) else position
+    }
+    internal fun lyricAudioDuration():Long=controller?.takeIf{musicVideo.isOpen}?.let(::songDuration) ?: duration
+    internal fun seekLyricTime(cueMs:Long) {
+        // The displayed document is already on the correct timeline.
+        if(musicVideo.isOpen)musicVideo.seekTo(cueMs.coerceIn(0L,musicVideo.durationMs.coerceAtLeast(0L)))
+        else controller?.seekTo(cueMs.coerceIn(0L,lyricAudioDuration().coerceAtLeast(0L)))
+        sync()
     }
     internal fun loadWordLyrics(force:Boolean=false) {
         val record=currentRecord ?: return
         val track=record.tracks.getOrNull(trackIndex) ?: return
         if(richLyricsTrackId==track.id && (!force || richLyricsLoading))return
-        val seconds=if(duration in 1000L..3600000L)((duration+500)/1000).toInt() else track.seconds
+        if(force)pinnedPlayerLyrics=null
+        val seconds=lyricDurationSeconds(lyricAudioDuration(),track.seconds)
         if(seconds !in 1..3600)return
         richLyricsJob?.cancel()
         val generation=++richLyricsGeneration
@@ -569,6 +584,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         queueVideoId = null
         remoteLyrics = null
         nativeTimedLyrics = emptyList()
+        pinnedPlayerLyrics=null
         richLyricsJob?.cancel()
         richLyricsTrackId=null
         richLyrics=null
@@ -846,8 +862,8 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
      */
     internal suspend fun fetchClipLyrics(record: Record, track: Track): LyricLines {
         val seconds = when {
-            track.id == currentRecord?.tracks?.getOrNull(trackIndex)?.id && duration in 1000L..3600000L ->
-                ((duration + 500) / 1000).toInt()
+            track.id == currentRecord?.tracks?.getOrNull(trackIndex)?.id && lyricAudioDuration() in 1000L..3600000L ->
+                ((lyricAudioDuration() + 500) / 1000).toInt()
             track.seconds in 1..3600 -> track.seconds
             else -> 0
         }
@@ -931,7 +947,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         val track=record.tracks.getOrNull(trackIndex) ?: return
         if(playbackExtrasTrackId==track.id && (remoteLyricsLoading || nativeTimedLyrics.isNotEmpty())) return
         if(syncedTrackId==track.id && (!force || syncedLoading)) return
-        val seconds=if(duration in 1000L..3600000L) ((duration+500)/1000).toInt() else track.seconds
+        val seconds=lyricDurationSeconds(lyricAudioDuration(),track.seconds)
         if(seconds !in 1..3600) return
         syncedJob?.cancel()
         syncedTrackId=track.id
@@ -1976,8 +1992,15 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     private var uiVisible by mutableStateOf(false)
     internal fun setUiVisible(visible:Boolean) {
         uiVisible=visible
-        if(visible)sync()
-        else stopDeviceIndex()
+        if(visible) {
+            sync()
+            val reopen=reopenVideoFor
+            reopenVideoFor=null
+            if(reopen!=null && playing && currentRecord?.tracks?.getOrNull(trackIndex)?.id==reopen) toggleMusicVideo()
+        } else {
+            musicVideo.cancelPrewarm()
+            stopDeviceIndex()
+        }
     }
     var screen by mutableStateOf(Screen.HOME); private set
     var selected by mutableStateOf<Record?>(null); private set
@@ -2408,6 +2431,97 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         smartShuffleJob?.cancel();smartShuffleJob=null
         smartShuffleBusy=false;smartShuffle=false
     }
+    internal val musicVideo:MusicVideoSession=MusicVideoSession(app,youtube,viewModelScope,object:MusicVideoSession.Listener {
+        override fun onMusicVideoReady(durationMs:Long,alignment:AudioVideoAlignment?):Long {
+            val c=controller ?: return 0L
+            val from=alignment?.audioToVideo(c.currentPosition)?.coerceIn(0L,(durationMs-1).coerceAtLeast(0L))
+                ?: musicVideoHandoff(c.currentPosition,songDuration(c),durationMs) ?: 0L
+            c.pause()
+            return from
+        }
+        override fun onMusicVideoChanged()=sync()
+        override fun onMusicVideoEnded() {
+            if(repeatOne) {
+                musicVideo.seekTo(0L)
+                return
+            }
+            musicVideo.close()
+            controller?.let { c ->
+                if(c.hasNextMediaItem()) {
+                    c.seekToNextMediaItem()
+                    if(c.playbackState==Player.STATE_IDLE) c.prepare()
+                    c.play()
+                } else c.seekTo(0L)
+            }
+            sync()
+        }
+        override fun onMusicVideoFailed(message:String) {
+            closeMusicVideo()
+            this@RoomModel.message=message
+        }
+    })
+    private var reopenVideoFor:String?=null
+    private fun songDuration(c:MediaController)=c.duration.takeIf { it>0 }
+        ?: (currentRecord?.tracks?.getOrNull(trackIndex)?.seconds ?: 0)*1000L
+
+    private fun videoReference(record:Record,track:Track):MediaItem? {
+        val active=ActiveAudioQuality.current.value?.takeIf{it.trackId==track.id}
+        val choice=when {
+            active?.origin==PlaybackOrigin.MONOCHROME -> StreamChoice.LOSSLESS
+            active?.selection==com.metrolist.innertubex.extraction.AudioQuality.HIGH -> StreamChoice.LARGE
+            active?.selection==com.metrolist.innertubex.extraction.AudioQuality.MP4 -> StreamChoice.AAC
+            else -> StreamChoice.SMALL
+        }
+        return playbackItem(app,record,track)?.let{item->
+            if(track.isRemoteTrack)item.buildUpon().setTag(StreamChoiceTag(choice)).build() else item
+        }
+    }
+    private fun videoQuery(record:Record,track:Track,c:MediaController)=
+        MusicVideoQuery(track.id,track.title,record.forQueueTrack(track).artist,songDuration(c))
+
+    /** Switch between the song and its video, using a warm verified map when available. */
+    internal fun toggleMusicVideo(displayedLyrics:Boolean=true) {
+        if(musicVideo.phase!=MusicVideoPhase.CLOSED) { closeMusicVideo();return }
+        val record=currentRecord ?: return
+        val track=record.tracks.getOrNull(trackIndex) ?: return
+        val c=controller ?: return
+        val reference=videoReference(record,track)
+        // Capture the exact document already chosen by the audio player, before video preparation.
+        // Keep it through the return to audio; the fingerprint map only changes its timestamps.
+        val document=playerLyricDocument(track.id)
+        if(pinnedPlayerLyrics?.trackId!=track.id && document.shouldPinBeforeVideo(displayedLyrics))
+            pinnedPlayerLyrics=PinnedPlayerLyrics(track.id,document)
+        musicVideo.open(videoQuery(record,track,c),playbackSpeed,reference,c.currentPosition)
+    }
+    internal fun closeMusicVideo() {
+        val wasOpen=musicVideo.isOpen
+        val resume=musicVideo.wantsToPlay
+        val at=musicVideo.positionMs
+        val length=musicVideo.durationMs
+        val mapped=musicVideo.audioPositionMs()
+        musicVideo.close()
+        controller?.takeIf { wasOpen }?.let { c ->
+            (mapped?.coerceIn(0L,(songDuration(c)-1).coerceAtLeast(0L))
+                ?: musicVideoHandoff(at,length,songDuration(c)))?.let(c::seekTo)
+            if(resume) {
+                if(c.playbackState==Player.STATE_IDLE) c.prepare()
+                c.play()
+            }
+        }
+        sync()
+    }
+    /** Leaving the app continues as audio; coming back to the same song returns to its video. */
+    internal fun leaveMusicVideoForBackground() {
+        reopenVideoFor=musicVideo.trackId
+        if(reopenVideoFor!=null) closeMusicVideo()
+    }
+    /** Song navigation leaves the video. Returns whether the next song should start playing. */
+    private fun leaveMusicVideoForSong():Boolean {
+        val resume=musicVideo.isOpen && musicVideo.wantsToPlay
+        musicVideo.close()
+        return resume
+    }
+
     var repeat by mutableStateOf(false); private set
     internal var repeatOne by mutableStateOf(false); private set
     var message by mutableStateOf<String?>(null)
@@ -2584,7 +2698,8 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
                 snapshotFlow { uiVisible && (playing || buffering) }.first { it }
                 delay(180)
                 if(uiVisible && (playing || buffering)) {
-                    controller?.let {
+                    if(musicVideo.isOpen) position=musicVideo.positionMs
+                    else controller?.let {
                         val bridge=SourceUpgradeBridge.current.value?.takeIf { b -> b.trackId==it.currentMediaItem?.mediaId && it.playWhenReady }
                         position=(bridge?.positionMs ?: it.currentPosition).coerceAtLeast(0)
                     }
@@ -2595,6 +2710,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     private fun sync() {
         val c = controller ?: return
         val id = c.currentMediaItem?.mediaId
+        pinnedPlayerLyrics?.let{if(it.trackId!=id)pinnedPlayerLyrics=null}
         if(dismissingPlayback) {
             if(id!=null)return
             dismissingPlayback=false
@@ -2631,6 +2747,25 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         buffering=bridge==null && c.playWhenReady && c.playbackState==Player.STATE_BUFFERING
         position=(bridge?.positionMs ?: c.currentPosition).coerceAtLeast(0)
         duration=if(c.duration>0) c.duration else (currentRecord?.tracks?.getOrNull(trackIndex)?.seconds ?: 0)*1000L
+        // Another song, or the song itself started from a notification or headset, replaces the video.
+        if(musicVideo.phase!=MusicVideoPhase.CLOSED && (id!=musicVideo.trackId || (musicVideo.isOpen && c.playWhenReady)))
+            musicVideo.close()
+        if(musicVideo.isOpen) {
+            playing=musicVideo.playing;buffering=musicVideo.buffering
+            position=musicVideo.positionMs;duration=musicVideo.durationMs
+        } else if(musicVideo.phase==MusicVideoPhase.CLOSED) {
+            musicVideo.discardPrewarmForOtherTrack(id)
+            // Only contemplate a remote catalog video once normal audio is
+            // actually playing and its decoder duration is known. Never look
+            // up a user's private local recordings without an explicit request.
+            if(uiVisible && playing && !buffering && c.duration>0) {
+                currentRecord?.let { record ->
+                    record.tracks.getOrNull(trackIndex)?.takeIf{it.id==id && it.isRemoteTrack}?.let{track->
+                        musicVideo.prewarm(videoQuery(record,track,c),videoReference(record,track),c.currentPosition)
+                    }
+                }
+            } else musicVideo.cancelPrewarm()
+        }
         if(c.shuffleModeEnabled || c.mediaItemCount==0)smartShuffle=false
         shuffle=c.shuffleModeEnabled; repeat=c.repeatMode!=Player.REPEAT_MODE_OFF; repeatOne=c.repeatMode==Player.REPEAT_MODE_ONE
     }
@@ -2755,6 +2890,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         remoteQueueTracks = record.tracks
         remoteLyrics = null
         nativeTimedLyrics = emptyList()
+        pinnedPlayerLyrics=null
         richLyricsJob?.cancel()
         richLyricsTrackId=null
         richLyrics=null
@@ -2792,6 +2928,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
             }
         }
         message = null
+        musicVideo.close()
         val startIndex = index.coerceIn(0,items.lastIndex)
         dismissingPlayback=false
         currentRecord=record
@@ -2822,6 +2959,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         playbackPitch=pitch.coerceIn(.75f,1.25f)
         prefs.edit().putFloat("audio_speed",playbackSpeed).putFloat("audio_pitch",playbackPitch).apply()
         controller?.setPlaybackParameters(androidx.media3.common.PlaybackParameters(playbackSpeed,playbackPitch))
+        musicVideo.setSpeed(playbackSpeed)
     }
 
     fun startSleepTimer(minutes:Int) {
@@ -2836,6 +2974,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
                 if(sleepSeconds<=0) break
                 delay(1000)
             }
+            musicVideo.pause()
             controller?.pause()
             playing=false; buffering=false
             message="Sleep timer ended"
@@ -2846,11 +2985,13 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         // Stop actual audio, cancel deferred queue/lyrics work and prevent
         // a dismissed session from being restored on a future launch.
         dismissingPlayback=true
+        musicVideo.close()
         pendingPlay?.cancel();pendingPlay=null
         playbackExtrasJob?.cancel();playbackExtrasGeneration++;playbackExtrasTrackId=null
         queueGeneration++;queueEndpoint=null;queueVideoId=null
         remoteQueueTracks=emptyList();remoteQueueContinuation=null;remoteQueueLoading=false;remoteQueueError=null
         removedQueueIds.clear()
+        pinnedPlayerLyrics=null
         richLyricsJob?.cancel();richLyricsGeneration++;richLyricsTrackId=null;richLyrics=null;richLyricsLoading=false
         syncedJob?.cancel();syncedTrackId=null;syncedLyrics=emptyList();syncedLoading=false
         transcriptJob?.cancel();transcriptTrackId=null;remoteTranscript=emptyList();remoteTranscriptLoading=false
@@ -2866,6 +3007,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
 
     fun showPlayer() { if(currentRecord!=null && screen!=Screen.PLAYER) { playerOrigin=screen; screen=Screen.PLAYER } }
     fun toggle() {
+        if(musicVideo.isOpen) { musicVideo.toggle();sync();return }
         if(controller==null) {
             val revision=youtubeAccountRevision
             controllerReadyAction={if(revision==youtubeAccountRevision && currentRecord!=null)toggle()}
@@ -2886,22 +3028,31 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     fun seek(fraction:Float) {
         if(duration<=0)return
         val to=(fraction.coerceIn(0f,1f)*duration).toLong()
-        controller?.seekTo(to);sync()
+        if(musicVideo.isOpen) musicVideo.seekTo(to) else controller?.seekTo(to)
+        sync()
     }
     fun next() {
+        val resume=leaveMusicVideoForSong()
         controller?.let {
             if(it.hasNextMediaItem()) it.seekToNextMediaItem() else it.seekTo(0,0)
             if(it.playbackState==Player.STATE_IDLE) { it.prepare(); it.play() }
+            if(resume) it.play()
         }; sync()
     }
     fun previous() {
+        if(musicVideo.isOpen && musicVideo.positionMs>3000) { musicVideo.seekTo(0L);sync();return }
+        if(musicVideo.isOpen) { previousSong();return }
         controller?.let {
             val at=SourceUpgradeBridge.current.value?.takeIf { b -> b.trackId==it.currentMediaItem?.mediaId }?.positionMs ?: it.currentPosition
             if(at>3000)it.seekTo(0) else if(it.hasPreviousMediaItem())it.seekToPreviousMediaItem() else it.seekTo(0)
         };sync()
     }
     internal fun previousSong() {
-        controller?.let { if(it.hasPreviousMediaItem())it.seekToPreviousMediaItem() else it.seekTo(0) }
+        val resume=leaveMusicVideoForSong()
+        controller?.let {
+            if(it.hasPreviousMediaItem())it.seekToPreviousMediaItem() else it.seekTo(0)
+            if(resume) it.play()
+        }
         sync()
     }
     fun toggleShuffle() { setShuffleChoice(if(shuffleChoice==ShuffleChoice.OFF)ShuffleChoice.RANDOM else ShuffleChoice.OFF) }
@@ -3063,6 +3214,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     }.getOrDefault(emptyList())
     override fun onCleared() {
         stopDeviceIndex(clear=true)
+        musicVideo.close()
         historyStore.unobserve(historyListener)
         soundPrefs.unregisterOnSharedPreferenceChangeListener(soundPrefsListener)
         deviceEqMonitor.unobserve(deviceEqObserver)

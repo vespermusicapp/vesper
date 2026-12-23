@@ -413,7 +413,7 @@ private class RemoteMediaSource(
 
 /** All remote URLs are checked before opening. Account credentials never travel to the CDN. */
 @UnstableApi
-private class ValidatedHttpSource(
+internal class ValidatedHttpSource(
     private val upstream: DataSource,
     private val headers: Map<String, String>,
     private val hls: Boolean,

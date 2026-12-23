@@ -175,4 +175,8 @@
     <string name="ui_repeat_one">Repeat one</string>
     <string name="ui_repeat_all">Repeat all</string>
     <string name="ui_repeat_off">Repeat off</string>
+    <string name="ui_play_music_video">Play music video</string>
+    <string name="ui_back_to_audio">Back to audio</string>
+    <string name="ui_finding_music_video">Finding music video</string>
+    <string name="ui_music_video">Music video</string>
 </resources>

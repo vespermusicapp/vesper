@@ -12,6 +12,7 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
@@ -80,17 +81,28 @@ internal fun activeSungCue(cues:List<YouTubeTranscriptCue>,position:Long):Int {
 }
 
 @Composable
-internal fun PlayerLyrics(m:RoomModel, modifier:Modifier=Modifier,visible:Boolean=true,focused:Boolean=false,immersive:Boolean=false,onExpand:()->Unit={}) {
+internal fun PlayerLyrics(m:RoomModel, modifier:Modifier=Modifier,visible:Boolean=true,focused:Boolean=false,immersive:Boolean=false,
+    videoCaption:Boolean=false,compactVideo:Boolean=false,centeredVideoOverlay:Boolean=false,onExpand:()->Unit={}) {
     val record=m.currentRecord ?: return
     val track=record.tracks.getOrNull(m.trackIndex) ?: return
-    val text=m.lyricsFor(track.id).orEmpty()
-    val fallback=m.captionsFor(track.id)
-    val candidate=m.wordLyricsFor(track.id)
-    val rich=candidate?.takeIf { it.hasWordTiming || fallback.isEmpty() || m.timingSource(track.id)=="YouTube captions" }
-    val cues=remember(rich,fallback) { rich?.cues ?: fallback }
+    val document=m.playerLyricDocument(track.id)
+    val original=document.rich
+    val originalCues=document.cues
+    val videoMode=m.musicVideo.isOpen && m.musicVideo.trackId==track.id
+    val alignment=m.musicVideo.alignment.takeIf{videoMode}
+    val audioDuration=m.lyricAudioDuration()
+    val videoDuration=m.duration.takeIf{videoMode} ?: 0L
+    // Build a video-native TTML/LRC-equivalent document once per change of alignment, not per frame.
+    val videoLyrics=remember(original,originalCues,alignment,audioDuration,videoDuration) {
+        alignment?.let{retimeVideoLyrics(original,originalCues,it,audioDuration,videoDuration)}
+    }
+    val rich=if(videoMode)videoLyrics?.rich else original
+    val cues=if(videoMode)videoLyrics?.cues.orEmpty() else originalCues
+    val videoUnaligned=videoMode && originalCues.isNotEmpty() && cues.isEmpty()
     val timed=cues.isNotEmpty()
+    val text=remember(document){document.untimedText}
     val clock=remember(track.id) { mutableLongStateOf(m.lyricClock(track.id)) }
-    LaunchedEffect(track.id,visible,timed,m.playing,m.buffering,rich?.hasWordTiming) {
+    LaunchedEffect(track.id,visible,timed,m.playing,m.buffering,rich?.hasWordTiming,videoMode) {
         if(visible && timed && m.playing && !m.buffering) {
             while(true) {
                 withFrameNanos { }
@@ -98,8 +110,18 @@ internal fun PlayerLyrics(m:RoomModel, modifier:Modifier=Modifier,visible:Boolea
             }
         } else clock.longValue=m.lyricClock(track.id)
     }
-    LaunchedEffect(m.position,visible) {
+    LaunchedEffect(m.position,visible,videoMode,alignment) {
         if(visible)clock.longValue=m.lyricClock(track.id)
+    }
+    val appearance=if(compactVideo)m.lyricsAppearance.copy(size=(m.lyricsAppearance.size*.80f).toInt().coerceAtLeast(18))
+        else m.lyricsAppearance
+    // The video ticker never substitutes another lyric document or shows a stale line in an instrumental gap.
+    if(videoCaption) {
+        if(timed)CurrentLyricViewport(cues,rich,clock,modifier,appearance)
+        else if(videoUnaligned && m.musicVideo.aligning)Box(modifier,contentAlignment=Alignment.Center) {
+            Text("Synchronizing video lyrics…",color=Muted,fontSize=12.sp,textAlign=TextAlign.Center)
+        }
+        return
     }
     var offlineConfirm by remember(track.id){mutableStateOf(false)}
     if(offlineConfirm)AlertDialog(onDismissRequest={offlineConfirm=false},title={Text("Keep lyrics offline?")},
@@ -115,8 +137,10 @@ internal fun PlayerLyrics(m:RoomModel, modifier:Modifier=Modifier,visible:Boolea
     val context=LocalContext.current
     val shareSelection:(List<YouTubeTranscriptCue>,Boolean)->Unit={ chosen,includeText ->
         val start=chosen.firstOrNull()?.startOffsetMs ?: 0L
-        val link=track.id.removePrefix("yt-track-").takeIf{track.isRemoteTrack && it.matches(Regex("[A-Za-z0-9_-]{11}"))}
-            ?.let{"https://music.youtube.com/watch?v=$it&t=${start/1000}s"}
+        val videoId=m.musicVideo.videoId?.takeIf{videoMode && it.matches(Regex("[A-Za-z0-9_-]{11}"))}
+        val link=if(videoId!=null)"https://www.youtube.com/watch?v=$videoId&t=${start/1000}s"
+            else track.id.removePrefix("yt-track-").takeIf{!videoMode && track.isRemoteTrack && it.matches(Regex("[A-Za-z0-9_-]{11}"))}
+                ?.let{"https://music.youtube.com/watch?v=$it&t=${start/1000}s"}
         val payload=buildString {
             append(track.title);append(" · ");append(track.artist ?: record.artist)
             if(includeText && chosen.isNotEmpty()){append("\n\n");append(chosen.joinToString("\n"){it.text})}
@@ -128,22 +152,22 @@ internal fun PlayerLyrics(m:RoomModel, modifier:Modifier=Modifier,visible:Boolea
     }
     val loading=m.lyricsLoadingFor(track.id) || m.captionsLoadingFor(track.id) ||
         m.syncedLoadingFor(track.id) || m.wordLyricsLoadingFor(track.id)
-    val appearance=m.lyricsAppearance
     val fontSize=appearance.size
     Box(modifier) {
-        key(track.id,timed) {
+        key(track.id,timed,videoMode) {
             when {
                 timed && immersive -> ImmersiveLyricViewport(cues,rich,clock,focused,Modifier.fillMaxSize(),appearance,shareSelection,offlineControls) { cue ->
-                    if(m.duration>0)m.seek((cue.startOffsetMs.toFloat()/m.duration).coerceIn(0f,1f))
+                    m.seekLyricTime(cue.startOffsetMs)
                 }
                 timed -> if(focused) {
                     CurrentLyricViewport(cues,rich,clock,Modifier.fillMaxSize(),appearance)
-                } else TimedLyricViewport(cues,clock,Modifier.fillMaxSize(),appearance,rich,onShare=shareSelection,offlineControls=offlineControls) { cue ->
-                    if(m.duration>0)m.seek((cue.startOffsetMs.toFloat()/m.duration).coerceIn(0f,1f))
+                } else TimedLyricViewport(cues,clock,Modifier.fillMaxSize(),appearance,rich,centeredVideoOverlay=centeredVideoOverlay,
+                    onShare=shareSelection,offlineControls=offlineControls) { cue ->
+                    m.seekLyricTime(cue.startOffsetMs)
                 }
                 focused && text.isNotBlank() -> Column(Modifier.align(Alignment.Center).padding(16.dp),
                     horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                    Text("Lyrics are not synchronized",color=Ink,fontSize=22.sp,textAlign=TextAlign.Center,fontWeight=FontWeight.SemiBold)
+                    Text(if(videoUnaligned && m.musicVideo.aligning)"Synchronizing video lyrics…" else "Lyrics are not synchronized",color=Ink,fontSize=22.sp,textAlign=TextAlign.Center,fontWeight=FontWeight.SemiBold)
                     Text("Open full lyrics to read along.",color=Muted,fontSize=13.sp,textAlign=TextAlign.Center)
                     GlassActionButton(onClick=onExpand){Text("View lyrics")}
                 }
@@ -151,6 +175,10 @@ internal fun PlayerLyrics(m:RoomModel, modifier:Modifier=Modifier,visible:Boolea
                     val lines=remember(text) { text.lineSequence().map(String::trim).filter(String::isNotBlank).toList() }
                     LazyColumn(Modifier.fillMaxSize().lyricEdges(),contentPadding=PaddingValues(top=20.dp,bottom=36.dp),
                         verticalArrangement=Arrangement.spacedBy(19.dp)) {
+                        if(videoUnaligned && originalCues.isNotEmpty())item {
+                            Text(if(m.musicVideo.aligning)"Synchronizing video lyrics…" else "Video timing could not be verified",
+                                color=Muted,fontSize=13.sp,modifier=Modifier.fillMaxWidth(),textAlign=TextAlign.Center)
+                        }
                         itemsIndexed(lines) { _,line ->
                             Text(line,color=Ink.copy(alpha=.88f),fontSize=fontSize.sp,lineHeight=(fontSize+6).sp,
                                 fontWeight=FontWeight.Bold,fontFamily=appearance.font.family,
@@ -240,11 +268,21 @@ private fun CurrentLyricViewport(cues:List<YouTubeTranscriptCue>,rich:RichLyrics
     }
 }
 
+/** Lazy list item offsets and viewportStart are in the same coordinate system.
+ * Account for content padding and the measured line height, not just the item top. */
+internal fun videoLyricCenterDelta(itemOffset:Int,itemHeight:Int,viewportStart:Int,viewportEnd:Int):Float {
+    val height=(viewportEnd-viewportStart).coerceAtLeast(0)
+    if(height<=0)return 0f
+    val target=if(itemHeight>=height)viewportStart.toFloat()
+        else viewportStart+height*.48f-itemHeight*.5f
+    return itemOffset-target
+}
+
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
 private fun TimedLyricViewport(cues:List<YouTubeTranscriptCue>,position:State<Long>,modifier:Modifier,appearance:LyricsAppearance,
     rich:RichLyrics?,initiallyAnchored:Boolean=false,sharedRow:@Composable (Int)->Modifier={Modifier},
-    onShare:(List<YouTubeTranscriptCue>,Boolean)->Unit, offlineControls:@Composable ()->Unit, onSeek:(YouTubeTranscriptCue)->Unit) {
+    centeredVideoOverlay:Boolean=false,onShare:(List<YouTubeTranscriptCue>,Boolean)->Unit, offlineControls:@Composable ()->Unit, onSeek:(YouTubeTranscriptCue)->Unit) {
     val fontSize=appearance.size
     val alignment=appearance.alignment.resolve(false)
     val highlight=appearance.highlight.color(Ink,Accent)
@@ -274,9 +312,25 @@ private fun TimedLyricViewport(cues:List<YouTubeTranscriptCue>,position:State<Lo
             initialFirstVisibleItemIndex=initialIndex,
             initialFirstVisibleItemScrollOffset=0)
         var firstFollow by remember { mutableStateOf(true) }
-        LaunchedEffect(anchor,following,topOffset,cues) {
+        LaunchedEffect(anchor,following,topOffset,cues,centeredVideoOverlay) {
             if(following) {
-                if(firstFollow) {
+                if(centeredVideoOverlay) {
+                    var item=state.layoutInfo.visibleItemsInfo.firstOrNull{it.index==initialIndex}
+                    if(firstFollow || item==null) {
+                        if(firstFollow)state.scrollToItem(initialIndex)
+                        else state.animateScrollToItem(initialIndex)
+                        item=state.layoutInfo.visibleItemsInfo.firstOrNull{it.index==initialIndex}
+                    }
+                    if(item!=null) {
+                        val info=state.layoutInfo
+                        val delta=videoLyricCenterDelta(item.offset,item.size,info.viewportStartOffset,info.viewportEndOffset)
+                        if(kotlin.math.abs(delta)>1f) {
+                            if(firstFollow)state.scrollBy(delta)
+                            else state.animateScrollBy(delta,tween(460,easing=FastOutSlowInEasing))
+                        }
+                    }
+                    firstFollow=false
+                } else if(firstFollow) {
                     firstFollow=false
                     state.scrollToItem(initialIndex,-topOffset)
                 } else {
@@ -286,19 +340,31 @@ private fun TimedLyricViewport(cues:List<YouTubeTranscriptCue>,position:State<Lo
                 }
             }
         }
+        // A brief manual browse should not leave the video lyric ticker permanently behind.
+        LaunchedEffect(centeredVideoOverlay,following,state.isScrollInProgress,selection) {
+            if(centeredVideoOverlay && !following && !state.isScrollInProgress && selection.isEmpty()) {
+                kotlinx.coroutines.delay(3500)
+                following=true
+            }
+        }
         LazyColumn(Modifier.fillMaxSize().lyricEdges().nestedScroll(gesture),state=state,
-            contentPadding=PaddingValues(top=20.dp,bottom=maxHeight*.65f),
-            verticalArrangement=Arrangement.spacedBy(21.dp)) {
+            contentPadding=if(centeredVideoOverlay)PaddingValues(top=maxHeight*.48f,bottom=maxHeight*.56f)
+                else PaddingValues(top=20.dp,bottom=maxHeight*.65f),
+            verticalArrangement=Arrangement.spacedBy(if(centeredVideoOverlay)13.dp else 21.dp)) {
             itemsIndexed(cues,key={i,cue->"${cue.startOffsetMs}-$i"}) { i,cue ->
                 val selected=i==active
-                val mutedColor=Ink.copy(alpha=if(i<anchor).30f else .42f)
+                val mutedColor=Ink.copy(alpha=if(centeredVideoOverlay) {
+                    when(kotlin.math.abs(i-anchor)) {0->.42f;1->if(i<anchor).27f else .38f;else->.18f}
+                } else if(i<anchor).30f else .42f)
                 // Manual browsing only pauses automatic scrolling. The playback clock
                 // remains the sole source of emphasis, including during a user's drag.
                 val animatedColor by animateColorAsState(if(selected)highlight else mutedColor,
                     tween(340),label="lyric emphasis")
                 // Clear immediately when no vocal interval is active.
                 val color=if(i in selection)highlight else if(active<0)mutedColor else animatedColor
-                val blur by animateDpAsState(if(selected || selection.isNotEmpty())0.dp else appearance.blur.dp,tween(340),label="lyric focus")
+                val distance=kotlin.math.abs(i-anchor)
+                val softness=appearance.blur*if(centeredVideoOverlay && distance>1)1.7f else 1f
+                val blur by animateDpAsState(if(selected || selection.isNotEmpty())0.dp else softness.dp,tween(340),label="lyric focus")
                 val line=rich?.lines?.getOrNull(i)
                 Column(Modifier.fillMaxWidth().then(sharedRow(i)).clip(RoundedCornerShape(12.dp))
                     .background(if(i in selection)Ink.copy(alpha=.12f) else Color.Transparent)

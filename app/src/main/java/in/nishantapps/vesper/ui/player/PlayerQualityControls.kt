@@ -221,7 +221,7 @@ internal fun rememberSmoothProgress(trackId:String,m:RoomModel):State<Float> {
 }
 
 @Composable
-internal fun SmoothPlayerSeek(trackId:String,m:RoomModel,progress:State<Float>,onSeek:(Float)->Unit) {
+internal fun SmoothPlayerSeek(trackId:String,m:RoomModel,progress:State<Float>,onSeek:(Float)->Unit,compact:Boolean=false) {
     var dragging by remember(trackId){mutableStateOf(false)}
     var draft by remember(trackId){mutableFloatStateOf(0f)}
     var pending by remember(trackId){mutableStateOf<Float?>(null)}
@@ -236,7 +236,7 @@ internal fun SmoothPlayerSeek(trackId:String,m:RoomModel,progress:State<Float>,o
     LiquidGlassSeekBar(value=if(dragging)draft else pending ?: progress.value,
         onValueChange={pending=null;dragging=true;draft=it},
         onValueChangeFinished={if(dragging){pending=draft;onSeek(draft)};dragging=false},
-        enabled=m.duration>0,modifier=Modifier.fillMaxWidth())
+        enabled=m.duration>0,modifier=Modifier.fillMaxWidth(),compact=compact)
     val preview=if(dragging)draft else pending
     Row(Modifier.fillMaxWidth().height(22.dp),verticalAlignment=Alignment.CenterVertically,
         horizontalArrangement=Arrangement.SpaceBetween) {

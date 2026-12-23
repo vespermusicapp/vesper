@@ -10,6 +10,7 @@ import `in`.nishantapps.vesper.data.downloads.qualityProfile
 import `in`.nishantapps.vesper.data.downloads.TrackQualityProfile
 import `in`.nishantapps.vesper.playback.*
 import `in`.nishantapps.vesper.playback.lyrics.*
+import `in`.nishantapps.vesper.playback.video.*
 import `in`.nishantapps.vesper.ui.home.*
 
 import android.content.Context
@@ -496,6 +497,56 @@ class InnerTubeClient(context: Context) {
                 error, (error as? CatalogHttpException)?.status)
             throw error
         }
+    }
+
+    /** Plain YouTube video search. Never sends account credentials. */
+    internal fun searchVideos(query: String): List<VideoCandidate> {
+        val version = com.metrolist.innertubex.models.YouTubeClient.WEB.clientVersion
+        // The params value limits results to videos. English keeps counts and channel text in one predictable format.
+        val client = JSONObject().put("clientName", "WEB").put("clientVersion", version)
+            .put("hl", "en").put("gl", country)
+        return parseVideoSearch(JSONObject(request(
+            "https://www.youtube.com/youtubei/v1/search?prettyPrint=false",
+            JSONObject().put("context", JSONObject().put("client", client)).put("query", query).put("params", "EgIQAQ%3D%3D"),
+            mapOf("X-YouTube-Client-Name" to "1", "X-YouTube-Client-Version" to version)
+        )))
+    }
+
+    @Volatile private var videoVisitor: String? = null
+
+    /**
+     * Anonymous player request for a music video, also used while an account is connected.
+     * YouTube answers "confirm you're not a bot" unless the request carries visitor data.
+     */
+    internal fun musicVideoStreams(videoId: String): MusicVideoStreams {
+        if (!videoId.matches(Regex("[A-Za-z0-9_-]{11}"))) throw MusicVideoUnavailable("Invalid video ID.")
+        val saved = videoVisitor
+        val first = musicVideoDocument(videoId, saved ?: newVideoVisitor())
+        val denial = playbackAccessFailure(first) ?: return parseMusicVideoStreams(videoId, first)
+        // An old visitor can be rejected; a new one that was just issued will not improve on a second try.
+        if (saved == null || denial.first != "login_required") throw MusicVideoUnavailable("This video is not available.")
+        val second = musicVideoDocument(videoId, newVideoVisitor())
+        if (playbackAccessFailure(second) != null) throw MusicVideoUnavailable("This video is not available.")
+        return parseMusicVideoStreams(videoId, second)
+    }
+
+    private fun musicVideoDocument(videoId: String, visitor: String) = JSONObject(request(
+        "https://www.youtube.com/youtubei/v1/player?prettyPrint=false",
+        buildNativePlayerBody(VisionOsPlayer, videoId, "en", country, visitor),
+        nativePlayerHeaders(VisionOsPlayer, visitor), VisionOsPlayer.userAgent
+    ))
+
+    private fun newVideoVisitor(): String {
+        val client = JSONObject().put("clientName", VisionOsPlayer.clientName)
+            .put("clientVersion", VisionOsPlayer.clientVersion).put("hl", "en").put("gl", country)
+        val visitor = JSONObject(request(
+            "https://www.youtube.com/youtubei/v1/visitor_id?prettyPrint=false",
+            JSONObject().put("context", JSONObject().put("client", client)),
+            nativePlayerHeaders(VisionOsPlayer), VisionOsPlayer.userAgent
+        )).optJSONObject("responseContext")?.optString("visitorData").orEmpty()
+        if (visitor.isBlank()) throw IOException("YouTube did not start a video session.")
+        videoVisitor = visitor
+        return visitor
     }
 
     private fun playerDocument(videoId: String): JSONObject {

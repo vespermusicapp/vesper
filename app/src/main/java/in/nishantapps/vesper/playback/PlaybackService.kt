@@ -9,6 +9,10 @@ import `in`.nishantapps.vesper.data.lossless.LosslessTag
 import kotlinx.coroutines.cancel
 import `in`.nishantapps.vesper.playback.history.*
 import `in`.nishantapps.vesper.playback.audio.*
+import `in`.nishantapps.vesper.playback.video.LiveFingerprintSink
+import `in`.nishantapps.vesper.playback.video.LiveFingerprintKey
+import `in`.nishantapps.vesper.playback.video.LiveFingerprintBinding
+import `in`.nishantapps.vesper.playback.video.LivePlaybackFingerprints
 import `in`.nishantapps.vesper.playback.insights.PlaybackInsights
 import `in`.nishantapps.vesper.widget.WidgetUpdates
 import kotlinx.coroutines.flow.collect
@@ -399,7 +403,7 @@ class PlaybackService : MediaSessionService() {
                 .setAudioProcessors(arrayOf(PulseProcessor(analyze={AudioPulse.visualsVisible}){pulses.sample(incoming,it)},ToneProcessor(eqStore.effective(eqMonitor.snapshot)).also{tone->toneProcessors.add(tone);if(!incoming)primaryTones.add(tone)}))
                 .setEnableFloatOutput(false)
                 .setEnableAudioTrackPlaybackParams(false)
-                .build()
+                .build().let{sink->if(incoming)sink else LiveFingerprintSink(sink)}
         }
         val youtube = InnerTubeClient(applicationContext)
         val provider = InnerTubeXAudioProvider(youtube)
@@ -562,6 +566,18 @@ class PlaybackService : MediaSessionService() {
             override fun onEvents(player: androidx.media3.common.Player, events: androidx.media3.common.Player.Events) {
                 publishActiveAudioQuality(player)
                 val id=player.currentMediaItem?.mediaId
+                val itemScope=player.currentMediaItem?.mediaMetadata?.extras?.getString("vesper.scope")
+                val active=ActiveAudioQuality.current.value?.takeIf{it.trackId==id}
+                val liveChoice=when {
+                    active?.origin==PlaybackOrigin.MONOCHROME -> StreamChoice.LOSSLESS
+                    active?.selection==com.metrolist.innertubex.extraction.AudioQuality.HIGH -> StreamChoice.LARGE
+                    active?.selection==com.metrolist.innertubex.extraction.AudioQuality.MP4 -> StreamChoice.AAC
+                    else -> StreamChoice.SMALL
+                }
+                LivePlaybackFingerprints.bind(if(id!=null && id.startsWith("yt-track-") && itemScope!=null &&
+                    player.isPlaying && !crossfade.sourceUpgradeActive) LiveFingerprintBinding(
+                        LiveFingerprintKey(itemScope,id,liveChoice.name),player.currentPosition,
+                        android.os.SystemClock.elapsedRealtime(),player.playbackParameters.speed) else null)
                 resetUpgradeBudget(id?.let { it to player.currentMediaItemIndex })
                 if(id!=null && player.isPlaying && MonochromeMatchLog.hasMatch(id) &&
                     manualQualityKey!=(id to player.currentMediaItemIndex) &&
@@ -720,6 +736,8 @@ class PlaybackService : MediaSessionService() {
         debugHapticJob?.cancel()
         debugHaptics?.close()
         debugHaptics=null
+        LivePlaybackFingerprints.bind(null)
+        LivePlaybackFingerprints.stop()
         crossfade.release()
         session?.let { insights.sample(it.player);lastPlayback.save(it.player); WidgetUpdates.publish(applicationContext,it.player,stopped=true); it.player.release(); it.release() }
         session = null

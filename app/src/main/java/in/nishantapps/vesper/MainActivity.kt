@@ -111,6 +111,7 @@ class MainActivity : ComponentActivity() {
     private val updates by viewModels<UpdateController>()
     private var widgetOpen by mutableStateOf(false)
     private var firstUiFrame=false
+    private var normalCutoutMode:Int?=null
     private var renewalJob:kotlinx.coroutines.Job?=null
     private var mcpStartupJob: kotlinx.coroutines.Job? = null
 
@@ -135,7 +136,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         StartupTiming.mark("activity_create")
         enableEdgeToEdge()
-        hideStatusBar()
+        if(android.os.Build.VERSION.SDK_INT>=28)normalCutoutMode=window.attributes.layoutInDisplayCutoutMode
+        updateVideoSystemBars(savedInstanceState!=null && room.musicVideo.isOpen && room.screen==Screen.PLAYER)
         handleWidgetIntent(intent)
         setContent {
             // Draw the lightweight logo first; compose Home behind it on the next frame.
@@ -164,6 +166,19 @@ class MainActivity : ComponentActivity() {
                 }
                 LaunchedEffect(widgetOpen,room.currentRecord) {
                     if(widgetOpen){room.showPlayer();widgetOpen=false}
+                }
+            }
+            // Music video uses the landscape canvas on phones. Tablets, multi-window and
+            // devices that ignore orientation requests still get the responsive video layout.
+            LaunchedEffect(room.musicVideo.isOpen,room.screen) {
+                val landscape=android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                val videoFullscreen=room.musicVideo.isOpen && room.screen==Screen.PLAYER
+                updateVideoSystemBars(videoFullscreen)
+                val phone=resources.configuration.smallestScreenWidthDp in 1..599
+                if(videoFullscreen && phone && !isInMultiWindowMode) {
+                    if(requestedOrientation!=landscape)requestedOrientation=landscape
+                } else if(requestedOrientation==landscape) {
+                    requestedOrientation=android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                 }
             }
             LaunchedEffect(mountHome,showLogo) {
@@ -215,20 +230,37 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         renewalJob?.cancel();renewalJob=null
+        // Rotation recreates the screen but keeps the video.
+        if(!isChangingConfigurations)room.leaveMusicVideoForBackground()
         room.setUiVisible(false)
         super.onStop()
     }
 
-    private fun hideStatusBar() {
+    private fun updateVideoSystemBars(fullscreen:Boolean) {
+        if(android.os.Build.VERSION.SDK_INT>=28) {
+            val params=window.attributes
+            val mode=if(fullscreen) {
+                if(android.os.Build.VERSION.SDK_INT>=30)android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                else android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            } else normalCutoutMode ?: params.layoutInDisplayCutoutMode
+            if(params.layoutInDisplayCutoutMode!=mode) {
+                params.layoutInDisplayCutoutMode=mode
+                window.attributes=params
+            }
+        }
         WindowCompat.getInsetsController(window, window.decorView).apply {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            hide(WindowInsetsCompat.Type.statusBars())
+            if(fullscreen)hide(WindowInsetsCompat.Type.systemBars())
+            else {
+                show(WindowInsetsCompat.Type.navigationBars())
+                hide(WindowInsetsCompat.Type.statusBars())
+            }
         }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) hideStatusBar()
+        if(hasFocus)updateVideoSystemBars(room.musicVideo.isOpen && room.screen==Screen.PLAYER)
     }
 }
 @Composable
@@ -668,7 +700,11 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
                     // Album artwork stays visible, but fades into the shared fluid instead of
                     // replacing it with a separate opaque background.
                     if(route==Screen.ALBUM && backdrop != null) AlbumBackdrop(backdrop,artHandoff,transparentBody=true)
-                    Column(Modifier.fillMaxSize().windowInsetsPadding(when { detail -> WindowInsets.safeDrawing; route==Screen.SETTINGS -> settingsInsets; else -> feedInsets })) {
+                    // The video draws behind all insets; its own controls and lyric
+                    // text handle the cutout separately from the picture.
+                    val fullscreenVideo=route==Screen.PLAYER && m.musicVideo.isOpen
+                    Column(Modifier.fillMaxSize().then(if(fullscreenVideo)Modifier else
+                        Modifier.windowInsetsPadding(when { detail -> WindowInsets.safeDrawing; route==Screen.SETTINGS -> settingsInsets; else -> feedInsets }))) {
                         Box(Modifier.weight(1f).then(if (!detail) Modifier.nestedScroll(headerScroll) else Modifier)) {
                             val nativeContent: @Composable () -> Unit = {
                             val customRoute = route.uiRoute()
@@ -710,7 +746,7 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
                                             resizeMode=SharedTransitionScope.ResizeMode.ScaleToBounds(),
                                             enter=fadeIn(tween(220)),exit=fadeOut(tween(220)))
                                     }
-                                    PlayerScreen(m,more=::openPlayerSheet,artHandoff=handoff,metadataHandoff=metadata,qualitySheetOpen=sheet=="Playback quality")
+                                    PlayerScreen(m,more=::openPlayerSheet,artHandoff=handoff,metadataHandoff=metadata,qualitySheetOpen=sheet!=null || m.songMenu!=null || m.qualityDetails!=null)
                                 }
                                 Screen.SETTINGS -> SettingsScreen(m,settingsScrolls,topClearance,chromeClearance,
                                     currentCategory=settingsCategory,onCategory={settingsCategory=it},
