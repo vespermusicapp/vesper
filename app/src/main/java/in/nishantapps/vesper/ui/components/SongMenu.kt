@@ -99,6 +99,13 @@ internal fun SongMenuContent(m:RoomModel,target:SongMenuTarget,dismiss:()->Unit,
             SongAction(SongMenuIcons.QueueAdd,"Add to queue") { dismiss();m.enqueueSong(target,false) }
             SongMenuGap()
             SongAction(if(liked)SongMenuIcons.Saved else SongMenuIcons.Save,if(liked)"Remove from library" else "Save to library") { m.toggleLike(song);dismiss() }
+            if(target.record.isNativePlaylist && m.nativePlaylists.any { playlist ->
+                    playlist.id==target.record.id && playlist.tracks.any { it.id==target.track.id }
+                }) {
+                SongAction(RecordIcons.Close,"Remove from this playlist") {
+                    m.removePlaylistSong(target.record.id,target.track.id);dismiss()
+                }
+            }
             if(FeatureFlags.DOWNLOADS) {
                 val downloaded=song.id in m.downloadedIds || song.id in m.downloadedSourceIds
                 if(downloaded) {
@@ -233,7 +240,7 @@ private fun SongMenuGap() {
 }
 
 @Composable
-private fun SongHeaderIcon(icon:ImageVector,label:String,tint:Color,action:()->Unit) {
+internal fun SongHeaderIcon(icon:ImageVector,label:String,tint:Color,action:()->Unit) {
     val interaction=remember{MutableInteractionSource()}
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if(pressed).88f else 1f,spring(dampingRatio=.8f,stiffness=500f),label="menu header press")
@@ -270,7 +277,7 @@ private fun SongShortcut(icon:ImageVector,label:String,modifier:Modifier=Modifie
 }
 
 @Composable
-private fun SongAction(icon:ImageVector,label:String,enabled:Boolean=true,trailing:(@Composable ()->Unit)?=null,
+internal fun SongAction(icon:ImageVector,label:String,enabled:Boolean=true,trailing:(@Composable ()->Unit)?=null,
     destructive:Boolean=false,action:()->Unit) {
     val interaction=remember{MutableInteractionSource()}
     val pressed by interaction.collectIsPressedAsState()

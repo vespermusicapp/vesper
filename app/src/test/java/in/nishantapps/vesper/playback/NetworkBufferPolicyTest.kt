@@ -10,7 +10,8 @@ class NetworkBufferPolicyTest {
     private fun network(bps:Long?=null,metered:Boolean=false)=BufferNetwork(true,true,metered,bps,now)
     @Test fun validatedFastRouteRetainsQuickStartup() {
         assertEquals(BufferConnection.FAST,p.connection(network(10_000_000),256_000,1f,now))
-        assertEquals(p.primaryBaseline,p.profile(network(10_000_000),remote,1f,now))
+        assertEquals(p.primaryBaseline.copy(startMs=4_000,resumeMs=4_000),
+            p.profile(network(10_000_000),remote,1f,now))
     }
     @Test fun slowRoutePrioritizesRecoveryInsteadOfPreload() {
         val profile=p.profile(network(300_000),remote,1f,now)
@@ -56,10 +57,21 @@ class NetworkBufferPolicyTest {
     }
     @Test fun startupAndRecoveryThresholdsUsePlayoutTime() {
         val profile=p.profile(network(300_000),remote,1f,now)
-        assertTrue(p.start(profile,1_750_000,1f,false))
-        assertFalse(p.start(profile,1_750_000,1f,true))
+        assertFalse(p.start(profile,3_999_000,1f,false))
+        assertTrue(p.start(profile,4_000_000,1f,false))
+        assertFalse(p.start(profile,4_000_000,1f,true))
         assertFalse(p.start(profile,5_000_000,2f,true))
         assertTrue(p.start(profile,10_000_000,2f,true))
+    }
+    @Test fun remotePrimaryBuffersTwoNominalPartsAcrossOnlineProfiles() {
+        for(n in listOf(network(100_000),network(),network(10_000_000))) {
+            val profile=p.profile(n,remote,1f,now)
+            assertTrue(profile.startMs>=4_000)
+            assertTrue(profile.resumeMs>=4_000)
+            assertFalse(p.start(profile,7_999_000,2f,false))
+            assertTrue(p.start(profile,8_000_000,2f,false))
+        }
+        assertEquals(750,p.profile(network(10_000_000),remote,1f,now,secondary=true).startMs)
     }
     @Test fun recoverySmoothingIsAsymmetric() {
         assertEquals(500_000L,p.smooth(8_000_000,500_000))

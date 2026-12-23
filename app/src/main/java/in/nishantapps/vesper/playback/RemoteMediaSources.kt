@@ -151,7 +151,8 @@ private class RemoteMediaSource(
         super.prepareSourceInternal(listener)
         failure = null
         val token = ++generation
-        val choice=(item.localConfiguration?.tag as? StreamChoiceTag)?.choice
+        val choiceTag=item.localConfiguration?.tag as? StreamChoiceTag
+        val choice=choiceTag?.choice
         val saver=DataSaverPolicy.read(context)
         val metered=meteredConnection(context)
         quality=saver.quality(resolvedQuality(context),metered,choice?.quality)
@@ -251,7 +252,26 @@ private class RemoteMediaSource(
                     throw RemoteAudioUnavailable("The music account changed. Select the song again.")
                 val id = item.localConfiguration?.uri?.lastPathSegment
                     ?: throw RemoteAudioUnavailable("Invalid track ID.")
-                runInterruptible { cache.resolve(id,quality) }
+                runInterruptible {
+                    val recovery=choiceTag?.recoveryFrom
+                    if(recovery==null)cache.resolve(id,quality)
+                    else {
+                        // Resolve the normal low-quality rendition. If the provider gives us the
+                        // same or higher bitrate instead, retry the original stream rather than
+                        // presenting a fake quality downgrade. Preserve authorization failures.
+                        val candidate=cache.resolve(id,quality)
+                        if(recovery.accepts(candidate)) {
+                            debugPlayback("quality_recovery_lower_selected")
+                            candidate
+                        } else {
+                            debugPlayback("quality_recovery_no_lower_format")
+                            if(recovery.requireDifferentFormat)
+                                throw RemoteAudioUnavailable("No lower-quality audio format is available.")
+                            quality=recovery.previousQuality
+                            cache.resolve(id,quality)
+                        }
+                    }
+                }
             }
             debugPlayback("transport_resolve_ms="+(SystemClock.elapsedRealtime()-started))
             handler.post {
@@ -425,7 +445,8 @@ private class ValidatedHttpSource(
     } catch (e: RemoteAudioUnavailable) {
         throw e
     } catch (e: IOException) {
-        if (recoveryFailure(e)==RecoveryFailure.TRANSIENT) throw MediaTransientFailure()
+        if (recoveryFailure(e)==RecoveryFailure.TRANSIENT || e is java.io.EOFException ||
+            e.cause is java.io.EOFException) throw MediaTransientFailure()
         throw IOException("Media read failed.")
     }
 }
@@ -461,7 +482,7 @@ private class RangeAudioSource(
         if (remaining == 0L) return C.RESULT_END_OF_INPUT
         if (chunkRemaining == 0L) openChunk(allowRefresh = true)
         val count = upstream!!.read(buffer, offset, min(length.toLong(), chunkRemaining).toInt())
-        if (count == C.RESULT_END_OF_INPUT) throw IOException("Media range ended early.")
+        if (count == C.RESULT_END_OF_INPUT) throw MediaTransientFailure()
         position += count
         remaining -= count
         chunkRemaining -= count
@@ -547,7 +568,7 @@ internal class SabrByteStore(
                 synchronized(monitor) { complete = true; monitor.notifyAll() }
             } catch (e: Exception) {
                 synchronized(monitor) {
-                    if (!closed) failure = if (e is java.net.SocketTimeoutException || e is java.net.ConnectException)
+                    if (!closed) failure = if (recoveryFailure(e)==RecoveryFailure.TRANSIENT)
                         MediaTransientFailure() else IOException("SABR stream ended unexpectedly.")
                     monitor.notifyAll()
                 }
@@ -567,8 +588,12 @@ internal class SabrByteStore(
             try { monitor.wait(250L) } catch (e: InterruptedException) { throw IOException("SABR read cancelled.") }
         }
         if (closed || revision != sessionRevision()) throw IOException("Playback session changed.")
-        failure?.let { throw it }
-        if (available <= position) return@synchronized C.RESULT_END_OF_INPUT
+        // Consume already downloaded contiguous bytes before surfacing a later
+        // chunk failure. Never discard good buffered audio because a future part failed.
+        if (available <= position) {
+            failure?.let { throw it }
+            return@synchronized C.RESULT_END_OF_INPUT
+        }
         val count = min(length.toLong(), available - position).toInt()
         io.seek(position)
         io.readFully(buffer, offset, count)
@@ -603,6 +628,7 @@ private class SabrDataSource(private val store: SabrByteStore, private val conte
         if (length == 0) return 0
         if (remaining == 0L) return C.RESULT_END_OF_INPUT
         val count = store.read(position, buffer, offset, if (remaining < 0) length else min(remaining, length.toLong()).toInt())
+        if (count==C.RESULT_END_OF_INPUT && remaining>0L)throw MediaTransientFailure()
         if (count > 0) {
             position += count
             if (remaining >= 0) remaining -= count

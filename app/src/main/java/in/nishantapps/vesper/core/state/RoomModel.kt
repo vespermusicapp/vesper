@@ -1198,6 +1198,40 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
             .distinctBy { it.id }.take(40)
     }
 
+    /** Add a collection in one Media3 edit, with stable ordering and original track metadata. */
+    internal fun enqueueCollection(record:Record,next:Boolean) {
+        if(record.isDemo || record.tracks.isEmpty()) { message="No songs to add."; return }
+        val c=controller
+        val current=currentRecord
+        if(current==null || (c!=null && c.mediaItemCount==0)) {
+            play(record.copy(tracks=record.tracks.distinctBy { it.id }.take(150)))
+            return
+        }
+        if(c==null || !queueMatches(c,current)) { message="Queue is updating. Try again.";return }
+        val available=(150-current.tracks.size).coerceAtLeast(0)
+        if(available==0) { message="Queue is full (150 tracks).";return }
+        val existing=current.tracks.mapTo(hashSetOf()) { it.id }
+        val candidates=record.tracks.filter { existing.add(it.id) }.map { it.withQueueOrigin(record) }
+        if(candidates.isEmpty()) { message="All songs are already in the queue.";return }
+        val additions=candidates.mapNotNull { track ->
+            playbackItem(app,if(current.isCuratedQueue)current else record,track)?.let { track to it }
+        }.take(available)
+        if(additions.isEmpty()) { message="No playable songs to add.";return }
+        val at=if(next)c.currentMediaItemIndex+1 else current.tracks.size
+        if(at !in 0..current.tracks.size)return
+        if(next)resetSmartShuffle()
+        val added=additions.map { it.first }
+        val updated=current.tracks.toMutableList().apply { addAll(at,added) }
+        if(updateQueue(current,updated) {
+            if(next)c.shuffleModeEnabled=false
+            c.addMediaItems(at,additions.map { it.second })
+        }) {
+            added.forEach { removedQueueIds.remove(it.id) }
+            message=added.size.toString()+(if(added.size==1)" song" else " songs")+
+                (if(next)" queued next" else " added to queue")
+        }
+    }
+
     internal fun enqueueSong(target:SongMenuTarget,next:Boolean) {
         val c=controller ?: run { message="Playback is starting. Try again."; return }
         val song=target.song
@@ -2590,6 +2624,10 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         }
         val bridge=SourceUpgradeBridge.current.value?.takeIf { it.trackId==id && c.playWhenReady }
         playing=c.isPlaying || bridge!=null
+        if(c.playerError==null && c.playbackState==Player.STATE_READY && remotePlaybackError!=null) {
+            if(message==remotePlaybackError)message=null
+            remotePlaybackError=null
+        }
         buffering=bridge==null && c.playWhenReady && c.playbackState==Player.STATE_BUFFERING
         position=(bridge?.positionMs ?: c.currentPosition).coerceAtLeast(0)
         duration=if(c.duration>0) c.duration else (currentRecord?.tracks?.getOrNull(trackIndex)?.seconds ?: 0)*1000L

@@ -59,6 +59,7 @@ internal fun ExtensionManagerContent() {
     var pending by remember{mutableStateOf<InstalledExtension?>(null)}
     var busy by remember{mutableStateOf(false)}
     var error by remember{mutableStateOf<String?>(null)}
+    var runtimeStatus by remember{mutableStateOf<String?>(null)}
     fun run(action:suspend ()->Unit) {
         if(busy)return
         busy=true;error=null
@@ -77,6 +78,19 @@ internal fun ExtensionManagerContent() {
         verticalArrangement=Arrangement.spacedBy(12.dp)) {
         Headline("Extensions",30)
         UiPackControls()
+        ExecutableManagerContent()
+        if (`in`.nishantapps.vesper.BuildConfig.DEBUG) {
+            GlassActionButton({ run {
+                runtimeStatus = "Testing JavaScript engine…"
+                runtimeStatus = try {
+                    if (!ExtensionRuntime.isSupported()) "JavaScript sandbox unavailable on this device."
+                    else if (ExtensionRuntime.smokeTest(context)) "JavaScript engine test passed."
+                    else "JavaScript engine returned an unexpected result."
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) { "JavaScript engine test failed: " + e.javaClass.simpleName }
+            } }, Modifier.fillMaxWidth(), enabled = !busy) { Text("Test JavaScript engine") }
+            runtimeStatus?.let { Text(it, color = Muted, fontSize = 13.sp) }
+        }
         Text("Customize native Vesper components. Extensions are off until you enable them.",color=Muted,fontSize=13.sp)
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
             GlassActionButton({picker.launch(arrayOf("*/*"))},Modifier.weight(1f),enabled=!busy && pending==null){Text("Import file")}

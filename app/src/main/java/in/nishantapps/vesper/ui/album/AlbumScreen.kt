@@ -6,6 +6,8 @@ import `in`.nishantapps.vesper.core.state.*
 import `in`.nishantapps.vesper.data.catalog.*
 import `in`.nishantapps.vesper.ui.components.*
 import `in`.nishantapps.vesper.ui.navigation.*
+import `in`.nishantapps.vesper.ui.playlists.PlaylistSort
+import `in`.nishantapps.vesper.ui.playlists.applyTo
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -130,8 +132,14 @@ private fun Modifier.albumScrollFade(scroll: LazyListState): Modifier =
         }
 
 @Composable
-internal fun AlbumScreen(m:RoomModel,more:(String)->Unit,bottomClearance:Dp) {
+internal fun AlbumScreen(m:RoomModel,more:(String)->Unit,bottomClearance:Dp,playlistSort:PlaylistSort=PlaylistSort.MANUAL) {
     val r=m.selected ?: return
+    val native=r.isNativePlaylist
+    val playlist=if(native)m.nativePlaylists.firstOrNull { it.id==r.id } else null
+    val tracks=remember(r.tracks,playlistSort) { playlistSort.applyTo(r.tracks) }
+    val playbackRecord=if(tracks!=r.tracks)r.copy(tracks=tracks) else r
+    val canDownload=FeatureFlags.DOWNLOADS && r.tracks.isNotEmpty() &&
+        r.remoteKind!=YouTubeKind.ARTIST && (!native || r.hasRemoteTracks)
     val scroll=key(r.id) { rememberLazyListState() }
     LaunchedEffect(r.id,r.tracks,m.youtubeAccountRevision,m.screen) {
         if(m.screen==Screen.ALBUM)m.prefetchAlbumQualities(r)
@@ -142,29 +150,46 @@ internal fun AlbumScreen(m:RoomModel,more:(String)->Unit,bottomClearance:Dp) {
         Row(Modifier.fillMaxWidth().height(53.dp),verticalAlignment=Alignment.CenterVertically) {
             BannerGlassIcon(RecordIcons.Down,"Go back",onClick=m::back)
             Spacer(Modifier.weight(1f))
-            BannerGlassIcon(RecordIcons.More,"More options"){more("Album options")}
+            if(native) {
+                BannerGlassIcon(RecordIcons.Search,"Search and manage playlist"){more("Manage playlist songs")}
+                Spacer(Modifier.width(8.dp))
+            }
+            BannerGlassIcon(RecordIcons.More,"More options"){more(if(native)"Playlist options" else "Album options")}
         }
         Spacer(Modifier.height(if(layout.short)12.dp else if(layout.compact)48.dp else 100.dp))
         Column(verticalArrangement=Arrangement.spacedBy(5.dp)) {
-            Headline(r.title,if(layout.compact || layout.short)28 else 43)
-            Text(r.artist,fontSize=if(layout.compact)14.sp else 18.sp,color=Muted)
+            val titleSize=if(layout.compact || layout.short)28 else 43
+            Text(r.title,color=Ink,fontSize=titleSize.sp,fontWeight=FontWeight.Light,
+                letterSpacing=(-1.6).sp,lineHeight=(titleSize+2).sp,
+                maxLines=if(layout.short)2 else 3,overflow=TextOverflow.Ellipsis)
+            Text(if(native) r.tracks.size.toString()+(if(r.tracks.size==1)" song" else " songs") else r.artist,
+                fontSize=if(layout.compact)14.sp else 18.sp,color=Muted)
+            playlist?.description?.takeIf { !layout.short && it.isNotBlank() }?.let { description ->
+                Text(description,color=Muted,fontSize=13.sp,maxLines=2,overflow=TextOverflow.Ellipsis)
+            }
         }
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val actionCount=if(FeatureFlags.DOWNLOADS && r.tracks.isNotEmpty() && r.remoteKind!=YouTubeKind.ARTIST)4 else 3
+            val actionCount=if(canDownload)4 else 3
             val gap=if(layout.compact)4 else 8
             val actionSize=((maxWidth.value-(actionCount-1)*gap)/actionCount).toInt().coerceIn(32,54)
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                BannerGlassIcon(RecordIcons.Play,"Play album",size=actionSize,selected=true){m.play(r)}
+                BannerGlassIcon(RecordIcons.Play,if(native)"Play playlist" else "Play album",size=actionSize,selected=true){
+                    if(!native || tracks.isNotEmpty())m.play(playbackRecord)
+                    else m.message="Add songs to this playlist first."
+                }
                 Spacer(Modifier.width(if(layout.compact)4.dp else 14.dp))
                 Spacer(Modifier.weight(1f))
                 Row(horizontalArrangement=Arrangement.spacedBy(gap.dp),verticalAlignment=Alignment.CenterVertically) {
-                    if(FeatureFlags.DOWNLOADS && r.tracks.isNotEmpty() && r.remoteKind!=YouTubeKind.ARTIST) {
+                    if(canDownload) {
                         BannerGlassIcon(RecordIcons.Download,"Download collection",size=actionSize){m.downloadCollection(r)}
                     }
-                    BannerGlassIcon(RecordIcons.Heart,"Save record",size=actionSize,selected=r.id in m.liked){m.toggleLike(r)}
-                    BannerGlassIcon(RecordIcons.Shuffle,"Shuffle album",size=actionSize){
-                        r.remoteShuffleEndpoint?.let { m.playRemoteEndpoint(it,r) }
-                            ?: m.play(r,if(r.tracks.size>1)r.tracks.indices.random() else 0,true)
+                    if(native)BannerGlassIcon(RecordIcons.Add,"Add songs",size=actionSize){more("Playlist songs")}
+                    else BannerGlassIcon(RecordIcons.Heart,"Save record",size=actionSize,selected=r.id in m.liked){m.toggleLike(r)}
+                    BannerGlassIcon(RecordIcons.Shuffle,if(native)"Shuffle playlist" else "Shuffle album",size=actionSize){
+                        if(!native || tracks.isNotEmpty()) {
+                            r.remoteShuffleEndpoint?.let { m.playRemoteEndpoint(it,r) }
+                                ?: m.play(playbackRecord,if(tracks.size>1)tracks.indices.random() else 0,true)
+                        } else m.message="Add songs to this playlist first."
                     }
                 }
             }
@@ -180,21 +205,11 @@ internal fun AlbumScreen(m:RoomModel,more:(String)->Unit,bottomClearance:Dp) {
             contentPadding=PaddingValues(bottom=bottomClearance+12.dp)
         ) {
             if(layout.short)item(key="album-header"){header()}
-            items(r.tracks.size, key={ index -> r.tracks[index].id + "-" + index }) { index ->
-                val t = r.tracks[index]
+            items(tracks.size, key={ index -> tracks[index].id + "-" + index }) { index ->
+                val t = tracks[index]
                 Column {
-                Row(Modifier.fillMaxWidth().height(53.dp).songClickable(m,r,t) { m.play(r,index) },verticalAlignment=Alignment.CenterVertically) {
-                    Text((index+1).toString().padStart(2,'0'),modifier=Modifier.width(34.dp),fontSize=12.sp,color=Accent)
-                    Column(Modifier.weight(1f)){Text(t.title,color=Ink,fontSize=16.sp,fontWeight=FontWeight.Medium,maxLines=1,overflow=TextOverflow.Ellipsis)
-                        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                            Text(r.artist,fontSize=11.sp,color=Muted,maxLines=1,overflow=TextOverflow.Ellipsis,
-                                modifier=Modifier.weight(1f,fill=false))
-                            QualityBadges(m,t)
-                        }
-                    }
-                    IconButton(onClick={m.openSongMenu(r,t)}){Icon(RecordIcons.More,"Track options",tint=Muted)}
-                }
-                if(index < r.tracks.lastIndex) HorizontalDivider(color=Ink.copy(alpha=.055f))
+                CollectionTrackRow(m,r,t,index,onPlay={m.play(playbackRecord,index)})
+                if(index < tracks.lastIndex) HorizontalDivider(color=Ink.copy(alpha=.055f))
                 }
             }
             r.remoteSections.forEach { section ->
@@ -223,8 +238,31 @@ internal fun AlbumScreen(m:RoomModel,more:(String)->Unit,bottomClearance:Dp) {
                     }
                 }
             }
-            if(r.remoteKind!=null && r.tracks.isEmpty()) item { Text("No tracks available.",color=Muted,fontSize=13.sp) }
+            if(native && tracks.isEmpty()) item {
+                Column(Modifier.fillMaxWidth().padding(vertical=24.dp),horizontalAlignment=Alignment.CenterHorizontally,
+                    verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                    Text("No songs yet",color=Muted,fontSize=14.sp)
+                    GlassActionButton(onClick={more("Playlist songs")}) { Text("Add songs") }
+                }
+            } else if(r.remoteKind!=null && r.tracks.isEmpty()) item {
+                Text("No tracks available.",color=Muted,fontSize=13.sp)
+            }
         }
         if(!layout.short)Spacer(Modifier.height(8.dp))
     }
+}
+
+@Composable
+internal fun CollectionTrackRow(m:RoomModel,record:Record,track:Track,index:Int,onPlay:()->Unit) {
+    Row(Modifier.fillMaxWidth().height(53.dp).songClickable(m,record,track,onClick=onPlay),verticalAlignment=Alignment.CenterVertically) {
+                    Text((index+1).toString().padStart(2,'0'),modifier=Modifier.width(34.dp),fontSize=12.sp,color=Accent)
+                    Column(Modifier.weight(1f)){Text(track.title,color=Ink,fontSize=16.sp,fontWeight=FontWeight.Medium,maxLines=1,overflow=TextOverflow.Ellipsis)
+                        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                            Text(track.artist?.takeIf { it.isNotBlank() } ?: record.artist,fontSize=11.sp,color=Muted,maxLines=1,overflow=TextOverflow.Ellipsis,
+                                modifier=Modifier.weight(1f,fill=false))
+                            QualityBadges(m,track)
+                        }
+                    }
+                    IconButton(onClick={m.openSongMenu(record,track)}){Icon(RecordIcons.More,"Track options",tint=Muted)}
+                }
 }

@@ -534,11 +534,26 @@ class PlaybackService : MediaSessionService() {
             validAccount={item,revision->provider.sessionRevision==revision &&
                 item.mediaMetadata.extras?.getString("vesper.scope")==playbackScope(applicationContext)},
             revision={provider.sessionRevision},
-            retry={_,index,position->
+            retry={replacement,index,position->
+                val shouldPlay=player.playWhenReady
+                val changed=player.currentMediaItem!=replacement
                 sources.invalidate()
                 player.stop()
+                if(changed) {
+                    debugPlayback("quality_recovery_replace_same_position")
+                    player.replaceMediaItem(index,replacement)
+                }
                 player.seekTo(index,position)
                 player.prepare()
+                player.playWhenReady=shouldPlay
+            },
+            lowerQuality={item,failure->
+                val requested=DataSaverPolicy.read(applicationContext)
+                    .quality(resolvedQuality(applicationContext),meteredConnection(applicationContext))
+                recoveryStreamChoice(sources.preparedSource(item),requested,
+                    item.localConfiguration?.tag as? StreamChoiceTag,
+                    requireDifferentFormat=failure==RecoveryFailure.MEDIA_FORMAT)
+                    ?.let{item.buildUpon().setTag(it).build()}
             })
         val history=ListeningHistory(applicationContext)
         player.addListener(object : androidx.media3.common.Player.Listener {
@@ -612,7 +627,7 @@ class PlaybackService : MediaSessionService() {
                 val active = player.currentMediaItem
                 val flac=active?.let(sources::preparedSource)?.origin==PlaybackOrigin.MONOCHROME
                 if(!crossfade.sourceUpgradeActive &&
-                    (!flac || recoveryFailure(error)==RecoveryFailure.TRANSIENT) &&
+                    (!flac || recoveryFailure(error) in setOf(RecoveryFailure.TRANSIENT,RecoveryFailure.MEDIA_FORMAT)) &&
                     networkRecovery?.request(error)==true)return
                 if (active != null && sources.preparedSource(active)?.origin==PlaybackOrigin.MONOCHROME &&
                     sources.fallbackFromFlac(active.mediaId)) {
