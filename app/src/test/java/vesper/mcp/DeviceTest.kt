@@ -1,3 +1,4 @@
+import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -7,20 +8,20 @@ class DeviceTest {
     private var time = 0L
     private var consent: Consent? = null
     private val calls = mutableListOf<String>()
-    private val server = DeviceServer("https://example.org", { consent = it }, { time }) {
-        calls.add(it)
+    private val server = DeviceServer("https://example.org", { consent = it }, { time }) { name, _ ->
+        calls.add(name)
         "ok"
     }
     private val client = "client_id=vesper-chatgpt&redirect_uri=https://chatgpt.com/connector_platform_oauth_redirect"
     private val query = "$client&response_type=code&state=a%26b&code_challenge_method=S256" +
         "&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
-    private fun begin(scope: String = "playback.read"): Request {
+    private suspend fun begin(scope: String = "playback.read"): Request {
         val page = server.handle(Request("GET", "/authorize", "$query&scope=$scope"))
         val ticket = page.body.substringAfter("ticket=").substringBefore('"')
         assertEquals(consent!!.number, ticket.take(8))
         return Request("GET", "/decision", "ticket=$ticket")
     }
-    private fun code(scope: String = "playback.read"): String {
+    private suspend fun code(scope: String = "playback.read"): String {
         val poll = begin(scope)
         assertEquals(200, server.handle(poll).status)
         server.decide(true)
@@ -29,14 +30,14 @@ class DeviceTest {
         assertEquals(410, server.handle(poll).status)
         return redirect.substringAfter("code=").substringBefore('&')
     }
-    private fun exchange(code: String, verifier: String = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk") =
+    private suspend fun exchange(code: String, verifier: String = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk") =
         server.handle(Request("POST", "/token", type = "application/x-www-form-urlencoded",
             body = "$client&grant_type=authorization_code&code=$code&code_verifier=$verifier"))
-    private fun call(token: String, name: String) = server.handle(Request("POST", "/mcp",
+    private suspend fun call(token: String, name: String, args: JSONObject = JSONObject()) = server.handle(Request("POST", "/mcp",
         type = "application/json", auth = "Bearer $token", body = json("jsonrpc" to "2.0",
-            "id" to 1, "method" to "tools/call", "params" to json("name" to name)).toString()))
+            "id" to 1, "method" to "tools/call", "params" to json("name" to name, "arguments" to args)).toString()))
 
-    @Test fun scopeAndRevocation() {
+    @Test fun scopeAndRevocation() = runBlocking {
         val code = code()
         val token = JSONObject(exchange(code).body).getString("access_token")
         assertEquals(400, exchange(code).status)
@@ -47,7 +48,7 @@ class DeviceTest {
         assertEquals(listOf("now_playing"), calls)
     }
 
-    @Test fun denyAndExpire() {
+    @Test fun denyAndExpire() = runBlocking {
         val poll = begin()
         server.decide(false)
         assertTrue(server.handle(poll).headers.getValue("Location").contains("access_denied"))
@@ -60,7 +61,7 @@ class DeviceTest {
         assertEquals(400, exchange(code).status)
     }
 
-    @Test fun binding() {
+    @Test fun binding() = runBlocking {
         assertEquals(400, server.handle(Request("GET", "/authorize", query.replace("chatgpt.com","example.com"))).status)
         assertEquals(400, server.handle(Request("GET", "/authorize", "$query&state=duplicate")).status)
         assertEquals(400, exchange(code(), "x".repeat(43)).status)
@@ -72,15 +73,28 @@ class DeviceTest {
         assertEquals(listOf("pause"), calls)
     }
 
-    @Test fun discoveryAndToolListing() {
+    @Test fun validatesArgumentsBeforeExecutingTools() = runBlocking {
+        val token = JSONObject(exchange(code("playback.control")).body).getString("access_token")
+        assertTrue(JSONObject(call(token, "seek").body).has("error"))
+        assertTrue(JSONObject(call(token, "seek", json("position_ms" to -1)).body).has("error"))
+        assertTrue(JSONObject(call(token, "pause", json("unexpected" to true)).body).has("error"))
+        assertTrue(calls.isEmpty())
+        assertTrue(JSONObject(call(token, "seek", json("position_ms" to 1000)).body).has("result"))
+        assertEquals(listOf("seek"), calls)
+    }
+
+    @Test fun discoveryAndToolListing() = runBlocking {
         val meta = server.handle(Request("GET", "/.well-known/oauth-protected-resource/mcp"))
         assertEquals("https://example.org/mcp", JSONObject(meta.body).getString("resource"))
         val registration = Request("POST", "/register", type = "application/json",
             body = """{"redirect_uris":["https://chatgpt.com/connector_platform_oauth_redirect"]}""")
         assertEquals(201, server.handle(registration).status)
-        assertEquals(400, server.handle(registration.copy(body = registration.body.replace("chatgpt.com", "example.com"))).status)
+        val external = server.handle(registration.copy(body = registration.body.replace("chatgpt.com", "example.com")))
+        assertEquals(201, external.status)
+        assertTrue(JSONObject(external.body).getString("client_id").isNotBlank())
+        assertEquals(400, server.handle(registration.copy(body = registration.body.replace("https://chatgpt.com", "http://example.com"))).status)
         val token = JSONObject(exchange(code()).body).getString("access_token")
-        fun send(method: String) = server.handle(Request("POST", "/mcp", type = "application/json",
+        suspend fun send(method: String) = server.handle(Request("POST", "/mcp", type = "application/json",
             auth = "Bearer $token", body = json("jsonrpc" to "2.0", "id" to 7, "method" to method).toString()))
         assertTrue(send("initialize").body.contains("protocolVersion"))
         val result = JSONObject(send("tools/list").body).getJSONObject("result")

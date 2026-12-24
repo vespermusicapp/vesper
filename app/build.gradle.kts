@@ -37,6 +37,11 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
+    lint {
+        // Crowdin locales are intentionally partial; Android falls back to English.
+        // Keep reporting missing strings, while all other lint errors remain fatal.
+        lintConfig = file("lint.xml")
+    }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

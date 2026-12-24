@@ -20,6 +20,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import vesper.mcp.McpToolError
 
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class McpService : Service() {
     internal val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val connection get() = (application as VesperApplication).mcp
