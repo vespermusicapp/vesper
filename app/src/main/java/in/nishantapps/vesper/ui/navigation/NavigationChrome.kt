@@ -127,6 +127,7 @@ internal fun Header(modifier:Modifier=Modifier,glass:Boolean,
         }
     }
 }
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 internal fun NavBar(m:RoomModel,route:Screen,modifier:Modifier=Modifier,backdropBlurred:Boolean,onBounds:(Rect)->Unit) {
     val tabs=listOf(Screen.HOME,Screen.SEARCH,Screen.LIBRARY,Screen.SETTINGS)
