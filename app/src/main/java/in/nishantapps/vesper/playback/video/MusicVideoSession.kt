@@ -47,6 +47,9 @@ import `in`.nishantapps.vesper.playback.RemoteMediaSourceFactory
 import `in`.nishantapps.vesper.playback.StreamChoiceTag
 import `in`.nishantapps.vesper.playback.playbackScope
 import `in`.nishantapps.vesper.playback.debugPlayback
+import `in`.nishantapps.vesper.playback.PlaybackWorkPriority
+import `in`.nishantapps.vesper.playback.PlaybackQualitySelection
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CompletableDeferred
@@ -138,8 +141,9 @@ internal class MusicVideoSession(
     private var preparation:Preparation?=null
     private var lastWarmKey:PreparationKey?=null
     private var lastWarmAt=0L
-    // At most three silent decoders (plus the real player); avoid four concurrent probes.
-    private val fingerprintSlots=Semaphore(3)
+    // One reference decoder and one comparison decoder. Do not compete with
+    // the audible player using three simultaneous silent decoders.
+    private val fingerprintSlots=Semaphore(2)
     private var captureKey:PreparationKey?=null
     private var referenceFingerprints=linkedMapOf<Pair<Long,Long>,AudioFingerprint>()
     private fun fingerprintsFor(key:PreparationKey): MutableMap<Pair<Long,Long>,AudioFingerprint> {
@@ -150,6 +154,7 @@ internal class MusicVideoSession(
     private data class WarmLookup(val ranked:List<VideoCandidate>?,val streams:MusicVideoStreams?,val verified:ResolvedVideo?=null)
     private data class UpcomingLookup(val key:LookupKey,val at:Long,val task:Deferred<WarmLookup?>)
     private var upcomingLookup:UpcomingLookup?=null
+    private var upcomingMetadata:Pair<LookupKey,WarmLookup>?=null
     private var upcomingPreparation:Preparation?=null
     private var upcomingVerified:ResolvedVideo?=null
     private var upcomingBuffer:BufferedUpcoming?=null
@@ -173,12 +178,23 @@ internal class MusicVideoSession(
         old?.task?.cancel()
         old?.let{LivePlaybackFingerprints.stop(it.key.liveKey())}
     }
-    fun cancelPrewarm() {
-        if(phase==MusicVideoPhase.CLOSED)cancelPreparation()
+    fun cancelPrewarm(clearLookup:Boolean=true) {
+        if(phase==MusicVideoPhase.CLOSED) {
+            cancelPreparation()
+            lastWarmKey?.let{LivePlaybackFingerprints.stop(it.liveKey())}
+            lastWarmKey=null
+            if(clearLookup)cancelUpcoming()
+        }
     }
     fun pauseUpcomingLoading() {
         upcomingBufferJob?.cancel()
         upcomingBufferJob=null
+        // Stop an unfinished decoder-heavy lookahead on active playback stalls.
+        // Completed metadata remains available for a later explicit request.
+        if(isOpen && buffering && upcomingPreparation!=null) {
+            upcomingLookup?.task?.cancel()
+            upcomingPreparation=null
+        }
     }
     fun discardUpcomingForOtherTrack(id:String?) {
         if(upcomingLookup?.key?.track!=id)cancelUpcoming()
@@ -194,6 +210,7 @@ internal class MusicVideoSession(
     fun cancelUpcoming() {
         upcomingLookup?.task?.cancel()
         upcomingLookup=null
+        upcomingMetadata=null
         upcomingPreparation=null
         upcomingVerified=null
         releaseUpcomingBuffer()
@@ -244,12 +261,19 @@ internal class MusicVideoSession(
                 val remembered=withContext(Dispatchers.IO){store.videoId(song.trackId)}
                 val ranked=searchCandidates(song)
                 val streams=(remembered ?: ranked.firstOrNull()?.id)?.let{resolveStreams(it)}
+                currentCoroutineContext().ensureActive()
                 val warm=WarmLookup(ranked,streams)
+                upcomingMetadata=key to warm
                 debugPlayback("music_video_lookahead_ready candidates="+ranked.size+" streams="+(streams!=null))
                 if(speculative==null || reference==null)return@async warm
-                // Give the active video its first buffer; the three-decoder cap applies across both songs.
-                delay(2_000L)
-                if(!current(speculative))return@async warm
+                // Reserve the decoder budget until the current video has rendered and
+                // its lyric refinement is idle. A pause or stall cancels this work.
+                delay(3_000L)
+                val stable=withTimeoutOrNull(30_000L) {
+                    while(isOpen && (!firstFrameRendered || !playing || buffering || aligning))delay(250L)
+                    isOpen && firstFrameRendered && playing && !buffering && !aligning
+                } ?: false
+                if(!stable || !current(speculative))return@async warm
                 val started=SystemClock.elapsedRealtime()
                 val verified=try {
                     withTimeoutOrNull(15_000L){
@@ -335,15 +359,19 @@ internal class MusicVideoSession(
             return null
         }
         upcomingLookup=null
-        // Retain a completed deck for promotion, but don't wait behind an unfinished preload.
+        // A foreground request takes any completed metadata immediately, without
+        // waiting behind a speculative fingerprint probe for the same song.
         upcomingBufferJob?.cancel()
         upcomingBufferJob=null
         try {
-            return withTimeoutOrNull(5_000L){warm.task.await()}.also{
+            val metadata=upcomingMetadata?.takeIf{it.first==warm.key}?.second
+            val cached=metadata?.copy(verified=upcomingVerified ?: metadata.verified)
+            return (cached ?: if(!warm.task.isCancelled)withTimeoutOrNull(1_500L){warm.task.await()} else null).also{
                 if(it!=null)debugPlayback("music_video_lookahead_hit verified="+(it.verified!=null))
             }
         } finally {
             warm.task.cancel()
+            upcomingMetadata=null
             upcomingVerified=null
             if(upcomingPreparation?.key?.track==song.trackId)upcomingPreparation=null
         }
@@ -370,11 +398,16 @@ internal class MusicVideoSession(
     fun discardPrewarmForOtherTrack(id:String?) {
         if(phase!=MusicVideoPhase.CLOSED)return
         if(preparation?.key?.track!=id)cancelPreparation()
+        if(lastWarmKey?.track!=id) {
+            lastWarmKey?.let{LivePlaybackFingerprints.stop(it.liveKey())}
+            lastWarmKey=null
+        }
+        if(upcomingLookup!=null && upcomingLookup?.key?.track!=id)cancelUpcoming()
         if(resolvedVideo?.key?.track!=id)resolvedVideo=null
     }
     // Speculation is foreground-only and unmetered. The explicit video button
     // can promote this same in-flight work without starting another download.
-    fun prewarm(song:MusicVideoQuery,reference:MediaItem?,audioPositionMs:Long=0L) {
+    fun prewarm(song:MusicVideoQuery,reference:MediaItem?) {
         if(phase!=MusicVideoPhase.CLOSED || reference==null || song.durationMs<8_000L)return
         if(meteredConnection(app) || dataSaverActive(app)) {cancelPrewarm();return}
         val key=key(song,reference)
@@ -383,7 +416,9 @@ internal class MusicVideoSession(
         if(lastWarmKey==key && now-lastWarmAt<90_000L)return
         lastWarmKey=key
         lastWarmAt=now
-        prepare(song,reference,key,warm=true,audioPositionMs=audioPositionMs)
+        // While audio-only, warm metadata/stream descriptors only. Never start
+        // independent decoders automatically on every track.
+        prewarmUpcoming(song)
     }
     private fun current(p:Preparation)=playbackScope(app)==p.key.account &&
         (preparation===p || (upcomingPreparation===p && !meteredConnection(app) && !dataSaverActive(app)))
@@ -415,6 +450,7 @@ internal class MusicVideoSession(
         firstFrameRendered=false
         trackId=song.trackId
         phase=MusicVideoPhase.LOADING
+        PlaybackWorkPriority.video(true)
         val request=key(song,reference)
         val p=preparation?.takeIf{
             it.key==request && !it.failed && SystemClock.elapsedRealtime()-it.createdAt<120_000L
@@ -431,8 +467,10 @@ internal class MusicVideoSession(
                 alignment=p.alignment
                 aligning=p.analyzing
                 start(p,found,speed)
-            } catch(cancel:CancellationException){throw cancel}
-            catch(error:Exception){
+            } catch(cancel:CancellationException){
+                debugPlayback("music_video_open_cancelled phase="+phase)
+                throw cancel
+            } catch(error:Exception){
                 fail(error,(error as? MusicVideoUnavailable)?.message ?: appText(R.string.ui_music_video_load_failed))
             }
         }
@@ -452,6 +490,12 @@ internal class MusicVideoSession(
                     p.failed=true
                     p.streams.completeExceptionally(MusicVideoUnavailable(appText(R.string.ui_video_preparation_canceled)))
                     return@launch
+                }
+                // A quality handoff already audible must complete before starting
+                // independent probes. The service cancels an uncommitted automatic upgrade.
+                if(PlaybackQualitySelection.busy.value) {
+                    val ready=withTimeoutOrNull(10_000L){PlaybackQualitySelection.busy.first{!it}}
+                    if(ready==null)throw MusicVideoUnavailable(appText(R.string.ui_music_video_load_failed))
                 }
                 // Never silence the current song or publish streams before verifying the recording.
                 p.analyzing=true
@@ -575,6 +619,7 @@ internal class MusicVideoSession(
         val requestedStreams=mutableMapOf<String,Deferred<MusicVideoStreams?>>()
         warmed?.streams?.let{knownStreams[it.videoId]=it}
         val referenceTasks=mutableMapOf<Pair<Long,Long>,Deferred<AudioFingerprint?>>()
+        val landmarks=mutableMapOf<String,MutableList<FingerprintAnchor>>()
         // Freeze the live reference before racing so both candidates request identical windows.
         val raceLive=if(quickOnly)null else LivePlaybackFingerprints.recent(p.key.liveKey())
         val lookupScope=this
@@ -618,9 +663,10 @@ internal class MusicVideoSession(
             if(reference==null || song.durationMs<10_000L || found.durationMs<10_000L)return null
             if(!quickOnly && !p.promoted.isCompleted && (meteredConnection(app) || dataSaverActive(app)))p.promoted.await()
             if(!current(p))throw CancellationException()
+            val evidence=landmarks.getOrPut(id){mutableListOf()}
             val map=if(quick)withTimeoutOrNull(12_000L){
-                verifyCandidate(p,song,reference,found,audioPositionMs,captured,false,true,::sharedReference,raceLive)
-            } else verifyCandidate(p,song,reference,found,audioPositionMs,captured,rank<=2)
+                verifyCandidate(p,song,reference,found,audioPositionMs,captured,false,true,::sharedReference,raceLive,evidence)
+            } else verifyCandidate(p,song,reference,found,audioPositionMs,captured,rank<=2,points=evidence)
             if(map==null) {
                 debugPlayback("music_video_candidate_rejected video_id="+id+" reason="+
                     (if(quick)"quick_pass_no_match" else "no_independent_audio_match"))
@@ -653,7 +699,9 @@ internal class MusicVideoSession(
             ranked=rankMusicVideos(song,ranked,coverLike)
             debugPlayback("music_video_ranked candidates="+ranked.size+" possible_static_covers="+coverLike.size)
             val candidates=(listOfNotNull(kept)+ranked.map{it.id}).distinct().take(3)
-            if(canOverlap && candidates.isNotEmpty()) {
+            // Two candidates may share an already decoded live reference. Without one,
+            // serial verification avoids competing reference/video decoders and timeouts.
+            if(canOverlap && raceLive!=null && !quickOnly && candidates.isNotEmpty()) {
                 val raceStarted=SystemClock.elapsedRealtime()
                 val racers=candidates.take(2).mapIndexed{i,id->i+1 to id}
                 val winner=firstVerifiedCandidate(racers){(rank,id)->
@@ -667,7 +715,11 @@ internal class MusicVideoSession(
                 // Stop any untouched shared audio loads before the rescue stage.
                 referenceTasks.values.forEach{it.cancel()}
             }
-            if(quickOnly)throw unverifiedVideo()
+            if(quickOnly) {
+                val id=candidates.firstOrNull() ?: throw unverifiedVideo()
+                tryVideo(id,1,true)?.let{return@coroutineScope choose(it)}
+                throw unverifiedVideo()
+            }
             // No fast result: preserve the deeper matcher for edits, intros and weak windows.
             for((index,id) in candidates.withIndex()) {
                 if(index>0 && !p.promoted.isCompleted)p.promoted.await()
@@ -685,8 +737,8 @@ internal class MusicVideoSession(
         found:MusicVideoStreams,audioPositionMs:Long,captured:MutableMap<Pair<Long,Long>,AudioFingerprint>,
         firstRank:Boolean,quick:Boolean=false,
         sharedReference:((Long,Long)->Deferred<AudioFingerprint?>)?=null,
-        raceLive:AudioFingerprint?=null):AudioVideoAlignment? {
-        val points=mutableListOf<FingerprintAnchor>()
+        raceLive:AudioFingerprint?=null,
+        points:MutableList<FingerprintAnchor> = mutableListOf()):AudioVideoAlignment? {
         val duration=song.durationMs
         val delta=abs(found.durationMs-duration)
         suspend fun check(at:Long,length:Long,margin:Long,mapped:Long=at,fast:Boolean=true,
@@ -718,24 +770,15 @@ internal class MusicVideoSession(
         val initialMargin=if(quick)(4_000L+delta).coerceIn(4_000L,16_000L)
             else (4_000L+delta).coerceIn(4_000L,35_000L)
         val nextLength=minOf(6_000L,duration)
-        val plannedNext=verificationWindowStart(duration,firstAt+firstLength/2,nextLength)
-        val parallel=!quick && !meteredConnection(app) && !dataSaverActive(app) &&
-            duration>=30_000L && found.durationMs>=30_000L
         val verificationStarted=SystemClock.elapsedRealtime()
-        if(parallel) {
-            // Both locations are independently searched using the duration difference. The first
-            // precise offset is not needed to launch the second video/audio capture.
-            coroutineScope {
-                val first=async{check(firstAt,firstLength,initialMargin,live=live)}
-                val second=async{check(plannedNext,nextLength,initialMargin)}
-                points+=first.await()
-                points+=second.await()
-            }
-        } else points+=check(firstAt,firstLength,initialMargin,live=live)
+        // Reuse completed landmarks if a fast pass timed out before the second
+        // independent match. Sequential windows use fewer decoders and the first
+        // verified offset narrows the next comparison.
+        if(points.isEmpty())points+=check(firstAt,firstLength,initialMargin,live=live)
         fun verified():AudioVideoAlignment? =
             verifiedVideoAlignment(points,duration,found.durationMs)?.also {
                 debugPlayback("music_video_verification_ms="+(SystemClock.elapsedRealtime()-verificationStarted)+
-                    " parallel="+parallel+" anchors="+it.anchors.size)
+                    " parallel=false anchors="+it.anchors.size)
             }
         verified()?.let{return it}
         if(points.isEmpty()) {
@@ -867,8 +910,8 @@ internal class MusicVideoSession(
             .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build()
         val loadControl=VideoLookaheadLoadControl(lookahead)
         val exo=ExoPlayer.Builder(app).setTrackSelector(selector).setBandwidthMeter(bandwidth)
-            .setLoadControl(loadControl).setAudioAttributes(attributes,true)
-            .setHandleAudioBecomingNoisy(true).build()
+            .setLoadControl(loadControl).setAudioAttributes(attributes,false)
+            .setHandleAudioBecomingNoisy(false).build()
         exo.playWhenReady=false
         return VideoDeck(exo,selector,quality,bandwidth,loadControl,primary,hls.takeIf{dash!=null},dash!=null)
     }
@@ -876,12 +919,18 @@ internal class MusicVideoSession(
     private suspend fun prepareVideoDeck(deck:VideoDeck,at:Long,fallbackPosition:()->Long,
         initialTimeoutMs:Long=8_000L,fallbackTimeoutMs:Long=7_000L) {
         val exo=deck.exo
+        val started=SystemClock.elapsedRealtime()
+        debugPlayback("music_video_deck_prepare stream="+(if(deck.usingDash)"dash" else "hls")+" position_ms="+at)
         exo.setMediaSource(deck.primary,at)
         exo.prepare()
         val prepared=try {awaitBuffered(exo,initialTimeoutMs)}
             catch(cancel:CancellationException){throw cancel}
-            catch(error:Exception){if(deck.fallback==null)throw error;false}
+            catch(error:Exception){
+                debugPlayback("music_video_deck_prepare_error type="+(if(error is PlaybackException)error.errorCodeName else error.javaClass.simpleName))
+                if(deck.fallback==null)throw error;false
+            }
         if(!prepared) {
+            debugPlayback("music_video_deck_not_ready elapsed_ms="+(SystemClock.elapsedRealtime()-started)+" state="+exo.playbackState)
             val alternate=deck.fallback ?: throw MusicVideoUnavailable(appText(R.string.ui_music_video_load_failed))
             deck.fallback=null
             deck.usingDash=false
@@ -889,6 +938,7 @@ internal class MusicVideoSession(
             exo.prepare()
             if(!awaitBuffered(exo,fallbackTimeoutMs))throw MusicVideoUnavailable(appText(R.string.ui_music_video_load_failed))
         }
+        debugPlayback("music_video_deck_ready elapsed_ms="+(SystemClock.elapsedRealtime()-started)+" buffered_ms="+exo.totalBufferedDuration)
     }
 
     private suspend fun start(p:Preparation,found: MusicVideoStreams, speed: Float) {
@@ -903,7 +953,31 @@ internal class MusicVideoSession(
         val bandwidth=deck.bandwidth
         var transferred=false
         var published=false
+        val firstFrame=CompletableDeferred<Unit>()
+        val frameObserver=object:Player.Listener {
+            override fun onRenderedFirstFrame() {
+                if(player!==exo)return
+                firstFrameRendered=true
+                if(firstFrame.complete(Unit))debugPlayback("music_video_first_frame video_id="+found.videoId+
+                    " first_frame_ms="+(SystemClock.elapsedRealtime()-p.requestedAt))
+            }
+            override fun onPlaybackStateChanged(state:Int) {
+                debugPlayback("music_video_deck_state="+state+" video_id="+found.videoId)
+            }
+        }
         try {
+            // Mount the hidden surface BEFORE prepare() so a decoder requiring a
+            // surface can reach READY. The audio UI stays visible and audible.
+            streams=found
+            alignment=p.alignment
+            aligning=p.analyzing
+            firstFrameRendered=false
+            exo.volume=0f
+            exo.addListener(frameObserver)
+            player=exo
+            published=true
+            debugPlayback("music_video_deck_published video_id="+found.videoId)
+
             // The prefetched player retains both the verified stream and its buffered media.
             // No source reset or second prepare is needed on a valid lookahead hit.
             val at=videoStartupPosition(initial,found.durationMs,speed)
@@ -924,18 +998,29 @@ internal class MusicVideoSession(
                 aspectRatio=(size.width*size.pixelWidthHeightRatio/size.height).coerceIn(.4f,2.6f)
                 videoResolution=minOf(size.width,size.height).toString()+"p"
             }
-            // Publish the paused provisional player, not the video mode. The audio UI
-            // remains visible; its hidden texture can render before audio is interrupted.
-            val firstFrame=CompletableDeferred<Unit>()
-            firstFrameRendered=false
+            // The provisional texture is already mounted. Only switch from the
+            // temporary observer once the active listener is installed.
             exo.addListener(events(exo,deck.fallback,found.videoId,selector,quality,bandwidth,p.requestedAt,firstFrame))
-            player=exo
-            published=true
+            exo.removeListener(frameObserver)
             if(listener.shouldAwaitVideoFrame()) {
                 val waitStarted=SystemClock.elapsedRealtime()
-                val rendered=withTimeoutOrNull(VIDEO_FIRST_FRAME_WAIT_MS){firstFrame.await();true} ?: false
+                var rendered=withTimeoutOrNull(VIDEO_FIRST_FRAME_WAIT_MS){firstFrame.await();true} ?: false
+                if(!rendered && player===exo && listener.shouldAwaitVideoFrame() && exo.playerError==null) {
+                    // Some decoders require playback to render the first frame. The
+                    // provisional player has no audio focus, and its gain stays zero.
+                    debugPlayback("music_video_prerender_muted_retry")
+                    exo.play()
+                    try {
+                        rendered=withTimeoutOrNull(VIDEO_FIRST_FRAME_WAIT_MS){firstFrame.await();true} ?: false
+                    } finally {
+                        if(player===exo)exo.pause()
+                    }
+                }
                 debugPlayback("music_video_prerender_wait_ms="+(SystemClock.elapsedRealtime()-waitStarted)+
                     " rendered="+rendered)
+                // Remain in audio rather than switching to a black visible player.
+                if(!rendered && listener.shouldAwaitVideoFrame())
+                    throw MusicVideoUnavailable(appText(R.string.ui_music_video_load_failed))
             }
             exo.playerError?.let{throw it}
             // The source clock has advanced while the texture prepared. Catch up without
@@ -955,6 +1040,8 @@ internal class MusicVideoSession(
             // Only one audible player owns audio focus. A brief incoming gain ramp
             // avoids an abrupt attack without mixing differently edited recordings.
             exo.volume=if(handoff.playWhenReady)0f else 1f
+            exo.setAudioAttributes(exo.audioAttributes,true)
+            exo.setHandleAudioBecomingNoisy(true)
             exo.playWhenReady=handoff.playWhenReady
             if(handoff.playWhenReady)fadeInVideoAudio(exo)
             debugPlayback("music_video_buffer_ready_ms="+(SystemClock.elapsedRealtime()-started)+
@@ -968,8 +1055,9 @@ internal class MusicVideoSession(
             // Cancellation, navigating to another song, and failed preparation all release the
             // provisional player. In those cases the original audio was never paused.
             if(!transferred) {
-                if(!published)exo.release()
+                if(!published){exo.removeListener(frameObserver);exo.release()}
                 else if(player===exo) {
+                    exo.removeListener(frameObserver)
                     player=null
                     firstFrameRendered=false
                     exo.release()
@@ -983,7 +1071,7 @@ internal class MusicVideoSession(
         quality:MusicVideoQuality,bandwidth:DefaultBandwidthMeter,requestedAt:Long,
         firstFrame:CompletableDeferred<Unit>) = object : Player.Listener {
         private var next = fallback
-        private var reportedFrame=false
+        private var reportedFrame=firstFrame.isCompleted
         private var adaptive=true
         private var upgraded=quality.startupMaxDimension==quality.maxDimension
         private var selectedSummary = ""
@@ -1076,6 +1164,8 @@ internal class MusicVideoSession(
     }
 
     private fun fail(error: Exception, message: String) {
+        debugPlayback("music_video_open_failed phase="+phase+" type="+
+            (if(error is PlaybackException)error.errorCodeName else error.javaClass.simpleName))
         if(upcomingLookup==null)releaseUpcomingBuffer()
         resolvedVideo=null
         ErrorReporter.report("playback", "music_video", error)
@@ -1148,6 +1238,7 @@ internal class MusicVideoSession(
         aligning=false
         trackId = null
         phase = MusicVideoPhase.CLOSED
+        PlaybackWorkPriority.video(false)
         if(retain) {
             checkNotNull(exo).pause()
             retirement=scope.launch {

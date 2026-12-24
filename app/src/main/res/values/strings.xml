@@ -1308,4 +1308,6 @@
     <string name="ui_mcp_browser_unavailable">Could not open the browser.</string>
     <string name="ui_mcp_device_save_failed">The device connection could not be saved on this phone.</string>
     <string name="ui_mcp_pair_again">Connection expired. Connect from the browser again.</string>
+    <string name="car_liked_songs">Liked songs</string>
+    <string name="car_song_range">Songs %1$d–%2$d</string>
 </resources>

@@ -1,27 +1,162 @@
+require "json"
+require "digest"
+require "fileutils"
+require "shellwords"
+
 default_platform(:android)
 
+ROOT = File.expand_path("..", __dir__)
+OUT = File.join(ROOT, "fastlane", "test_output")
+APP = "in.nishantapps.vesper"
+TEST_APP = "#{APP}.cachecheck"
+GRADLE_FLAGS = "--console=plain --no-daemon"
+ENV["FASTLANE_SKIP_UPDATE_CHECK"] = "1"
+ENV["FASTLANE_OPT_OUT_USAGE"] = "1"
+
+def project_version
+  source = File.read(File.join(ROOT, "app/build.gradle.kts"))
+  name = source.scan(/^\s*versionName\s*=\s*"([^"]+)"\s*$/).flatten
+  code = source.scan(/^\s*versionCode\s*=\s*(\d+)\s*$/).flatten
+  UI.user_error!("Expected exactly one versionName and versionCode") unless name.size == 1 && code.size == 1 && code.first.to_i > 0
+  [name.first, code.first.to_i]
+end
+
+def gradle_flags
+  flags = GRADLE_FLAGS.dup
+  flags << " --offline" if ENV["VESPER_OFFLINE"] == "1"
+  flags << " --max-workers=2" unless ENV["CI"] == "true"
+  flags
+end
+
+def adb_path
+  sdk = ENV["ANDROID_HOME"] || ENV["ANDROID_SDK_ROOT"]
+  path = sdk && File.join(sdk, "platform-tools", "adb")
+  path && File.executable?(path) ? path : "adb"
+end
+
+def emulator_serial
+  # Require one emulator and no physical devices; never clear or screenshot the
+  # user's real phone. Explicitly fail rather than silently selecting a device.
+  output = sh(Shellwords.join([adb_path, "devices"]), log: false)
+  devices = output.lines.filter_map { |line| line.match(/^(\S+)\s+device\s*$/)&.captures&.first }
+  UI.user_error!("Connect only one disposable Android emulator for this lane") unless devices.size == 1 && devices.first.match?(/\Aemulator-\d+\z/)
+  devices.first
+end
+
+def isolated_apk
+  File.join(ROOT, "app/build/outputs/apk/debug/app-debug.apk")
+end
+
+def test_apk
+  File.join(ROOT, "app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk")
+end
+
+def check_apk(path, package_name, version_name, version_code, signed)
+  sdk = ENV["ANDROID_HOME"] || ENV["ANDROID_SDK_ROOT"]
+  sdk ||= File.read(File.join(ROOT, "local.properties"))[/^sdk\.dir=(.*)$/, 1] if File.file?(File.join(ROOT, "local.properties"))
+  UI.user_error!("Set ANDROID_HOME to your SDK") unless sdk && File.directory?(sdk)
+  tools = File.join(sdk, "build-tools", "36.0.0")
+  UI.user_error!("APK missing: #{path}") unless File.file?(path)
+  badging = sh(Shellwords.join([File.join(tools,"aapt"), "dump", "badging", path]), log: false)
+  expected = "package: name='#{package_name}' versionCode='#{version_code}' versionName='#{version_name}'"
+  UI.user_error!("Unexpected APK package/version") unless badging.lines.first&.include?(expected)
+  sh(Shellwords.join([File.join(tools,"apksigner"), "verify", "--verbose", path]), log: false) if signed
+  FileUtils.mkdir_p(OUT)
+  filename = File.basename(path)
+  File.write(File.join(OUT, "#{filename}.sha256"), "#{Digest::SHA256.file(path).hexdigest}  #{filename}\n")
+  UI.success("Verified #{package_name} #{version_name} (#{version_code})")
+end
+
 platform :android do
-  desc "Run local unit tests and Android lint without publishing"
+  desc "Check localization, tooling tests, release notes and store metadata"
+  lane :check do
+    version, code = project_version
+    FileUtils.mkdir_p(OUT)
+    sh("cd #{ROOT.shellescape} && python3 scripts/check_localization.py")
+    sh("cd #{ROOT.shellescape} && python3 -m unittest discover -s scripts -p 'test_*.py'")
+    sh("cd #{ROOT.shellescape} && python3 scripts/release_notes.py --tag #{("v" + version).shellescape} --notes #{File.join(OUT,"release-notes.md").shellescape}")
+    sh("cd #{ROOT.shellescape} && python3 scripts/check_fastlane_metadata.py --code #{code}")
+  end
+
+  desc "Run all JVM tests and Android lint, retaining reports"
   lane :test do
-    gradle(task: ":app:testDebugUnitTest")
-    gradle(task: ":app:lintDebug")
+    gradle(tasks: [":app:testDebugUnitTest", ":app:lintDebug"], flags: "#{gradle_flags} --continue", project_dir: ROOT)
   end
 
-  desc "Run the verification lane and assemble debug APKs"
+  desc "Fast feedback for Android Auto index tests"
+  lane :auto_test do
+    gradle(task: ":app:testDebugUnitTest", flags: "#{gradle_flags} --tests '*CarLibraryIndexTest'", project_dir: ROOT)
+  end
+
+  desc "Build and verify ordinary debug and instrumentation APKs"
   lane :debug do
-    test
-    gradle(task: ":app:assembleDebug")
-    gradle(task: ":app:assembleDebugAndroidTest")
+    check
+    gradle(tasks: [":app:testDebugUnitTest", ":app:lintDebug", ":app:assembleDebug", ":app:assembleDebugAndroidTest"],
+      flags: "#{gradle_flags} --continue", project_dir: ROOT)
+    version, code = project_version
+    check_apk(isolated_apk, APP, version, code, true)
   end
 
-  desc "Run verification and assemble a release APK locally (does not publish)"
-  lane :build_release do
-    test
-    gradle(task: ":app:assembleRelease")
+  desc "The default CI gate: checks, unit tests, lint, signed debug APK and test APK"
+  lane :ci do
+    debug
   end
 
-  desc "Run instrumentation tests on connected devices or emulators"
+  desc "Run the full isolated instrumentation suite on a disposable emulator"
   lane :device_test do
-    gradle(task: ":app:connectedDebugAndroidTest")
+    serial = emulator_serial
+    ENV["ANDROID_SERIAL"] = serial
+    gradle(task: ":app:connectedDebugAndroidTest", properties: {"vesperCacheCheck" => "true",
+      "android.testInstrumentationRunnerArguments.notClass" => "in.nishantapps.vesper.screenshots.VesperScreenshotTest"},
+      flags: gradle_flags, project_dir: ROOT)
+  end
+
+  desc "Capture real localized Vesper screens with synthetic test data (emulator only)"
+  lane :screenshots do |options|
+    serial = emulator_serial
+    ENV["ANDROID_SERIAL"] = serial
+    gradle(tasks: [":app:assembleDebug", ":app:assembleDebugAndroidTest"],
+      properties: {"vesperCacheCheck" => "true"}, flags: gradle_flags, project_dir: ROOT)
+    version, code = project_version
+    check_apk(isolated_apk, TEST_APP, "#{version}-cachecheck", code, true)
+    locales = (options[:locales] || "en-US").split(",").map(&:strip)
+    UI.user_error!("Unsupported screenshot locales") unless locales.any? && (locales - ["en-US","hi-IN","mr-IN","es-ES"]).empty?
+    capture_android_screenshots(
+      app_package_name: TEST_APP,
+      tests_package_name: "#{TEST_APP}.test",
+      app_apk_path: isolated_apk,
+      tests_apk_path: test_apk,
+      use_tests_in_classes: ["in.nishantapps.vesper.screenshots.VesperScreenshotTest"],
+      test_instrumentation_runner: "androidx.test.runner.AndroidJUnitRunner",
+      launch_arguments: ["vesperScreenshots true"],
+      specific_device: serial,
+      locales: locales,
+      output_directory: File.join(OUT, "screenshots"),
+      clear_previous_screenshots: true,
+      skip_open_summary: true,
+      use_timestamp_suffix: false,
+      exit_on_test_failure: true,
+      reinstall_app: false
+    )
+    sh("cd #{ROOT.shellescape} && python3 scripts/check_fastlane_metadata.py --screenshots #{File.join(OUT,"screenshots").shellescape} --locales #{locales.join(",").shellescape}")
+  end
+
+  desc "Full emulator verification and screenshot capture"
+  lane :deep_test do |options|
+    device_test
+    screenshots(locales: options[:locales] || "en-US")
+  end
+
+  desc "Build release APK and AAB without signing or publishing"
+  lane :build_release do
+    check
+    gradle(tasks: [":app:testDebugUnitTest", ":app:lintDebug", ":app:assembleRelease", ":app:bundleRelease"],
+      flags: "#{gradle_flags} --continue", project_dir: ROOT)
+    version, code = project_version
+    apk = File.join(ROOT, "app/build/outputs/apk/release/app-release-unsigned.apk")
+    check_apk(apk, APP, version, code, false)
+    aab = File.join(ROOT, "app/build/outputs/bundle/release/app-release.aab")
+    UI.user_error!("Release bundle missing") unless File.file?(aab)
+    File.write(File.join(OUT, "app-release.aab.sha256"), "#{Digest::SHA256.file(aab).hexdigest}  app-release.aab\n")
   end
 end

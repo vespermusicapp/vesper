@@ -37,7 +37,9 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.session.MediaSession
-import androidx.media3.session.MediaSessionService
+import androidx.media3.session.MediaLibraryService
+import androidx.media3.session.MediaLibraryService.MediaLibrarySession
+import `in`.nishantapps.vesper.playback.car.CarLibraryCallback
 import kotlinx.coroutines.launch
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -162,8 +164,9 @@ internal class PulseProcessor(
 }
 
 @UnstableApi
-class PlaybackService : MediaSessionService() {
-    private var session: MediaSession? = null
+class PlaybackService : MediaLibraryService() {
+    private var session: MediaLibrarySession? = null
+    private var carLibrary: CarLibraryCallback? = null
     private var debugHaptics: DebugHapticPlayback? = null
     private val catalogLogScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate)
     private var catalogLogJob: kotlinx.coroutines.Job? = null
@@ -229,7 +232,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun logCatalogPlayback(player: androidx.media3.common.Player) {
-        if(networkBuffers?.savingData==true) {
+        if(networkBuffers?.savingData==true || PlaybackWorkPriority.videoActive.value) {
             catalogLogJob?.cancel();catalogLogJob=null;catalogLogItem=null
             return
         }
@@ -291,7 +294,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun refreshMatchedCurrentTrack(trackId: String) {
-        if(networkBuffers?.savingData==true)return
+        if(networkBuffers?.savingData==true || PlaybackWorkPriority.videoActive.value)return
         val player=session?.player ?: return
         val active=player.currentMediaItem ?: return
         if(!BuildConfig.AUTHORIZED_FLAC_ENABLED || !player.isPlaying || active.mediaId!=trackId ||
@@ -346,7 +349,7 @@ class PlaybackService : MediaSessionService() {
                 PlaybackQualitySelection.report("Lossless is unavailable for this song.");return
             }
         } else if(!option.matches(active) && (available.trackId!=item.mediaId || option !in available.options))return
-        if(crossfade.sourceUpgradeActive) {
+        if(crossfade.sourceUpgradeActive || PlaybackWorkPriority.videoActive.value) {
             PlaybackQualitySelection.report("Another quality change is in progress.");return
         }
         if(option.matches(active)) {
@@ -456,14 +459,24 @@ class PlaybackService : MediaSessionService() {
         // Native playlist preloading reuses the next media period, avoiding a second decoder
         // and preserving encoder delay/padding for supported gapless formats.
         var preloadTargetMs=-1
+        val preloadPolicy=StablePlaybackTarget<List<Any?>,Int>()
         updateNativePreload=update@{
             if(networkBuffers!==network)return@update
             val next=player.nextMediaItemIndex.takeIf{it in 0 until player.mediaItemCount}
                 ?.let(player::getMediaItemAt)
-            val target=if(network.savingData && next!=null && bufferMedia(next,sources.preparedSource(next)).remote)0
-                else if(!network.enabled || next==null)10_000 else
-                NetworkBufferPolicy.profile(network.snapshot,bufferMedia(next,sources.preparedSource(next)),
-                    player.playbackParameters.speed,android.os.SystemClock.elapsedRealtime()).preloadMs
+            val now=android.os.SystemClock.elapsedRealtime()
+            val media=next?.let{bufferMedia(it,sources.preparedSource(it))}
+            val route=network.snapshot
+            val preloadBlocked=PlaybackWorkPriority.videoActive.value || PlaybackQualitySelection.busy.value ||
+                (media?.remote==true && network.savingData)
+            val desired=when {
+                next==null || preloadBlocked -> 0
+                !network.enabled -> 10_000
+                else -> NetworkBufferPolicy.profile(route,checkNotNull(media),
+                    player.playbackParameters.speed,now).preloadMs
+            }
+            val target=preloadPolicy.update(listOf(next?.mediaId,route.generation,network.enabled,preloadBlocked),
+                desired,now,immediate=preloadBlocked || next==null || !route.connected || !route.validated)
             if(target!=preloadTargetMs) {
                 preloadTargetMs=target
                 player.setPreloadConfiguration(if(target==0)ExoPlayer.PreloadConfiguration.DEFAULT
@@ -487,7 +500,10 @@ class PlaybackService : MediaSessionService() {
                 .setAudioAttributes(AudioAttributes.DEFAULT, false)
                 .setHandleAudioBecomingNoisy(false)
                 .build()
-        },allowSpeculativeDeck={item->!network.savingData || !bufferMedia(item,sources.preparedSource(item)).remote},
+        },allowSpeculativeDeck={item->
+            !PlaybackWorkPriority.videoActive.value &&
+                (!network.savingData || !bufferMedia(item,sources.preparedSource(item)).remote)
+        },
             onAudibleGains=pulses::gains,analyze=AdaptiveAudioAnalysis(applicationContext)::plan,
             downloadedEdge={from,to->adaptiveCrossfadeReady(applicationContext,from,to)},
             onSourceUpgradeAudio={ bridge ->
@@ -503,6 +519,7 @@ class PlaybackService : MediaSessionService() {
                         null else "Quality switch not completed. Check the active format.")
                 }
                 if(upgradeKey==(id to index)) {
+                    if(reason=="video_priority")upgradeAttempts=(upgradeAttempts-1).coerceAtLeast(0)
                     upgradeRetryAt=android.os.SystemClock.elapsedRealtime()+SourceUpgradePlanner.RETRY_DELAY_MS
                     upgradeTerminal=reason=="done" || SourceUpgradePlanner.terminalFailure(reason)
                     if(!upgradeTerminal && upgradeAttempts<SourceUpgradePlanner.MAX_ATTEMPTS)
@@ -517,6 +534,18 @@ class PlaybackService : MediaSessionService() {
         }
         applyAudioPreferences()
         crossfade.attach(player)
+        catalogLogScope.launch {
+            PlaybackWorkPriority.videoActive.collect { active ->
+                if(active) {
+                    crossfade.deferAutomaticUpgradeForVideo()
+                    catalogLogJob?.cancel();catalogLogJob=null;catalogLogItem=null
+                } else session?.player?.let(::logCatalogPlayback)
+                updateNativePreload()
+            }
+        }
+        catalogLogScope.launch {
+            PlaybackQualitySelection.busy.collect { updateNativePreload() }
+        }
         deviceEqObserver=({ _:EqRouteSnapshot -> applyAudioPreferences() }).also(eqMonitor::observe)
         audioListener=android.content.SharedPreferences.OnSharedPreferenceChangeListener { _,_ ->
             checkpointHandler.post { if(session!=null)applyAudioPreferences() }
@@ -675,7 +704,9 @@ class PlaybackService : MediaSessionService() {
         })
         val activity = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        session = MediaSession.Builder(this, player).setSessionActivity(activity).build()
+        val library=CarLibraryCallback(applicationContext)
+        carLibrary=library
+        session = MediaLibrarySession.Builder(this, player, library).setSessionActivity(activity).build()
         catalogLogScope.launch {
             MonochromeMatchLog.newMatches.collect { id ->
                 refreshLosslessOption()
@@ -718,7 +749,7 @@ class PlaybackService : MediaSessionService() {
         ensureWidgetTick()
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
 
     override fun onDestroy() {
         checkpointHandler.removeCallbacks(checkpoint)
@@ -739,6 +770,8 @@ class PlaybackService : MediaSessionService() {
         LivePlaybackFingerprints.bind(null)
         LivePlaybackFingerprints.stop()
         crossfade.release()
+        carLibrary?.close()
+        carLibrary=null
         session?.let { insights.sample(it.player);lastPlayback.save(it.player); WidgetUpdates.publish(applicationContext,it.player,stopped=true); it.player.release(); it.release() }
         session = null
         ActiveAudioQuality.publish(null)

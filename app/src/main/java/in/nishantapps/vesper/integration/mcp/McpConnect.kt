@@ -1,6 +1,5 @@
 package `in`.nishantapps.vesper.integration.mcp
 
-import `in`.nishantapps.vesper.ui.localization.uiText
 
 import `in`.nishantapps.vesper.ui.localization.appText
 
@@ -44,7 +43,6 @@ import `in`.nishantapps.vesper.ui.components.RecordIcons
 import `in`.nishantapps.vesper.ui.components.SongMenuIcons
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import `in`.nishantapps.vesper.ui.theme.LocalAppFont
 import kotlinx.coroutines.*
 import okhttp3.*
@@ -443,11 +441,27 @@ internal class McpConnect(private val app: Application) {
         Log.i("VesperMcp", "tunnel_connecting attempt=$attempt")
         status = appText(R.string.ui_connecting_to_value, base)
         val connection = client.newWebSocket(request, object : WebSocketListener() {
+            private var readyDeadline:Job?=null
+            override fun onOpen(webSocket:WebSocket,response:Response) {
+                scope.launch(Dispatchers.Main) {
+                    if(socket!==webSocket)return@launch
+                    Log.i("VesperMcp", "tunnel_upgrade attempt=$attempt status=${response.code} elapsedMs=${SystemClock.elapsedRealtime()-startedAt}")
+                    // Distinguish HTTP/WebSocket establishment from gateway admission.
+                    // Never treat timeout as authorization rejection or erase credentials.
+                    readyDeadline?.cancel()
+                    readyDeadline=scope.launch {
+                        delay(12_000L)
+                        if(socket===webSocket && !tunnelReady)lost(webSocket,"ready_timeout")
+                    }
+                }
+            }
             override fun onMessage(webSocket: WebSocket, text: String) {
                 scope.launch(Dispatchers.Main) {
                     if (webSocket !== socket) return@launch
                     if (text == "ping") return@launch
                     if (text == "ready") {
+                        readyDeadline?.cancel()
+                        readyDeadline=null
                         accessToRemember?.let {
                             settings.edit().putBoolean("reconnect_on_startup", true).apply()
                             rememberAccess(it)
@@ -484,7 +498,9 @@ internal class McpConnect(private val app: Application) {
             private fun lost(ws: WebSocket, detail: String, rejected: Boolean = false) {
                 scope.launch(Dispatchers.Main) {
                     if (socket !== ws) return@launch
-                    Log.w("VesperMcp", "tunnel_lost attempt=$attempt detail=$detail rejected=$rejected")
+                    readyDeadline?.cancel()
+                    readyDeadline=null
+                    Log.w("VesperMcp", "tunnel_lost attempt=$attempt detail=$detail rejected=$rejected ready=$tunnelReady elapsedMs=${SystemClock.elapsedRealtime()-startedAt}")
                     if (rejected) {
                         savedCredential?.takeIf { "Bearer $it" == request.header("Authorization") }
                             ?.let { forgetAccess(it) }
@@ -511,6 +527,9 @@ internal class McpConnect(private val app: Application) {
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
                 webSocket.close(1000, null)
                 lost(webSocket, "WebSocket close $code", rejected = code == 1008 && reason == "Unauthorized")
+            }
+            override fun onClosed(webSocket:WebSocket,code:Int,reason:String) {
+                lost(webSocket,"WebSocket closed $code",rejected=code==1008 && reason=="Unauthorized")
             }
         })
         socket = connection
@@ -540,52 +559,43 @@ internal fun McpSettings(connect: McpConnect) {
                 }
             }
         } else {
-            McpPanel(stringResource(R.string.ui_mcp_permissions)) {
-                McpPermissionStatus(permissions)
-                TextButton(onClick = { showPermissionSettings = true }) {
-                    Text(stringResource(if (permissions.ready) R.string.ui_mcp_approval_settings
-                        else R.string.ui_mcp_fix_permissions))
+            // The permission checklist belongs in setup, not on the client list.
+            // Pairing/permission actions are only shown when action is needed.
+            McpPanel(stringResource(R.string.ui_mcp_authorized_clients)) {
+                if (connect.authorized.isEmpty()) {
+                    Text(stringResource(R.string.ui_no_authorized_clients_yet), color = Muted)
                 }
-            }
-            if (connect.active) {
-                McpPanel(stringResource(R.string.ui_mcp_connection_title)) {
-                    McpIconLabel(SongMenuIcons.Link, PAIRING_HOST)
-                    Text(stringResource(if (connect.connected) R.string.ui_mcp_connected
-                        else R.string.ui_connecting), color = if (connect.connected) Accent else Muted)
-                }
-                McpPanel(stringResource(R.string.ui_mcp_authorized_clients)) {
-                    if (!connect.connected) Text(uiText(connect.status), color = Muted, fontSize = 13.sp)
-                    if (connect.authorized.isEmpty()) Text(stringResource(R.string.ui_no_authorized_clients_yet), color = Muted)
-                    connect.authorized.forEach { client ->
-                        val name = client.displayName ?: if (client.id.startsWith("Vesper client ")) {
-                            "Vesper client " + client.id.removePrefix("Vesper client ").take(8)
-                        } else "OAuth client " + client.id.take(8)
-                        Row(Modifier.fillMaxWidth().heightIn(min = 66.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                Text(name, color = Ink, fontSize = 18.sp, lineHeight = 22.sp,
-                                    fontFamily = LocalAppFont.current, fontWeight = FontWeight.SemiBold)
-                                Text(stringResource(R.string.ui_value_value , (clientScopeLabel(client.scopes)).toString(), (clientConnectedSince(client.expires)).toString()),
-                                    color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
-                            }
-                            TextButton(onClick = { connect.revokeClient(client.id) }) {
-                                Text(stringResource(R.string.ui_revoke), color = McpDisconnectTint)
-                            }
+                connect.authorized.forEach { client ->
+                    val name = client.displayName ?: if (client.id.startsWith("Vesper client ")) {
+                        "Vesper client " + client.id.removePrefix("Vesper client ").take(8)
+                    } else "OAuth client " + client.id.take(8)
+                    Row(Modifier.fillMaxWidth().heightIn(min = 66.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text(name, color = Ink, fontSize = 18.sp, lineHeight = 22.sp,
+                                fontFamily = LocalAppFont.current, fontWeight = FontWeight.SemiBold)
+                            Text(stringResource(R.string.ui_value_value, clientScopeLabel(client.scopes),
+                                clientConnectedSince(client.expires)),
+                                color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
+                        }
+                        TextButton(onClick = { connect.revokeClient(client.id) }) {
+                            Text(stringResource(R.string.ui_revoke), color = McpDisconnectTint)
                         }
                     }
                 }
-            } else {
-                McpPanel(stringResource(R.string.ui_mcp_connection_title)) {
-                    Text(stringResource(R.string.ui_mcp_pair_browser_description), color = Muted, fontSize = 13.sp)
-                    if (connect.status != "Disconnected") Text(uiText(connect.status), color = Muted, fontSize = 13.sp)
+                if (!permissions.ready) {
+                    TextButton(onClick = { showPermissionSettings = true }) {
+                        Text(stringResource(R.string.ui_mcp_fix_permissions), color = Accent)
+                    }
+                } else if (!connect.active) {
+                    // Keep the administrator's existing secure recovery/pairing path
+                    // accessible, without a separate connection/status section.
                     if (connect.hasSavedConnection) {
-                        GlassActionButton(onClick = connect::reconnectSaved, enabled = permissions.ready,
-                            modifier = Modifier.fillMaxWidth()) {
+                        TextButton(onClick = connect::reconnectSaved) {
                             Text(stringResource(R.string.ui_reconnect), color = Accent)
                         }
                     }
-                    GlassActionButton(onClick = ::openBrowser, enabled = permissions.ready,
-                        modifier = Modifier.fillMaxWidth()) {
+                    TextButton(onClick = ::openBrowser) {
                         Text(stringResource(R.string.ui_mcp_open_browser), color = Accent)
                     }
                     if (browserUnavailable) Text(stringResource(R.string.ui_mcp_browser_unavailable), color = Muted)
@@ -747,14 +757,5 @@ private fun McpPanel(title: String, content: @Composable ColumnScope.() -> Unit)
         Text(title, color = Ink, fontFamily = LocalAppFont.current, fontSize = 20.sp,
             fontWeight = FontWeight.SemiBold)
         content()
-    }
-}
-
-@Composable
-private fun McpIconLabel(icon: ImageVector, label: String) {
-    Row(verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Icon(icon, null, Modifier.size(18.dp), tint = Muted)
-        Text(label, color = Ink)
     }
 }

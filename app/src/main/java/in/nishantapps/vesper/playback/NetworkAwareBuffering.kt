@@ -228,12 +228,15 @@ internal class NetworkAwareLoadControl(
 ) {
     private var loading=true
     private var lastProfile:BufferProfile?=null
+    private data class ProfileKey(val period:MediaSource.MediaPeriodId,val generation:Long,
+        val enabled:Boolean,val remote:Boolean,val live:Boolean)
+    private val stableProfile=StablePlaybackTarget<ProfileKey,BufferProfile>()
     private var canPreload=false
     private var speed=1f
     private val rates=LinkedHashMap<MediaSource.MediaPeriodId,Long>()
     private val period=Timeline.Period()
     private val window=Timeline.Window()
-    private fun resetPolicy(){loading=true;canPreload=false;speed=1f;rates.clear();lastProfile=null}
+    private fun resetPolicy(){loading=true;canPreload=false;speed=1f;rates.clear();lastProfile=null;stableProfile.reset()}
     override fun onPrepared(playerId:PlayerId){super.onPrepared(playerId);resetPolicy()}
     override fun onStopped(playerId:PlayerId){super.onStopped(playerId);resetPolicy()}
     override fun onReleased(playerId:PlayerId){super.onReleased(playerId);resetPolicy()}
@@ -256,13 +259,21 @@ internal class NetworkAwareLoadControl(
         return media.copy(bitrateBps=rates[id] ?: media.bitrateBps,live=window.isLive)
     }
     private fun profile(media:BufferMedia,speed:Float)=NetworkBufferPolicy.profile(network(),media,speed,now(),secondary,enabled())
+    private fun activeProfile(media:BufferMedia,id:MediaSource.MediaPeriodId,speed:Float):BufferProfile {
+        val route=network()
+        val enabledNow=enabled()
+        val time=now()
+        val target=NetworkBufferPolicy.profile(route,media,speed,time,secondary,enabledNow)
+        return stableProfile.update(ProfileKey(id,route.generation,enabledNow,media.remote,media.live),
+            target,time,immediate=!route.connected || !route.validated || !enabledNow || !media.remote || media.live)
+    }
     override fun shouldContinueLoading(parameters:LoadControl.Parameters):Boolean {
         // Keep DefaultLoadControl's lifecycle/loading state current for local
         // playback, while using our own hysteresis for the adaptive branch.
         val baseline=super.shouldContinueLoading(parameters)
         speed=parameters.playbackSpeed
         val media=media(parameters.timeline,parameters.mediaPeriodId)
-        val target=profile(media,speed)
+        val target=activeProfile(media,parameters.mediaPeriodId,speed)
         if(target!=lastProfile) {
             lastProfile=target
             debugPlayback("buffer_profile deck="+(if(secondary)"secondary" else "primary")+
@@ -279,12 +290,13 @@ internal class NetworkAwareLoadControl(
         val media=media(parameters.timeline,parameters.mediaPeriodId)
         if(!enabled() || !media.remote || media.live || parameters.targetLiveOffsetUs!=C.TIME_UNSET)
             return super.shouldStartPlayback(parameters)
-        return NetworkBufferPolicy.start(profile(media,parameters.playbackSpeed),
+        return NetworkBufferPolicy.start(activeProfile(media,parameters.mediaPeriodId,parameters.playbackSpeed),
             parameters.bufferedDurationUs,parameters.playbackSpeed,parameters.rebuffering)
     }
     override fun shouldContinuePreloading(timeline:Timeline,mediaPeriodId:MediaSource.MediaPeriodId,bufferedDurationUs:Long):Boolean {
         val media=media(timeline,mediaPeriodId)
-        if(savingData() && media.remote)return false
+        if(PlaybackWorkPriority.videoActive.value || PlaybackQualitySelection.busy.value ||
+            (media.remote && savingData()))return false
         if(!enabled())return super.shouldContinuePreloading(timeline,mediaPeriodId,bufferedDurationUs)
         if(secondary || bufferedDurationUs==C.TIME_END_OF_SOURCE)return false
         if(!media.remote || media.live)return super.shouldContinuePreloading(timeline,mediaPeriodId,bufferedDurationUs)

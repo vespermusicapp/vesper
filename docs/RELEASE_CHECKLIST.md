@@ -6,7 +6,9 @@ Before tagging a release:
 - Verify the version name and monotonically increasing Android version code.
 - Update Fastlane listing metadata and the changelog named for the Android version code.
 - Run `python3 -m unittest discover -s scripts -p 'test_*.py'`.
-- Run `./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleRelease`.
+- Run `bundle exec fastlane android ci` and `bundle exec fastlane android build_release`.
+- Run the isolated API 29 and API 35 emulator suites via CI; inspect the real localized screenshot artifacts.
+- Review Android Auto browser/session tests and verify compatibility with a parked head unit or Desktop Head Unit before claiming certification.
 - Review the resolved dependency graph and GitHub security alerts.
 - Check licenses, required notices, privacy disclosures and provider authorization before distributing.
 - Test upgrades from the previous signed release and fresh installation on supported devices.

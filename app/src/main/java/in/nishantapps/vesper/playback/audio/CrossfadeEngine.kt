@@ -314,7 +314,7 @@ internal class CrossfadeEngine(
         }
         if(candidate!=null && !allowSpeculativeDeck(candidate.to)) {
             // A network change must never tear down an audible overlap/handoff.
-            if(phase==DeckPhase.ARMING || phase==DeckPhase.READY)cancelFade("data_saver",false)
+            if(phase==DeckPhase.ARMING || phase==DeckPhase.READY)cancelFade("speculative_deck_deferred",false)
             if(phase==DeckPhase.IDLE)return
         }
         if(phase==DeckPhase.IDLE && (blocked==(player.currentMediaItemIndex to player.currentMediaItem)))return
@@ -386,6 +386,15 @@ internal class CrossfadeEngine(
         if(!u.committed && !u.bridgeAudible && deckGain==0f &&
             u.replacement.localConfiguration?.tag !is `in`.nishantapps.vesper.playback.StreamChoiceTag)
             abortUpgrade("data_saver")
+    }
+
+    // Cancel only an automatic, still-inaudible preparation. Once its deck is
+    // audible, finish the handoff; a foreground video waits for busy=false.
+    fun deferAutomaticUpgradeForVideo() {
+        val u=upgrade ?: return
+        if(!u.committed && !u.bridgeAudible && deckGain==0f &&
+            u.replacement.localConfiguration?.tag !is `in`.nishantapps.vesper.playback.StreamChoiceTag)
+            abortUpgrade("video_priority")
     }
 
     private fun upgradeBudget(player:ExoPlayer):Long {
@@ -600,7 +609,7 @@ internal class CrossfadeEngine(
                         val speed=SourceUpgradePlanner.correctionSpeed(normal.speed,drift)
                         setMutedParameters(muted,u,PlaybackParameters(speed,normal.pitch),isPrimary)
                         debugPlayback("source_upgrade_clock_sync target="+(if(isPrimary)"primary" else "flac")+
-                            " drift_ms=$drift speed=$speed")
+                            " drift_ms=$drift speed=$speed muted=true")
                         lastCorrection=now
                     }
                 }
