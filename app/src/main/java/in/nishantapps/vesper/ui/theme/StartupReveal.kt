@@ -1,5 +1,9 @@
 package `in`.nishantapps.vesper.ui.theme
 
+import `in`.nishantapps.vesper.ui.localization.appText
+
+import androidx.compose.ui.res.stringResource
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
@@ -73,7 +77,7 @@ internal fun StartupLogo(reveal:Boolean,onFinished:()->Unit) {
             awaitPointerEventScope {
                 while(true)awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
             }
-        }.clearAndSetSemantics { contentDescription="Vesper is loading" },
+        }.clearAndSetSemantics { contentDescription=appText(R.string.ui_vesper_is_loading) },
         contentAlignment=Alignment.Center) {
         // Keep the horizontal lockup inside compact phones and small displays.
         val brandWidth=(maxWidth-24.dp).coerceIn(1.dp,280.dp)
@@ -109,7 +113,7 @@ internal fun StartupLogo(reveal:Boolean,onFinished:()->Unit) {
                 })
             Box(Modifier.align(Alignment.CenterEnd).width(wordWidth).height(finalSize)
                 .clipToBounds(),contentAlignment=Alignment.CenterStart) {
-                BasicText("vesper.",style=TextStyle(
+                BasicText(stringResource(R.string.ui_vesper),style=TextStyle(
                     color=Color(0xFFF5F0F3),fontSize=wordSize,fontWeight=FontWeight.SemiBold,
                     letterSpacing=(-1).sp,textAlign=TextAlign.Start),
                     maxLines=1,softWrap=false,

@@ -1,13 +1,12 @@
 package `in`.nishantapps.vesper.integration.mcp
 
+import `in`.nishantapps.vesper.ui.localization.appText
+
 import android.app.*
 import android.content.ComponentName
 import android.content.Intent
 import android.os.Build
-import android.os.PowerManager
 import android.util.Log
-import android.provider.Settings
-import vesper.mcp.Consent
 import androidx.core.content.ContextCompat
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
@@ -27,8 +26,6 @@ class McpService : Service() {
     private val notifications get() = getSystemService(NotificationManager::class.java)!!
     private val channel = "mcp_session"
     private val notificationId = 7104
-    private val consentNotificationId = 7105
-    private val consentChannel = "mcp_access_requests"
     private val controller by lazy {
         MediaController.Builder(this, SessionToken(this, ComponentName(this, PlaybackService::class.java)))
             .buildAsync()
@@ -44,7 +41,7 @@ class McpService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        notifications.createNotificationChannel(NotificationChannel(channel, "MCP background service",
+        notifications.createNotificationChannel(NotificationChannel(channel, appText(R.string.ui_mcp_background_service),
             NotificationManager.IMPORTANCE_LOW))
         try {
             startForeground(notificationId, notification())
@@ -68,7 +65,7 @@ class McpService : Service() {
         val stop = PendingIntent.getService(this, 1, Intent(this, McpService::class.java)
             .setAction("disconnect"), PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(this, channel).setSmallIcon(R.drawable.ic_vesper)
-            .setContentTitle("Vesper MCP").setContentText("Background service")
+            .setContentTitle(appText(R.string.ui_vesper_mcp)).setContentText(appText(R.string.ui_background_service))
             .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false)
             .addAction(Notification.Action.Builder(null, "Disconnect", stop).build())
             .apply {
@@ -76,39 +73,6 @@ class McpService : Service() {
                     setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_DEFERRED)
                 }
             }.build()
-    }
-
-    internal fun offerConsent(request: Consent?, appVisible: Boolean) {
-        showConsentNotification(!appVisible && request != null)
-        if (appVisible || request == null || !Settings.canDrawOverlays(this)) return
-        if (getSystemService(KeyguardManager::class.java)?.isDeviceLocked != false ||
-            getSystemService(PowerManager::class.java)?.isInteractive != true) return
-        runCatching {
-            startActivity(Intent(this, McpConsentActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                .putExtra(McpConsentActivity.REQUEST, request.number))
-        }
-    }
-
-    @android.annotation.SuppressLint("MissingPermission")
-    internal fun showConsentNotification(visible: Boolean) {
-        if (!visible) {
-            notifications.cancel(consentNotificationId)
-            return
-        }
-        if (!attached || !notifications.areNotificationsEnabled()) return
-        notifications.createNotificationChannel(NotificationChannel(
-            consentChannel, "MCP access requests", NotificationManager.IMPORTANCE_HIGH
-        ))
-        val open = PendingIntent.getActivity(this, 2,
-            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
-            PendingIntent.FLAG_IMMUTABLE)
-        val notice = Notification.Builder(this, consentChannel).setSmallIcon(R.drawable.ic_vesper)
-            .setContentTitle("MCP access request")
-            .setContentText("Open Vesper to review the request.")
-            .setContentIntent(open).setAutoCancel(true).setOnlyAlertOnce(true)
-            .setVisibility(Notification.VISIBILITY_PRIVATE).setTimeoutAfter(120_000).build()
-        notifications.notify(consentNotificationId, notice)
     }
 
     internal suspend fun execute(tool: String, args: JSONObject): String {
@@ -168,7 +132,6 @@ class McpService : Service() {
     }
 
     override fun onDestroy() {
-        showConsentNotification(false)
         if (attached) {
             attached = false
             MediaController.releaseFuture(controller)

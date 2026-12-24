@@ -1,0 +1,93 @@
+name: Crowdin localization
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'app/src/main/res/values/strings.xml'
+      - 'crowdin.yml'
+      - '.github/workflows/crowdin.yml'
+  schedule:
+    - cron: '23 3 * * *'
+  workflow_dispatch:
+    inputs:
+      seed_translations:
+        description: 'One-time import of existing Android translations (upload only; review them in Crowdin before exporting)'
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: crowdin-main
+  cancel-in-progress: false
+
+jobs:
+  synchronize:
+    name: Synchronize Crowdin
+    if: github.repository == 'vespermusicapp/vesper' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Check localization credentials
+        id: credentials
+        shell: bash
+        env:
+          CROWDIN_PROJECT_ID: ${{ secrets.CROWDIN_PROJECT_ID }}
+          CROWDIN_PERSONAL_TOKEN: ${{ secrets.CROWDIN_PERSONAL_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$CROWDIN_PROJECT_ID" || -z "$CROWDIN_PERSONAL_TOKEN" ]]; then
+            echo 'configured=false' >> "$GITHUB_OUTPUT"
+            echo '::notice::Crowdin is not connected. Configure CROWDIN_PROJECT_ID and CROWDIN_PERSONAL_TOKEN in repository Actions secrets.'
+            if [[ "$GITHUB_EVENT_NAME" == 'workflow_dispatch' ]]; then
+              exit 1
+            fi
+          else
+            echo 'configured=true' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout main
+        if: steps.credentials.outputs.configured == 'true'
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+
+      - name: Validate Android translation resources
+        if: steps.credentials.outputs.configured == 'true'
+        run: python3 scripts/check_localization.py
+
+      - name: Synchronize source and reviewed translations
+        if: steps.credentials.outputs.configured == 'true'
+        uses: crowdin/github-action@c056ce8775da27bb0648edc1b2164349b2a25cc0 # v3.6.1
+        with:
+          config: crowdin.yml
+          crowdin_branch_name: main
+          upload_sources: true
+          download_sources: false
+          push_sources: false
+          upload_translations: ${{ github.event_name == 'workflow_dispatch' && inputs.seed_translations }}
+          auto_approve_imported: false
+          download_translations: ${{ !(github.event_name == 'workflow_dispatch' && inputs.seed_translations) }}
+          skip_untranslated_strings: true
+          # Keep partial translations: skipping incomplete files suppresses all updates until 100%.
+          skip_untranslated_files: false
+          download_translations_args: --no-skip-untranslated-files
+          export_only_approved: true
+          push_translations: ${{ !(github.event_name == 'workflow_dispatch' && inputs.seed_translations) }}
+          localization_branch_name: localization/crowdin
+          create_pull_request: ${{ !(github.event_name == 'workflow_dispatch' && inputs.seed_translations) }}
+          pull_request_base_branch_name: main
+          commit_message: 'l10n: sync reviewed Crowdin translations'
+          pull_request_title: 'l10n: update Vesper translations'
+          pull_request_labels: ''
+          pull_request_body: 'Reviewed translations from Crowdin. Verify the Android resource checks and review the changes before merging.'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CROWDIN_PROJECT_ID: ${{ secrets.CROWDIN_PROJECT_ID }}
+          CROWDIN_PERSONAL_TOKEN: ${{ secrets.CROWDIN_PERSONAL_TOKEN }}

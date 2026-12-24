@@ -1,5 +1,13 @@
 package `in`.nishantapps.vesper.ui.components
 
+import `in`.nishantapps.vesper.ui.localization.uiText
+
+import `in`.nishantapps.vesper.ui.localization.appText
+
+import androidx.compose.ui.res.stringResource
+
+import `in`.nishantapps.vesper.R
+
 import `in`.nishantapps.vesper.core.model.*
 import `in`.nishantapps.vesper.core.state.RoomModel
 import `in`.nishantapps.vesper.data.downloads.*
@@ -38,8 +46,8 @@ internal fun QualityBadges(m:RoomModel,track:Track,modifier:Modifier=Modifier) {
 internal fun QualityBadges(profile:TrackQualityProfile,modifier:Modifier=Modifier,onClick:(()->Unit)?=null) {
     val labels=profile.detailBadgeLabels()
     if(labels.isEmpty())return
-    Row(modifier.then(if(onClick!=null)Modifier.clickable(role=Role.Button,onClickLabel="Audio quality details",onClick=onClick) else Modifier)
-        .semantics { contentDescription="Observed audio quality: "+labels.joinToString(", ") },
+    Row(modifier.then(if(onClick!=null)Modifier.clickable(role=Role.Button,onClickLabel=stringResource(R.string.ui_audio_quality_details),onClick=onClick) else Modifier)
+        .semantics { contentDescription=appText(R.string.ui_observed_audio_quality)+labels.joinToString(", ") },
         horizontalArrangement=Arrangement.spacedBy(3.dp),verticalAlignment=Alignment.CenterVertically) {
         labels.forEachIndexed { index,label ->
             QualityPill(label,profile.verified && index==labels.lastIndex)
@@ -60,10 +68,10 @@ internal fun QualityDetailsContent(track:Track,profile:TrackQualityProfile,onClo
         .padding(start=22.dp,end=22.dp,top=8.dp,bottom=20.dp)) {
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
             Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
-                Text("Audio quality",color=Ink,fontSize=21.sp,fontWeight=FontWeight.Medium)
+                Text(stringResource(R.string.ui_audio_quality),color=Ink,fontSize=21.sp,fontWeight=FontWeight.Medium)
                 Text(track.title,color=Muted,fontSize=13.sp,maxLines=2)
             }
-            GlassIcon(RecordIcons.Close,"Close audio quality",size=36,onClick=onClose)
+            GlassIcon(RecordIcons.Close,stringResource(R.string.ui_close_audio_quality),size=36,onClick=onClose)
         }
         Spacer(Modifier.height(12.dp))
         tiers.forEachIndexed{index,tier->
@@ -71,24 +79,24 @@ internal fun QualityDetailsContent(track:Track,profile:TrackQualityProfile,onClo
             Row(Modifier.fillMaxWidth().heightIn(min=48.dp).padding(vertical=7.dp),
                 verticalAlignment=Alignment.CenterVertically) {
                 Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)) {
-                    Text(if(single)"Audio format" else tier.quality.label+" quality",
+                    Text(if(single)stringResource(R.string.ui_audio_format) else uiText(tier.quality.label)+stringResource(R.string.ui_quality),
                         color=Ink,fontSize=14.sp,fontWeight=FontWeight.Medium)
                     val codec=tier.codec.takeIf{it.isNotBlank()}
                     val encoding=encodingLabel(tier.codec)
                     val details=listOfNotNull(codec,encoding.takeIf{it!="Unknown"}?.removeSuffix(" encoding"))
                     if(details.isNotEmpty())Text(details.joinToString(" · "),color=Muted,fontSize=11.sp)
                 }
-                Text(tier.kbps.toString()+" kbps",color=Accent,fontSize=15.sp,fontWeight=FontWeight.Medium)
+                Text(tier.kbps.toString()+stringResource(R.string.ui_kbps),color=Accent,fontSize=15.sp,fontWeight=FontWeight.Medium)
             }
         }
         if(loading || tiers.isEmpty() || error!=null) {
             Spacer(Modifier.height(8.dp))
-            Text(if(loading)"Checking quality…" else if(error!=null && tiers.isNotEmpty())"Showing saved quality details."
-                else error ?: "Quality unavailable.",color=Muted,fontSize=12.sp)
+            Text(if(loading)stringResource(R.string.ui_checking_quality) else if(error!=null && tiers.isNotEmpty())stringResource(R.string.ui_showing_saved_quality_details)
+                else error ?: stringResource(R.string.ui_quality_unavailable),color=Muted,fontSize=12.sp)
         }
         if(error!=null && !loading) {
             Spacer(Modifier.height(6.dp))
-            Text("Retry",Modifier.clickable(role=Role.Button,onClick=onRefresh).padding(vertical=10.dp),
+            Text(stringResource(R.string.ui_retry),Modifier.clickable(role=Role.Button,onClick=onRefresh).padding(vertical=10.dp),
                 color=Accent,fontSize=13.sp,fontWeight=FontWeight.Medium)
         }
     }

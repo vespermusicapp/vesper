@@ -5,7 +5,13 @@ import org.junit.Test
 
 class SettingsCategoryTest {
     @Test fun emptySearchListsEveryCategoryInDirectoryOrder() {
-        assertEquals(SettingsCategory.entries.toList(),matchingSettingsCategories("  "))
+        assertEquals(SettingsCategory.entries.filter { it != SettingsCategory.EXTENSIONS },
+            matchingSettingsCategories("  ", extensionsEnabled = false))
+        assertEquals(SettingsCategory.entries.toList(), matchingSettingsCategories("  ", extensionsEnabled = true))
+    }
+    @Test fun disabledExtensionsAreNotDiscoverableEvenBySearch() {
+        assertTrue(matchingSettingsCategories("extension", extensionsEnabled = false).isEmpty())
+        assertEquals(listOf(SettingsCategory.EXTENSIONS), matchingSettingsCategories("extension", extensionsEnabled = true))
     }
     @Test fun searchesActualSettingNamesIgnoringCase() {
         assertEquals(listOf(SettingsCategory.PLAYBACK),matchingSettingsCategories("  CrossFADE "))

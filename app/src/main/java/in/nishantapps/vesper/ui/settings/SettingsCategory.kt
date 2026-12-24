@@ -1,24 +1,34 @@
 package `in`.nishantapps.vesper.ui.settings
 
+import `in`.nishantapps.vesper.ui.localization.appText
+
+import `in`.nishantapps.vesper.R
+
 import java.util.Locale
+import `in`.nishantapps.vesper.core.model.FeatureFlags
 
 /** A small searchable directory of existing settings, not a second settings store. */
-internal enum class SettingsCategory(val title:String,val subtitle:String,val keywords:String) {
-    ACCOUNT("Account","Connected services","youtube music sign in login manage account reconnect email"),
-    APPEARANCE("Appearance","Player, lyrics and Liquid Glass","player settings layout mini-player background theme color motion reactive fluid auto-hide navigation language locale multilingual font typography google fonts app font size alignment blur highlight vinyl"),
-    PLAYBACK("Playback","Audio quality, EQ and transitions","playback settings equalizer crossfade gapless speed tempo pitch stereo balance volume normalization loudness skip silence audio effects flac lossless bitrate sleep timer network adaptive buffering preload connection mobile data saver metered cellular wifi bandwidth recovery retry reconnect"),
-    STORAGE("Storage & downloads","Offline music and download settings","streaming audio cache clear cache storage limit manage downloads quality wifi wi-fi only smart downloads download liked songs offline storage verify queue backup restore export import migration"),
-    CUSTOMIZATION("Customization","Home shelves and player gestures","customize home reset layout compact cards artist names subtitles play buttons widgets swipe left swipe right swipe down swipe up double-tap artwork gestures"),
-    EXTENSIONS("Extensions","Manage installed extensions","import file install extension enable disable native UI"),
-    MCP("MCP","Connect a gateway or view another Vesper device","mcp connect gateway chatgpt pairing admin client code"),
-    LIBRARY("Library & insights","Saved music and listening statistics","saved records imported songs music on device listening time top songs artists albums vesper insights history automatic music scan index mediastore permissions device audio"),
-    ABOUT("About","Updates, changelog and version","app information source code github open source license privacy acknowledgements report bug feature check for updates software update release notes changelog replay introduction spotlight tour version")
+internal enum class SettingsCategory(val titleRes:Int,val subtitleRes:Int,val keywords:String) {
+    ACCOUNT(R.string.ui_account,R.string.ui_connected_services,"youtube music sign in login manage account reconnect email"),
+    APPEARANCE(R.string.ui_appearance,R.string.ui_player_lyrics_and_liquid_glass,"player settings lyrics layout mini-player background theme color motion reactive fluid auto-hide navigation language locale multilingual font typography google fonts app font size alignment blur highlight vinyl"),
+    PLAYBACK(R.string.ui_playback,R.string.ui_audio_quality_eq_and_transitions,"playback settings equalizer crossfade gapless speed tempo pitch stereo balance volume normalization loudness skip silence audio effects flac lossless bitrate sleep timer network adaptive buffering preload connection mobile data saver metered cellular wifi bandwidth recovery retry reconnect"),
+    STORAGE(R.string.ui_storage_downloads,R.string.ui_offline_music_and_download_settings,"streaming audio cache clear cache storage limit manage downloads quality wifi wi-fi only smart downloads download liked songs offline storage verify queue backup restore export import migration"),
+    CUSTOMIZATION(R.string.ui_customization,R.string.ui_home_shelves_and_player_gestures,"customize home reset layout compact cards artist names subtitles play buttons widgets swipe left swipe right swipe down swipe up double-tap artwork gestures"),
+    EXTENSIONS(R.string.ui_extensions,R.string.ui_manage_installed_extensions,"import file install extension enable disable native UI"),
+    MCP(R.string.ui_mcp,R.string.ui_connect_a_gateway_or_view_another_vesper_device,"mcp connect gateway chatgpt pairing admin client code"),
+    LIBRARY(R.string.ui_library_insights,R.string.ui_saved_music_and_listening_statistics,"saved records imported songs music on device listening time top songs artists albums vesper insights history automatic music scan index mediastore permissions device audio"),
+    ABOUT(R.string.ui_about,R.string.ui_updates_changelog_and_version,"app information source code github open source license privacy acknowledgements report bug feature check for updates software update release notes changelog replay introduction spotlight tour version")
+;
+    val title:String get()=appText(titleRes)
+    val subtitle:String get()=appText(subtitleRes)
 }
 
-internal fun matchingSettingsCategories(query:String,localizedLabels:Map<SettingsCategory,String> = emptyMap()):List<SettingsCategory> {
+internal fun matchingSettingsCategories(query:String,localizedLabels:Map<SettingsCategory,String> = emptyMap(),
+    extensionsEnabled:Boolean = FeatureFlags.EXTENSIONS):List<SettingsCategory> {
     val words=query.trim().lowercase(Locale.ROOT).split(Regex("""\s+""")).filter{it.isNotEmpty()}
     return SettingsCategory.entries.filter{category->
-        val searchable=(category.title+" "+category.subtitle+" "+category.keywords+" "+localizedLabels[category].orEmpty()).lowercase(Locale.ROOT)
+        if (!extensionsEnabled && category == SettingsCategory.EXTENSIONS) return@filter false
+        val searchable=(category.keywords+" "+localizedLabels[category].orEmpty()).lowercase(Locale.ROOT)
         words.all{it in searchable}
     }
 }

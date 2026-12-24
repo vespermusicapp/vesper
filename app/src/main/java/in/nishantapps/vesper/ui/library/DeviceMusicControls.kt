@@ -1,5 +1,9 @@
 package `in`.nishantapps.vesper.ui.library
 
+import androidx.compose.ui.res.stringResource
+
+import `in`.nishantapps.vesper.R
+
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -33,14 +37,14 @@ internal fun DeviceMusicControls(m:RoomModel) {
         verticalArrangement=Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
             Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
-                Text("Automatic music scan",color=Ink,fontSize=15.sp)
+                Text(stringResource(R.string.ui_automatic_music_scan),color=Ink,fontSize=15.sp)
                 Text(when{
-                    !m.deviceIndexEnabled->"Find music already on your device"
-                    !m.deviceIndexPermission->"Audio access required"
-                    m.deviceIndexBusy->"Scanning device music…"
-                    m.deviceIndexError->"Could not refresh music. Try again."
-                    m.deviceIndexLimited->"${m.indexedMusicCount} discovered · scan limit reached"
-                    else->"${m.indexedMusicCount} discovered"
+                    !m.deviceIndexEnabled->stringResource(R.string.ui_find_music_already_on_your_device)
+                    !m.deviceIndexPermission->stringResource(R.string.ui_audio_access_required)
+                    m.deviceIndexBusy->stringResource(R.string.ui_scanning_device_music)
+                    m.deviceIndexError->stringResource(R.string.ui_could_not_refresh_music_try_again)
+                    m.deviceIndexLimited->stringResource(R.string.ui_value_discovered_scan_limit_reached , (m.indexedMusicCount).toString())
+                    else->stringResource(R.string.ui_value_discovered , (m.indexedMusicCount).toString())
                 },color=Muted,fontSize=12.sp)
             }
             Switch(checked=m.deviceIndexEnabled,onCheckedChange={enabled->
@@ -48,17 +52,17 @@ internal fun DeviceMusicControls(m:RoomModel) {
             })
         }
         if(m.deviceIndexEnabled && !m.deviceIndexPermission) {
-            GlassActionButton(onClick={enable()},modifier=Modifier.fillMaxWidth()){Text("Allow music access")}
+            GlassActionButton(onClick={enable()},modifier=Modifier.fillMaxWidth()){Text(stringResource(R.string.ui_allow_music_access))}
         } else if(m.deviceIndexEnabled && m.deviceIndexPermission) {
             GlassActionButton(onClick={m.refreshDeviceMusicAccess()},
-                enabled=!m.deviceIndexBusy,modifier=Modifier.fillMaxWidth()){Text("Scan now")}
+                enabled=!m.deviceIndexBusy,modifier=Modifier.fillMaxWidth()){Text(stringResource(R.string.ui_scan_now))}
         }
         if(denied && !m.deviceIndexPermission) {
-            Text("Manual imports still work without automatic scanning.",color=Muted,fontSize=12.sp)
+            Text(stringResource(R.string.ui_manual_imports_still_work_without_automatic_scanning),color=Muted,fontSize=12.sp)
             GlassActionButton(onClick={
                 runCatching{context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                     Uri.fromParts("package",context.packageName,null)))}
-            },modifier=Modifier.fillMaxWidth()){Text("App permissions")}
+            },modifier=Modifier.fillMaxWidth()){Text(stringResource(R.string.ui_app_permissions))}
         }
         if(m.deviceIndexBusy)LinearProgressIndicator(Modifier.fillMaxWidth(),color=Accent)
     }

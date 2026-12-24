@@ -1,5 +1,11 @@
 package `in`.nishantapps.vesper.ui.components
 
+import `in`.nishantapps.vesper.ui.localization.uiText
+
+import `in`.nishantapps.vesper.ui.localization.appText
+
+import `in`.nishantapps.vesper.R
+
 import `in`.nishantapps.vesper.core.model.*
 import `in`.nishantapps.vesper.ui.adaptive.adaptiveFocusOutline
 import `in`.nishantapps.vesper.data.artwork.*
@@ -107,7 +113,7 @@ fun GlassIcon(icon: ImageVector, label:String, modifier:Modifier=Modifier, selec
 
 @Composable
 fun ProviderIcon(source: Source, modifier: Modifier = Modifier, color:Color=Ink) {
-    if(source==Source.LOCAL){ Icon(RecordIcons.Note,source.label,modifier,tint=color); return }
+    if(source==Source.LOCAL){ Icon(RecordIcons.Note,uiText(source.label),modifier,tint=color); return }
     if(source==Source.BOTH) {
         Row(modifier,verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.Center) {
             ProviderIcon(Source.SPOTIFY,Modifier.size(15.dp),color)
@@ -116,7 +122,7 @@ fun ProviderIcon(source: Source, modifier: Modifier = Modifier, color:Color=Ink)
     }
     Icon(
         if(source==Source.SPOTIFY)RecordIcons.Spotify else RecordIcons.YouTube,
-        source.label, modifier, tint=color
+        uiText(source.label), modifier, tint=color
     )
 }
 
@@ -169,7 +175,7 @@ private fun GlassArtworkPlaceholder(colors: List<Color>, description: String?, m
     val phase = transition.animateFloat(0f, 1f, infiniteRepeatable(tween(1150, easing = LinearEasing)), label = "dots")
     val tint = colors.firstOrNull() ?: Color(0xff665b70)
     val second = colors.getOrNull(1) ?: Color(0xffa49aaf)
-    Box(modifier.glass(12, .9f).semantics { contentDescription = description?.let { "Loading $it" } ?: "Loading artwork" },
+    Box(modifier.glass(12, .9f).semantics { contentDescription = description?.let { appText(R.string.ui_loading_value , (it).toString()) } ?: appText(R.string.ui_loading_artwork) },
         contentAlignment = Alignment.Center) {
         Canvas(Modifier.matchParentSize()) {
             val span = size.maxDimension.coerceAtLeast(1f)

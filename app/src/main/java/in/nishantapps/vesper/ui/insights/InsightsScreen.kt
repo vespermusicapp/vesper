@@ -1,5 +1,11 @@
 package `in`.nishantapps.vesper.ui.insights
 
+import `in`.nishantapps.vesper.ui.localization.uiText
+
+import androidx.compose.ui.res.stringResource
+
+import `in`.nishantapps.vesper.R
+
 import `in`.nishantapps.vesper.playback.insights.*
 import `in`.nishantapps.vesper.playback.playbackScope
 import `in`.nishantapps.vesper.ui.components.*
@@ -40,29 +46,29 @@ internal fun InsightsContent(accountRevision:Long,period:InsightPeriod,onPeriod:
     }
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=20.dp).padding(bottom=24.dp),
         verticalArrangement=Arrangement.spacedBy(16.dp)) {
-        Headline("Vesper Insights",30)
-        Text("Your listening, on this device.",color=Muted,fontSize=13.sp)
+        Headline(stringResource(R.string.ui_vesper_insights),30)
+        Text(stringResource(R.string.ui_your_listening_on_this_device),color=Muted,fontSize=13.sp)
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
             InsightPeriod.entries.forEach { p ->
-                GlassChoiceChip(selected=p==period,onClick={onPeriod(p)},label={Text(p.label)},modifier=Modifier.weight(1f))
+                GlassChoiceChip(selected=p==period,onClick={onPeriod(p)},label={Text(uiText(p.label))},modifier=Modifier.weight(1f))
             }
         }
         val stats=data
         if(stats==null) {
-            if(failed)Text("Couldn't load listening statistics.",color=Muted)
+            if(failed)Text(stringResource(R.string.ui_couldn_t_load_listening_statistics),color=Muted)
             else LinearProgressIndicator(Modifier.fillMaxWidth())
         } else {
             Column(Modifier.fillMaxWidth().glass(22).padding(16.dp),verticalArrangement=Arrangement.spacedBy(15.dp)) {
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                    InsightMetric("Time listened",duration(stats.ms),Modifier.weight(1f))
-                    InsightMetric("Qualified plays",stats.plays.toString(),Modifier.weight(1f))
+                    InsightMetric(stringResource(R.string.ui_time_listened),duration(stats.ms),Modifier.weight(1f))
+                    InsightMetric(stringResource(R.string.ui_qualified_plays),stats.plays.toString(),Modifier.weight(1f))
                 }
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                    InsightMetric("Unique songs",stats.unique.toString(),Modifier.weight(1f))
-                    InsightMetric("Active days",stats.days.count{it.ms>0}.toString(),Modifier.weight(1f))
+                    InsightMetric(stringResource(R.string.ui_unique_songs),stats.unique.toString(),Modifier.weight(1f))
+                    InsightMetric(stringResource(R.string.ui_active_days),stats.days.count{it.ms>0}.toString(),Modifier.weight(1f))
                 }
             }
-            Text("Listening activity",color=Ink,fontSize=18.sp,fontWeight=FontWeight.Medium)
+            Text(stringResource(R.string.ui_listening_activity),color=Ink,fontSize=18.sp,fontWeight=FontWeight.Medium)
             val size=when(period){InsightPeriod.WEEK->1;InsightPeriod.MONTH->5;InsightPeriod.YEAR->31}
             val bins=stats.days.chunked(size).map { chunk -> chunk.first().date to chunk.sumOf{it.ms} }
             val peak=bins.maxOfOrNull{it.second}?.coerceAtLeast(1)?:1L
@@ -78,26 +84,26 @@ internal fun InsightsContent(accountRevision:Long,period:InsightPeriod,onPeriod:
                     }
                 }
             }
-            Text(if(period==InsightPeriod.WEEK)"Daily listening time" else if(period==InsightPeriod.MONTH)"5-day groups" else "31-day groups",
+            Text(if(period==InsightPeriod.WEEK)stringResource(R.string.ui_daily_listening_time) else if(period==InsightPeriod.MONTH)stringResource(R.string.ui_5_day_groups) else stringResource(R.string.ui_31_day_groups),
                 color=Muted,fontSize=11.sp)
-            Text("Music sources",color=Ink,fontSize=18.sp,fontWeight=FontWeight.Medium)
+            Text(stringResource(R.string.ui_music_sources),color=Ink,fontSize=18.sp,fontWeight=FontWeight.Medium)
             val online=if(stats.ms>0)stats.onlineMs.toFloat()/stats.ms else 0f
             Box(Modifier.fillMaxWidth().height(9.dp).clip(RoundedCornerShape(8.dp)).background(Ink.copy(alpha=.15f))) {
                 Box(Modifier.fillMaxWidth(online.coerceIn(0f,1f)).fillMaxHeight().background(Accent))
             }
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-                Text("Online · "+duration(stats.onlineMs),color=Accent,fontSize=12.sp)
-                Text("On device · "+duration(stats.ms-stats.onlineMs),color=Muted,fontSize=12.sp)
+                Text(stringResource(R.string.ui_online)+duration(stats.onlineMs),color=Accent,fontSize=12.sp)
+                Text(stringResource(R.string.ui_on_device_bcb11ad89)+duration(stats.ms-stats.onlineMs),color=Muted,fontSize=12.sp)
             }
-            if(stats.ms==0L)Text("Play some music to start building your insights.",color=Muted,fontSize=14.sp)
+            if(stats.ms==0L)Text(stringResource(R.string.ui_play_some_music_to_start_building_your_insights),color=Muted,fontSize=14.sp)
             else {
-                InsightRanking("Top songs",stats.tracks)
-                InsightRanking("Top artists",stats.artists)
-                InsightRanking("Top albums",stats.albums)
+                InsightRanking(stringResource(R.string.ui_top_songs),stats.tracks)
+                InsightRanking(stringResource(R.string.ui_top_artists),stats.artists)
+                InsightRanking(stringResource(R.string.ui_top_albums),stats.albums)
             }
-            Text("Ranks by time listened. A play counts after 10 seconds of active listening. Statistics begin with this update; historical playback times are not estimated.",color=Muted,fontSize=12.sp)
+            Text(stringResource(R.string.ui_ranks_by_time_listened_a_play_counts_after_10_seconds_of_activ),color=Muted,fontSize=12.sp)
         }
-        GlassActionButton(onClick=onClear,modifier=Modifier.fillMaxWidth()){Text("Clear insights",color=Accent)}
+        GlassActionButton(onClick=onClear,modifier=Modifier.fillMaxWidth()){Text(stringResource(R.string.ui_clear_insights),color=Accent)}
     }
 }
 @Composable private fun InsightMetric(label:String,value:String,modifier:Modifier) {
@@ -108,7 +114,7 @@ internal fun InsightsContent(accountRevision:Long,period:InsightPeriod,onPeriod:
 }
 @Composable private fun InsightRanking(title:String,items:List<InsightRank>) {
     Text(title,color=Ink,fontSize=18.sp,fontWeight=FontWeight.Medium)
-    if(items.isEmpty())Text("No matching metadata yet.",color=Muted,fontSize=12.sp)
+    if(items.isEmpty())Text(stringResource(R.string.ui_no_matching_metadata_yet),color=Muted,fontSize=12.sp)
     items.take(10).forEachIndexed { i,item ->
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
             Text((i+1).toString(),color=Muted,fontSize=13.sp,modifier=Modifier.width(22.dp))

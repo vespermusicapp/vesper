@@ -1,4 +1,8 @@
 package `in`.nishantapps.vesper.ui.library
+
+import androidx.compose.ui.res.stringResource
+
+import `in`.nishantapps.vesper.R
 import `in`.nishantapps.vesper.ui.theme.LocalAppFont
 
 
@@ -26,30 +30,30 @@ internal fun DownloadAudioContent(m:RoomModel,onDone:()->Unit) {
     var url by remember{mutableStateOf("")}
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=20.dp).padding(bottom=24.dp),
         verticalArrangement=Arrangement.spacedBy(14.dp)) {
-        Headline("Download audio",28)
-        Text("Paste a direct HTTPS audio-file link, or an .m3u8 playlist, for music you have permission to download. Streaming service pages aren't audio-file links.",
+        Headline(stringResource(R.string.ui_download_audio),28)
+        Text(stringResource(R.string.ui_paste_a_direct_https_audio_file_link_or_an_m3u8_playlist_for_m),
             color=Muted,fontSize=13.sp,lineHeight=19.sp)
         BasicTextField(value=url,onValueChange={url=it;m.clearDownloadError()},singleLine=true,
             textStyle=TextStyle(fontFamily=LocalAppFont.current,color=Ink,fontSize=15.sp),cursorBrush=SolidColor(Accent),
             modifier=Modifier.fillMaxWidth().glass(20).padding(16.dp),
-            decorationBox={field->Box{if(url.isBlank())Text("https://…/audio.mp3 or …/index.m3u8",color=Muted,fontSize=15.sp);field()}})
-        if(url.isNotBlank())Primary("Download",RecordIcons.Download,Modifier.fillMaxWidth()){m.downloadAudio(url)}
+            decorationBox={field->Box{if(url.isBlank())Text(stringResource(R.string.ui_https_audio_mp3_or_index_m3u8),color=Muted,fontSize=15.sp);field()}})
+        if(url.isNotBlank())Primary(stringResource(R.string.ui_download),RecordIcons.Download,Modifier.fillMaxWidth()){m.downloadAudio(url)}
         DownloadQualityPicker(m)
         val active=m.downloadTasks.filter{it.error==null}
         if(active.isNotEmpty()) {
-            Text("Queue · ${active.size}",color=Muted,fontSize=13.sp)
+            Text(stringResource(R.string.ui_queue_value , (active.size).toString()),color=Muted,fontSize=13.sp)
             val currentId=m.downloadProgress?.taskId
             active.take(6).forEach { task -> DownloadTaskRow(m,task,m.downloadProgressById[task.id] ?: if(task.id==currentId)m.downloadProgress else null) }
         }
         if(m.downloadFailedCount>0) {
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                Text("${m.downloadFailedCount} failed",Modifier.weight(1f),color=Muted,fontSize=13.sp)
-                GlassActionButton(onClick={m.retryAllDownloads()}){Text("Retry all")}
+                Text(stringResource(R.string.ui_value_failed , (m.downloadFailedCount).toString()),Modifier.weight(1f),color=Muted,fontSize=13.sp)
+                GlassActionButton(onClick={m.retryAllDownloads()}){Text(stringResource(R.string.ui_retry_all))}
             }
         }
         m.downloadError?.let{Text(it,color=Accent,fontSize=13.sp)}
         DownloadStorageCard(m)
-        Primary("Done",RecordIcons.Done,Modifier.fillMaxWidth(),onClick=onDone)
+        Primary(stringResource(R.string.ui_done),RecordIcons.Done,Modifier.fillMaxWidth(),onClick=onDone)
     }
 }
 

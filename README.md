@@ -208,6 +208,18 @@ Whether you're a listener, developer, designer or someone with a great idea, the
 
 Every star, suggestion and contribution helps the project grow.
 
+### Translate Vesper
+
+Help make Vesper available in your language. Vesper uses [Crowdin](https://crowdin.com/project/vesper/) to manage community translations and review them before importing them into the Android app.
+
+English is the source language. Hindi (हिन्दी), Marathi (मराठी) and Spanish (Español) are currently supported with partial translations and English fallback. You can change the app language in **Settings → App language**.
+
+- [Help translate Vesper on Crowdin](https://crowdin.com/project/vesper/)
+- [Translation contribution guide](CONTRIBUTING.md#translations)
+- [Localization configuration](crowdin.yml) and [English string catalog](app/src/main/res/values/strings.xml)
+
+Reviewed translations are synchronized through dedicated pull requests, not written directly to the main branch.
+
 <div align="center">
 
 [![Star Vesper](https://img.shields.io/badge/Star_Vesper_on_GitHub-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/vespermusicapp/vesper)
@@ -239,14 +251,22 @@ Interested in building Vesper from source or contributing?
 
 The [Vesper Gateway](https://github.com/vespermusicapp/vesper-gateway)
 is the standalone HTTPS relay for Vesper MCP. Use its README to deploy
-the relay and connect the Android app.
+the relay. In Vesper, open **Settings → MCP → Start setup**, enable
+notifications and display over other apps, and finish the permission checks.
+Select **Connect from browser**, sign in on the official gateway as its
+administrator, and approve the connection request on the phone. Android
+does not require a pasted Admin or Client access code. OAuth clients still
+require separate approval. A gateway process restart requires pairing again;
+the installation ID remains stable until a clean reinstall or app data reset.
 
 ## Vesper SDK
 
 Use the [TypeScript SDK](https://github.com/vespermusicapp/sdk-js) to compile a
 custom native Home screen. Its Vesper data binding exposes Home shelves and
 playback state and actions. Generate the `SdkHome` composable into a directory,
-then include it in your Android build with `-PvesperSdkHomeDir=/path/to/generated`.
+then include it in an explicitly opted-in debug build with
+`-PvesperExtensions=true -PvesperSdkHomeDir=/path/to/generated`.
+Extensions are temporarily disabled in ordinary debug and all release builds.
 
 ## Project information
 

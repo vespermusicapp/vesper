@@ -1,4 +1,10 @@
 package `in`.nishantapps.vesper.ui.settings
+
+import `in`.nishantapps.vesper.ui.localization.appText
+
+import androidx.compose.ui.res.stringResource
+
+import `in`.nishantapps.vesper.R
 import `in`.nishantapps.vesper.ui.localization.uiText
 
 
@@ -60,7 +66,7 @@ internal fun ReleaseTimeline(notes: List<ReleaseNotes>) {
                 ) {
                     Row(
                         Modifier.fillMaxWidth().clickable(role = Role.Button) { expanded = !expanded }
-                            .semantics { heading(); stateDescription = if (expanded) "Expanded" else "Collapsed" }
+                            .semantics { heading(); stateDescription = if (expanded) appText(R.string.ui_expanded) else appText(R.string.ui_collapsed) }
                             .heightIn(min = 48.dp).padding(vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -78,7 +84,7 @@ internal fun ReleaseTimeline(notes: List<ReleaseNotes>) {
                                     Text(section.title, color = accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                                     section.entries.forEach { entry ->
                                         Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                                            Text("•", color = Muted, fontSize = 14.sp, lineHeight = 20.sp)
+                                            Text(stringResource(R.string.ui_symbol_ee8d5537d), color = Muted, fontSize = 14.sp, lineHeight = 20.sp)
                                             Text(entry, Modifier.weight(1f), color = Ink, fontSize = 14.sp, lineHeight = 20.sp)
                                         }
                                     }
@@ -117,19 +123,19 @@ internal fun ChangelogContent(previousVersion:String?=null,automatic:Boolean=fal
             verticalArrangement=Arrangement.spacedBy(8.dp)) {
             Column(Modifier.weight(1f,fill=false).verticalScroll(rememberScrollState()),
                 verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                Headline(if(automatic)"What's new" else "Changelog",26)
-                Text("Installed · v"+BuildConfig.VERSION_NAME,color=Muted,fontSize=12.sp)
+                Headline(if(automatic)stringResource(R.string.ui_what_s_new) else stringResource(R.string.ui_changelog),26)
+                Text(stringResource(R.string.ui_installed_v)+BuildConfig.VERSION_NAME,color=Muted,fontSize=12.sp)
                 if(BuildConfig.DEBUG)Text(
-                    if(published!=null)"Debug preview · previous published release "+published!!.tag
-                    else "Debug preview · previous bundled release"+(previous?.let{" "+it.tag} ?: ""),
+                    if(published!=null)stringResource(R.string.ui_debug_preview_previous_published_release)+published!!.tag
+                    else stringResource(R.string.ui_debug_preview_previous_bundled_release)+(previous?.let{" "+it.tag} ?: ""),
                     color=Accent,fontSize=12.sp)
-                if(history==null)Text("Loading release notes…",color=Muted)
-                else if(selected.isEmpty())Text("No release notes available.",color=Muted)
+                if(history==null)Text(stringResource(R.string.ui_loading_release_notes),color=Muted)
+                else if(selected.isEmpty())Text(stringResource(R.string.ui_no_release_notes_available),color=Muted)
                 else ReleaseTimeline(selected)
-                if(!all && notes.isNotEmpty())GlassActionButton({all=true},Modifier.fillMaxWidth()){Text("View all versions")}
-                if(all && BuildConfig.DEBUG && previous!=null)GlassActionButton({all=false},Modifier.fillMaxWidth()){Text("Previous release preview")}
+                if(!all && notes.isNotEmpty())GlassActionButton({all=true},Modifier.fillMaxWidth()){Text(stringResource(R.string.ui_view_all_versions))}
+                if(all && BuildConfig.DEBUG && previous!=null)GlassActionButton({all=false},Modifier.fillMaxWidth()){Text(stringResource(R.string.ui_previous_release_preview))}
             }
-            GlassActionButton(onDone,Modifier.fillMaxWidth()){Text(uiText("Done"))}
+            GlassActionButton(onDone,Modifier.fillMaxWidth()){Text(stringResource(R.string.ui_done))}
         }
     }
 }

@@ -1,5 +1,11 @@
 package `in`.nishantapps.vesper.ui.settings
 
+import `in`.nishantapps.vesper.ui.localization.appText
+
+import androidx.compose.ui.res.stringResource
+
+import `in`.nishantapps.vesper.R
+
 import android.content.Intent
 import android.net.Uri
 import `in`.nishantapps.vesper.BuildConfig
@@ -26,7 +32,7 @@ internal fun UpdateOptions(controller:UpdateController,onChangelog:()->Unit,onDo
     var message by remember{mutableStateOf<String?>(null)}
     fun open(url:String) {
         if(runCatching{context.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url)))}.isFailure)
-            message="Couldn't open the link on this device."
+            message=appText(R.string.ui_couldn_t_open_the_link_on_this_device)
     }
     val ready=result as? AppUpdateState.Ready
     val download=result as? AppUpdateState.Downloading
@@ -36,51 +42,51 @@ internal fun UpdateOptions(controller:UpdateController,onChangelog:()->Unit,onDo
             verticalArrangement=Arrangement.spacedBy(8.dp)) {
             Column(Modifier.weight(1f,fill=false).verticalScroll(rememberScrollState()),
                 verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                Headline("Software update",26)
-                Text("Installed · v"+BuildConfig.VERSION_NAME,color=Muted,fontSize=13.sp)
+                Headline(stringResource(R.string.ui_software_update),26)
+                Text(stringResource(R.string.ui_installed_v)+BuildConfig.VERSION_NAME,color=Muted,fontSize=13.sp)
                 when(val status=result) {
                     AppUpdateState.Checking->Row(Modifier.fillMaxWidth().glass(20).padding(16.dp),
                         verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                         CircularProgressIndicator(Modifier.size(24.dp),color=Accent,strokeWidth=2.dp)
-                        Text("Checking for updates…",color=Ink,fontSize=15.sp)
+                        Text(stringResource(R.string.ui_checking_for_updates),color=Ink,fontSize=15.sp)
                     }
-                    AppUpdateState.Current->Text("You're up to date",color=Accent,fontSize=18.sp)
-                    AppUpdateState.Unavailable->Text("No public stable release is available yet, or the repository is not accessible.",color=Muted,fontSize=14.sp,lineHeight=20.sp)
+                    AppUpdateState.Current->Text(stringResource(R.string.ui_you_re_up_to_date),color=Accent,fontSize=18.sp)
+                    AppUpdateState.Unavailable->Text(stringResource(R.string.ui_no_public_stable_release_is_available_yet_or_the_repository_is),color=Muted,fontSize=14.sp,lineHeight=20.sp)
                     is AppUpdateState.Failed->Text(status.message,color=Muted,fontSize=14.sp,lineHeight=20.sp)
                     is AppUpdateState.Downloading->Column(Modifier.fillMaxWidth().glass(20).padding(14.dp),
                         verticalArrangement=Arrangement.spacedBy(10.dp)) {
-                        Text("Downloading "+status.release.tag,color=Accent,fontSize=17.sp,fontWeight=FontWeight.Medium)
+                        Text(stringResource(R.string.ui_downloading_0989b19f0)+status.release.tag,color=Accent,fontSize=17.sp,fontWeight=FontWeight.Medium)
                         if(status.total>0)LinearProgressIndicator(progress={ (status.bytes.toFloat()/status.total).coerceIn(0f,1f) },
                             modifier=Modifier.fillMaxWidth(),color=Accent)
                         else LinearProgressIndicator(Modifier.fillMaxWidth(),color=Accent)
                         Text(String.format(Locale.ROOT,"%.1f MB",status.bytes/1048576.0)+
                             if(status.total>0)String.format(Locale.ROOT," / %.1f MB",status.total/1048576.0) else "",
                             color=Muted,fontSize=13.sp)
-                        Text("Saving privately inside Vesper. You can keep listening while it downloads.",color=Muted,fontSize=12.sp)
+                        Text(stringResource(R.string.ui_saving_privately_inside_vesper_you_can_keep_listening_while_it),color=Muted,fontSize=12.sp)
                     }
                     is AppUpdateState.Ready->Column(Modifier.fillMaxWidth().glass(20,1.15f).padding(14.dp),
                         verticalArrangement=Arrangement.spacedBy(6.dp)) {
-                        Text("Update ready",color=Accent,fontSize=17.sp,fontWeight=FontWeight.Medium)
+                        Text(stringResource(R.string.ui_update_ready),color=Accent,fontSize=17.sp,fontWeight=FontWeight.Medium)
                         Text(status.update.release.tag,color=Ink,fontSize=26.sp,fontWeight=FontWeight.SemiBold)
-                        Text("Downloaded and verified. Android will ask you to confirm installation.",color=Muted,fontSize=13.sp,lineHeight=19.sp)
+                        Text(stringResource(R.string.ui_downloaded_and_verified_android_will_ask_you_to_confirm_instal),color=Muted,fontSize=13.sp,lineHeight=19.sp)
                     }
                 }
                 release?.let {
                     if(it.notes.isNotBlank())ReleaseTimeline(listOf(ReleaseNotes(it.tag,null,noteSections(it.notes))))
-                    GlassActionButton({open(it.releaseUrl)},Modifier.fillMaxWidth()){Text("View release on GitHub")}
+                    GlassActionButton({open(it.releaseUrl)},Modifier.fillMaxWidth()){Text(stringResource(R.string.ui_view_release_on_github))}
                 }
                 if(result !is AppUpdateState.Checking && result !is AppUpdateState.Downloading && ready==null)
-                    GlassActionButton({message=null;controller.check()},Modifier.fillMaxWidth()){Text("Check again")}
-                GlassActionButton(onChangelog,Modifier.fillMaxWidth()){Text(if(BuildConfig.DEBUG)"Preview previous release changelog" else "Changelog")}
-                GlassActionButton({open(UPDATE_RELEASES)},Modifier.fillMaxWidth()){Text("All releases on GitHub")}
+                    GlassActionButton({message=null;controller.check()},Modifier.fillMaxWidth()){Text(stringResource(R.string.ui_check_again))}
+                GlassActionButton(onChangelog,Modifier.fillMaxWidth()){Text(if(BuildConfig.DEBUG)stringResource(R.string.ui_preview_previous_release_changelog) else stringResource(R.string.ui_changelog))}
+                GlassActionButton({open(UPDATE_RELEASES)},Modifier.fillMaxWidth()){Text(stringResource(R.string.ui_all_releases_on_github))}
             }
             message?.let { Text(it,color=Accent,fontSize=12.sp,lineHeight=16.sp) }
             if(ready!=null)GlassActionButton({controller.install(context){message=it}},Modifier.fillMaxWidth()) {
                 androidx.compose.material3.Icon(RecordIcons.Download,null,Modifier.size(19.dp),tint=Accent)
                 Spacer(Modifier.width(8.dp))
-                Text("Install update",color=Accent)
+                Text(stringResource(R.string.ui_install_update),color=Accent)
             }
-            GlassActionButton(onDone,Modifier.fillMaxWidth()){Text(if(ready!=null)"Later" else "Done")}
+            GlassActionButton(onDone,Modifier.fillMaxWidth()){Text(if(ready!=null)stringResource(R.string.ui_later) else stringResource(R.string.ui_done))}
         }
     }
 }

@@ -1,5 +1,6 @@
 package `in`.nishantapps.vesper.extensions
 
+import `in`.nishantapps.vesper.core.model.FeatureFlags
 import android.content.Context
 import android.net.Uri
 import android.util.AtomicFile
@@ -20,6 +21,7 @@ internal object ExtensionStore {
     val items=_items.asStateFlow()
     private fun file(context:Context)=AtomicFile(File(context.noBackupFilesDir,"ui_extensions.json"))
     suspend fun initialize(context:Context)=withContext(Dispatchers.IO) {
+        if (!FeatureFlags.EXTENSIONS) return@withContext
         mutex.withLock{load(context)}
     }
     private fun load(context:Context) {
@@ -45,16 +47,19 @@ internal object ExtensionStore {
         return bytes.toByteArray().toString(Charsets.UTF_8)
     }
     suspend fun preview(context:Context,uri:Uri):InstalledExtension=withContext(Dispatchers.IO) {
+        requireExtensionsEnabled()
         require(uri.scheme=="content"){"Choose an extension file from Android's document picker."}
         val source=context.contentResolver.openInputStream(uri)?.use{readBounded(it,MAX_EXTENSION_BYTES)}
             ?:throw IllegalArgumentException("Couldn't read the extension file.")
         InstalledExtension(ExtensionCodec.parse(source),source)
     }
     suspend fun previewExample(context:Context):InstalledExtension=withContext(Dispatchers.IO) {
+        requireExtensionsEnabled()
         val source=context.assets.open("extensions/quick-links.js").use{readBounded(it,MAX_EXTENSION_BYTES)}
         InstalledExtension(ExtensionCodec.parse(source),source)
     }
     private suspend fun change(context:Context,transform:(List<InstalledExtension>)->List<InstalledExtension>)=withContext(Dispatchers.IO) {
+        requireExtensionsEnabled()
         mutex.withLock {
             load(context)
             val next=transform(_items.value)

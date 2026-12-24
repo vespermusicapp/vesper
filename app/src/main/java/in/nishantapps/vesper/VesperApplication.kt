@@ -9,6 +9,7 @@ class VesperApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        `in`.nishantapps.vesper.ui.localization.AppTextResources.install(this)
         StartupTiming.mark("application_create")
         ErrorReporter.install(this)
         `in`.nishantapps.vesper.data.session.VesperSession.install(this)

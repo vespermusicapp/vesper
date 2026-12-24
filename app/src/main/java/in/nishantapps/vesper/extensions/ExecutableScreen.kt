@@ -1,5 +1,12 @@
 package `in`.nishantapps.vesper.extensions
 
+import `in`.nishantapps.vesper.core.model.FeatureFlags
+import `in`.nishantapps.vesper.ui.localization.appText
+
+import androidx.compose.ui.res.stringResource
+
+import `in`.nishantapps.vesper.R
+
 import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -51,6 +58,7 @@ import org.json.JSONObject
 
 @Composable
 internal fun rememberExecutableExtensions(): List<ExecutableExtension> {
+    if (!FeatureFlags.EXTENSIONS) return emptyList()
     val context = LocalContext.current.applicationContext
     LaunchedEffect(context) { ExecutableStore.initialize(context) }
     val items by ExecutableStore.items.collectAsState()
@@ -208,6 +216,10 @@ internal fun ExecutableScreen(
     extension: ExecutableExtension, route: String, model: RoomModel, top: Dp, bottom: Dp,
     openPanel: (String) -> Unit, fallback: @Composable () -> Unit, onCustomChrome: (Boolean) -> Unit = {}
 ) {
+    if (!FeatureFlags.EXTENSIONS) {
+        fallback()
+        return
+    }
     val context = LocalContext.current
     val owner = context as? LifecycleOwner
     var foreground by remember(owner) { mutableStateOf(owner?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) ?: true) }
@@ -249,7 +261,7 @@ internal fun ExecutableScreen(
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) {
             frame = null
-            model.message = "Extension stopped. Default screen restored."
+            model.message = appText(R.string.ui_extension_stopped_default_screen_restored)
             try { ExecutableStore.enable(context,extension.manifest.id,false) }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { /* Native fallback remains visible. */ }
@@ -281,7 +293,7 @@ internal fun ExecutableScreen(
                 bottom=bottom+12.dp)) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                 if (route == "player") IconButton(onClick={model.back()}) {
-                    Icon(RecordIcons.Back,contentDescription="Back",tint=tint)
+                    Icon(RecordIcons.Back,contentDescription=stringResource(R.string.ui_back),tint=tint)
                 }
                 ExtensionNodeView(body,bridge,model,Modifier.fillMaxWidth(),send)
             }
@@ -373,7 +385,7 @@ private fun ExtensionNodeView(node: ExtensionNode, bridge: ScreenBridge, model: 
             } else Modifier)
             if (art != null) Cover(art,artMod,description=art.title)
             else Box(artMod.background(Color(0xfff4d9df)),contentAlignment=Alignment.Center) {
-                Icon(RecordIcons.Note,contentDescription="No artwork",tint=Color(0xff8f5663),modifier=Modifier.size(32.dp))
+                Icon(RecordIcons.Note,contentDescription=stringResource(R.string.ui_no_artwork),tint=Color(0xff8f5663),modifier=Modifier.size(32.dp))
             }
         }
         "spacer" -> Spacer(mod.height(if(node.height>0)node.height.dp else node.gap.dp))

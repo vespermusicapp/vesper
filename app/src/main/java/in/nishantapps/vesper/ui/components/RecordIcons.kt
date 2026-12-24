@@ -49,6 +49,9 @@ object RecordIcons {
     val Search by lazy { materialSymbol("search","M380-320q-109 0-184.5-75.5T120-580q0-109 75.5-184.5T380-840q109 0 184.5 75.5T640-580q0 44-14 83t-38 69l224 224q11 11 11 28t-11 28q-11 11-28 11t-28-11L532-372q-30 24-69 38t-83 14Zm0-80q75 0 127.5-52.5T560-580q0-75-52.5-127.5T380-760q-75 0-127.5 52.5T200-580q0 75 52.5 127.5T380-400Z") }
     val Library by lazy { icon("Library", 24f, "M4 4v16M9 4v16M14 5l6 14" to false ) }
     val Play by lazy { icon("Play",24f,"M8 5.1Q8 4 9 4.6L20 11Q21.6 12 20 13L9 19.4Q8 20 8 18.9Z" to true) }
+    val Video by lazy { icon("Video",24f,"M5 5H19Q21 5 21 7V17Q21 19 19 19H5Q3 19 3 17V7Q3 5 5 5Z" to false,"M10 9.4Q10 8.5 10.8 9L15 11.4Q15.8 12 15 12.6L10.8 15Q10 15.5 10 14.6Z" to true) }
+    val VideoFit by lazy { icon("VideoFit",24f,"M4 9V4H9 M15 4H20V9 M20 15V20H15 M9 20H4V15 M8 9H16V15H8Z" to false) }
+    val VideoFill by lazy { icon("VideoFill",24f,"M4 9V4H9 M15 4H20V9 M20 15V20H15 M9 20H4V15 M4 4L9 9 M20 4L15 9 M20 20L15 15 M4 20L9 15" to false) }
     val Pause by lazy { icon("Pause",24f,"M6.5 4H9.5Q10.5 4 10.5 5V19Q10.5 20 9.5 20H6.5Q5.5 20 5.5 19V5Q5.5 4 6.5 4Z M14.5 4H17.5Q18.5 4 18.5 5V19Q18.5 20 17.5 20H14.5Q13.5 20 13.5 19V5Q13.5 4 14.5 4Z" to true) }
     val Next by lazy { icon("Next",24f,"M5 5.2Q5 4 6.1 4.7L16 11Q17.5 12 16 13L6.1 19.3Q5 20 5 18.8Z M18 5Q18 4 19 4H20Q21 4 21 5V19Q21 20 20 20H19Q18 20 18 19Z" to true) }
     val Previous by lazy { icon("Previous",24f,"M19 5.2Q19 4 17.9 4.7L8 11Q6.5 12 8 13L17.9 19.3Q19 20 19 18.8Z M3 5Q3 4 4 4H5Q6 4 6 5V19Q6 20 5 20H4Q3 20 3 19Z" to true) }

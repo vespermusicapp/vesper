@@ -1,4 +1,8 @@
 package `in`.nishantapps.vesper.ui.settings
+
+import androidx.compose.ui.res.stringResource
+
+import `in`.nishantapps.vesper.R
 import `in`.nishantapps.vesper.ui.localization.uiText
 
 
@@ -29,8 +33,8 @@ internal fun PlayerLayoutOptions(m:RoomModel,onDone:()->Unit) {
     var draft by remember{mutableStateOf(m.playerLayout)}
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=20.dp).padding(bottom=24.dp),
         verticalArrangement=Arrangement.spacedBy(12.dp)) {
-        Headline(uiText("Player layout"),28)
-        Text("Choose how your now-playing screen looks. Immersive focuses on the current lyric; playback controls stay the same.",color=Muted,fontSize=13.sp)
+        Headline(stringResource(R.string.ui_player_layout),28)
+        Text(stringResource(R.string.ui_choose_how_your_now_playing_screen_looks_immersive_focuses_on),color=Muted,fontSize=13.sp)
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
             PlayerLayout.entries.forEach { layout->
                 val selectedLayout=layout==draft
@@ -40,7 +44,7 @@ internal fun PlayerLayoutOptions(m:RoomModel,onDone:()->Unit) {
                     horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(8.dp)) {
                     PlayerLayoutPreview(layout,record,Modifier.fillMaxWidth().aspectRatio(.60f))
                     Text(layout.label,color=if(selectedLayout)Accent else Ink,fontSize=12.sp,fontWeight=FontWeight.SemiBold,maxLines=1)
-                    if(selectedLayout)Icon(RecordIcons.Done,"Selected",Modifier.size(16.dp),tint=Accent)
+                    if(selectedLayout)Icon(RecordIcons.Done,stringResource(R.string.ui_selected),Modifier.size(16.dp),tint=Accent)
                     else Spacer(Modifier.height(16.dp))
                 }
             }
@@ -49,7 +53,7 @@ internal fun PlayerLayoutOptions(m:RoomModel,onDone:()->Unit) {
         GlassActionButton(onClick={m.updatePlayerLayout(draft);onDone()},modifier=Modifier.fillMaxWidth()) {
             Icon(RecordIcons.Done,null,Modifier.size(20.dp),tint=Accent)
             Spacer(Modifier.width(8.dp))
-            Text("Apply layout",color=Accent,fontWeight=FontWeight.Medium)
+            Text(stringResource(R.string.ui_apply_layout),color=Accent,fontWeight=FontWeight.Medium)
         }
     }
 }

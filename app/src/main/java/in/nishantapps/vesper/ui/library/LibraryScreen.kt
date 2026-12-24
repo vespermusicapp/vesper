@@ -1,4 +1,10 @@
 package `in`.nishantapps.vesper.ui.library
+
+import `in`.nishantapps.vesper.ui.localization.appText
+
+import androidx.compose.ui.res.stringResource
+
+import `in`.nishantapps.vesper.R
 import `in`.nishantapps.vesper.ui.localization.uiText
 
 
@@ -143,10 +149,10 @@ internal fun LibraryScreen(m:RoomModel,scroll:LazyListState,openAddMenu:()->Unit
     }
     LaunchedEffect(historyQuery,historyKind,historyRange){page=0}
     removing?.let{entry->
-        AlertDialog(onDismissRequest={removing=null},title={Text("Remove from history?")},
-            text={Text(entry.record.title+" will be removed from this day's recent history. Listening insights are unchanged.")},
-            confirmButton={TextButton(onClick={m.removeListeningEntry(entry);removing=null}){Text("Remove")}},
-            dismissButton={TextButton(onClick={removing=null}){Text(uiText("Cancel"))}})
+        AlertDialog(onDismissRequest={removing=null},title={Text(stringResource(R.string.ui_remove_from_history))},
+            text={Text(entry.record.title+stringResource(R.string.ui_will_be_removed_from_this_day_s_recent_history_listening_insig))},
+            confirmButton={TextButton(onClick={m.removeListeningEntry(entry);removing=null}){Text(stringResource(R.string.ui_remove))}},
+            dismissButton={TextButton(onClick={removing=null}){Text(stringResource(R.string.ui_cancel))}})
     }
     val total=when(filter) {
         LibraryFilter.HISTORY->filteredHistory.size
@@ -185,19 +191,19 @@ internal fun LibraryScreen(m:RoomModel,scroll:LazyListState,openAddMenu:()->Unit
         Row(Modifier.fillMaxWidth().padding(start=20.dp,end=16.dp,top=12.dp,bottom=10.dp),
             verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
             if(filter==LibraryFilter.HISTORY) {
-                GlassIcon(RecordIcons.Back,"Back to Library",size=42) { m.libraryFilter=LibraryFilter.ALL }
-                Text(uiText("Recently played"),Modifier.weight(1f),color=Ink,fontSize=24.sp,fontWeight=FontWeight.Medium)
-                if(history.isNotEmpty())GlassActionButton(onClick=clearHistory){Text(uiText("Clear history"),color=Accent)}
+                GlassIcon(RecordIcons.Back,stringResource(R.string.ui_back_to_library),size=42) { m.libraryFilter=LibraryFilter.ALL }
+                Text(stringResource(R.string.ui_recently_played),Modifier.weight(1f),color=Ink,fontSize=24.sp,fontWeight=FontWeight.Medium)
+                if(history.isNotEmpty())GlassActionButton(onClick=clearHistory){Text(stringResource(R.string.ui_clear_history),color=Accent)}
             } else {
-                Text(uiText("Library"),Modifier.weight(1f),color=Ink,fontSize=24.sp,fontWeight=FontWeight.Medium)
-                GlassIcon(RecordIcons.GridView,"Choose library layout",size=42) { onLayout(LibraryLayoutTarget.ALL) }
-                GlassIcon(RecordIcons.AddWidget,"Add to library",size=42,onClick=openAddMenu)
+                Text(stringResource(R.string.ui_library),Modifier.weight(1f),color=Ink,fontSize=24.sp,fontWeight=FontWeight.Medium)
+                GlassIcon(RecordIcons.GridView,stringResource(R.string.ui_choose_library_layout),size=42) { onLayout(LibraryLayoutTarget.ALL) }
+                GlassIcon(RecordIcons.AddWidget,stringResource(R.string.ui_add_to_library),size=42,onClick=openAddMenu)
             }
         }
         if(filter==LibraryFilter.HISTORY) {
             Column(Modifier.fillMaxWidth().padding(horizontal=16.dp),verticalArrangement=Arrangement.spacedBy(5.dp)) {
-                GlassTextField(historyQuery,{historyQuery=it.take(200)},singleLine=true,placeholder={Text(uiText("Search history"))},
-                    trailingIcon={if(historyQuery.isNotEmpty())IconButton(onClick={historyQuery=""}){Icon(RecordIcons.Close,"Clear search",tint=Muted)}})
+                GlassTextField(historyQuery,{historyQuery=it.take(200)},singleLine=true,placeholder={Text(stringResource(R.string.ui_search_history))},
+                    trailingIcon={if(historyQuery.isNotEmpty())IconButton(onClick={historyQuery=""}){Icon(RecordIcons.Close,stringResource(R.string.ui_clear_search),tint=Muted)}})
                 LazyRow(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                     items(HistoryKind.entries){kind->SearchFilterChip(kind.label,historyKind==kind){historyKind=kind}}
                 }
@@ -205,10 +211,10 @@ internal fun LibraryScreen(m:RoomModel,scroll:LazyListState,openAddMenu:()->Unit
                     items(HistoryRange.entries){range->SearchFilterChip(range.label,historyRange==range){historyRange=range}}
                 }
                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                    Text("${filteredHistory.size} entries",Modifier.weight(1f),color=Muted,fontSize=12.sp)
+                    Text(stringResource(R.string.ui_value_entries , (filteredHistory.size).toString()),Modifier.weight(1f),color=Muted,fontSize=12.sp)
                     val playable=recentSongRecords(filteredHistory,m.localRecords,1).isNotEmpty()
-                    GlassIcon(RecordIcons.Play,"Replay matching songs",size=36){if(playable)m.playListeningHistory(filteredHistory) else m.message="No playable songs in this history."}
-                    GlassIcon(RecordIcons.Shuffle,"Shuffle matching songs",size=36){if(playable)m.playListeningHistory(filteredHistory,true) else m.message="No playable songs in this history."}
+                    GlassIcon(RecordIcons.Play,stringResource(R.string.ui_replay_matching_songs),size=36){if(playable)m.playListeningHistory(filteredHistory) else m.message=appText(R.string.ui_no_playable_songs_in_this_history)}
+                    GlassIcon(RecordIcons.Shuffle,stringResource(R.string.ui_shuffle_matching_songs),size=36){if(playable)m.playListeningHistory(filteredHistory,true) else m.message=appText(R.string.ui_no_playable_songs_in_this_history)}
                 }
             }
         }
@@ -224,26 +230,26 @@ internal fun LibraryScreen(m:RoomModel,scroll:LazyListState,openAddMenu:()->Unit
                 contentPadding=PaddingValues(start=16.dp,end=16.dp,top=6.dp,bottom=bottomClearance+16.dp),
                 verticalArrangement=Arrangement.spacedBy(8.dp)) {
                 if(preview)item("personal-mixes") {
-                    LibraryShortcut(RecordIcons.Shuffle,"Made for you","Daily mixes and personalized recommendations",openMixes)
+                    LibraryShortcut(RecordIcons.Shuffle,stringResource(R.string.ui_made_for_you),stringResource(R.string.ui_daily_mixes_and_personalized_recommendations),openMixes)
                 }
                 if(showHistory) {
                     if(preview)item("history-heading") {
-                        LibraryHeading(uiText("History"),null,onViewAll={m.libraryFilter=LibraryFilter.HISTORY})
+                        LibraryHeading(stringResource(R.string.ui_history),null,onViewAll={m.libraryFilter=LibraryFilter.HISTORY})
                     }
                     if(history.isEmpty())item("history-empty") {
-                        LibraryShortcut(RecordIcons.History,"No listening history yet","Songs you play will appear here.",null)
+                        LibraryShortcut(RecordIcons.History,stringResource(R.string.ui_no_listening_history_yet),stringResource(R.string.ui_songs_you_play_will_appear_here),null)
                     } else if(preview) {
                         item("history-preview") {
                             LibraryArtworkRail(recent,112.dp,1f,m,compact=true)
                         }
                     } else {
                         if(filteredHistory.isEmpty())item("history-no-results") {
-                            Text("No history matches these filters.",color=Muted,fontSize=14.sp,modifier=Modifier.padding(12.dp))
+                            Text(stringResource(R.string.ui_no_history_matches_these_filters),color=Muted,fontSize=14.sp,modifier=Modifier.padding(12.dp))
                         }
                         for((date,entries) in days) {
                             val dateKey="history:"+date.toString()
                             item("$dateKey:heading") {
-                                Text(HistoryDay(date,emptyList(),emptyList()).label(today),Modifier.padding(start=4.dp,top=10.dp,bottom=4.dp),
+                                Text(uiText(HistoryDay(date,emptyList(),emptyList()).label(today)),Modifier.padding(start=4.dp,top=10.dp,bottom=4.dp),
                                     color=Ink,fontSize=19.sp,fontWeight=FontWeight.Medium)
                             }
                             items(entries,key={e->"$dateKey:${e.record.id}:${e.playedAt}"}) { entry ->
@@ -254,13 +260,13 @@ internal fun LibraryScreen(m:RoomModel,scroll:LazyListState,openAddMenu:()->Unit
                 }
                 if(showDownloads) {
                     item("downloads-heading") {
-                        LibraryHeading(uiText("Downloads"),downloads.size,
+                        LibraryHeading(stringResource(R.string.ui_downloads),downloads.size,
                             onLayout=if(downloads.isNotEmpty()) {{onLayout(LibraryLayoutTarget.DOWNLOADS)}} else null,
                             onViewAll=if(preview && downloads.isNotEmpty()) {{m.libraryFilter=LibraryFilter.DOWNLOADS}} else null)
                     }
                     if(downloads.isEmpty()) {
                         item("downloads-empty") {
-                            Text(uiText("No downloads"),Modifier.fillMaxWidth().padding(horizontal=4.dp,vertical=12.dp),
+                            Text(stringResource(R.string.ui_no_downloads),Modifier.fillMaxWidth().padding(horizontal=4.dp,vertical=12.dp),
                                 color=Muted,fontSize=14.sp)
                         }
                     } else {
@@ -272,22 +278,22 @@ internal fun LibraryScreen(m:RoomModel,scroll:LazyListState,openAddMenu:()->Unit
                 // Keep the sync action available even with no playlists yet.
                 if(canShowPlaylists && groups.none { it.target==LibraryLayoutTarget.PLAYLISTS }) {
                     item("playlist-empty-heading") {
-                        LibraryHeading(uiText("Playlists"),if(waiting)null else 0,onSync=refreshPlaylists)
+                        LibraryHeading(stringResource(R.string.ui_playlists),if(waiting)null else 0,onSync=refreshPlaylists)
                     }
                 }
                 if(waiting) {
                     items(3,key={"playlist-skeleton:"+it}) { SearchSkeletonRow() }
                 } else if(preview && groups.none { it.target==LibraryLayoutTarget.PLAYLISTS }) {
                     item("playlist-empty-preview") {
-                        LibraryShortcut(RecordIcons.Queue,"No playlists yet","Use + above to create or import a playlist.",null)
+                        LibraryShortcut(RecordIcons.Queue,stringResource(R.string.ui_no_playlists_yet),stringResource(R.string.ui_use_above_to_create_or_import_a_playlist),null)
                     }
                 }
                 if(canShowPlaylists && m.remoteLikedPlaylistsFailed) {
                     item("playlist-error") {
                         Row(Modifier.fillMaxWidth().glass(18).padding(12.dp),
                             verticalAlignment=Alignment.CenterVertically) {
-                            Text("Couldn't refresh playlists",Modifier.weight(1f),color=Muted,fontSize=13.sp)
-                            GlassActionButton(onClick={refresh()}){Text(uiText("Retry"))}
+                            Text(stringResource(R.string.ui_couldn_t_refresh_playlists),Modifier.weight(1f),color=Muted,fontSize=13.sp)
+                            GlassActionButton(onClick={refresh()}){Text(stringResource(R.string.ui_retry))}
                         }
                     }
                 }
@@ -307,7 +313,7 @@ internal fun LibraryScreen(m:RoomModel,scroll:LazyListState,openAddMenu:()->Unit
                 if((preview || filter==LibraryFilter.DEVICE) && groups.none { it.target==LibraryLayoutTarget.DEVICE }) {
                     item("device-empty-heading") { LibraryHeading(LibraryLayoutTarget.DEVICE.label,0) }
                     item("device-empty") {
-                        Text(uiText(if(m.deviceIndexBusy)"Scanning device music…" else if(m.deviceIndexEnabled && !m.deviceIndexPermission)"Allow music access to discover songs" else "No music on device"),Modifier.fillMaxWidth().padding(horizontal=4.dp,vertical=12.dp),
+                        Text(uiText(if(m.deviceIndexBusy)stringResource(R.string.ui_scanning_device_music) else if(m.deviceIndexEnabled && !m.deviceIndexPermission)stringResource(R.string.ui_allow_music_access_to_discover_songs) else stringResource(R.string.ui_no_music_on_device)),Modifier.fillMaxWidth().padding(horizontal=4.dp,vertical=12.dp),
                             color=Muted,fontSize=14.sp)
                     }
                 }
@@ -321,9 +327,9 @@ internal fun LibraryScreen(m:RoomModel,scroll:LazyListState,openAddMenu:()->Unit
                 if(!preview && lastPage>0)item("library-pagination") {
                     Row(Modifier.fillMaxWidth().padding(vertical=10.dp),verticalAlignment=Alignment.CenterVertically,
                         horizontalArrangement=Arrangement.SpaceBetween) {
-                        GlassActionButton(enabled=page>0,onClick={page--}){Text(uiText("Previous"))}
+                        GlassActionButton(enabled=page>0,onClick={page--}){Text(stringResource(R.string.ui_previous))}
                         Text("${page+1} / ${lastPage+1}",color=Muted,fontSize=12.sp)
-                        GlassActionButton(enabled=page<lastPage,onClick={page++}){Text(uiText("Next"))}
+                        GlassActionButton(enabled=page<lastPage,onClick={page++}){Text(stringResource(R.string.ui_next))}
                     }
                 }
                 if(groups.isEmpty() && !waiting && !showHistory && !showDownloads && filter!=LibraryFilter.DEVICE) {
@@ -351,7 +357,7 @@ internal fun LibraryScreen(m:RoomModel,scroll:LazyListState,openAddMenu:()->Unit
                             Text(title,color=Ink,fontWeight=FontWeight.Medium,fontSize=17.sp)
                             Text(detail,color=Muted,fontSize=13.sp,textAlign=androidx.compose.ui.text.style.TextAlign.Center)
                             if(filter==LibraryFilter.SAVED)
-                                GlassActionButton(onClick={m.navigate(Screen.SEARCH)}){Text(uiText("Find music"))}
+                                GlassActionButton(onClick={m.navigate(Screen.SEARCH)}){Text(stringResource(R.string.ui_find_music))}
                         }
                     }
                 }
@@ -373,11 +379,11 @@ private fun HistoryEntryRow(m:RoomModel,entry:ListeningEntry,zone:ZoneId,onRemov
         Cover(record,Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)))
         Column(Modifier.weight(1f)) {
             Text(record.title,color=Ink,fontSize=14.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
-            Text(listOfNotNull(if(entry.playlist)"Playlist" else record.artist.takeIf{it.isNotBlank()},time).joinToString(" · "),
+            Text(listOfNotNull(if(entry.playlist)stringResource(R.string.ui_playlist) else record.artist.takeIf{it.isNotBlank()},time).joinToString(" · "),
                 color=Muted,fontSize=11.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
         }
-        if(!entry.playlist)GlassIcon(RecordIcons.Play,"Replay "+record.title,size=34){m.openHistoryEntry(entry)}
-        GlassIcon(RecordIcons.Close,"Remove "+record.title+" from history",size=34,onClick=onRemove)
+        if(!entry.playlist)GlassIcon(RecordIcons.Play,stringResource(R.string.ui_replay)+record.title,size=34){m.openHistoryEntry(entry)}
+        GlassIcon(RecordIcons.Close,stringResource(R.string.ui_remove_eb4aaecbd)+record.title+stringResource(R.string.ui_from_history),size=34,onClick=onRemove)
     }
 }
 
@@ -457,19 +463,19 @@ private fun LibraryHeading(label:String,count:Int?,onLayout:(()->Unit)?=null,onV
         if(onSync!=null) {
             Text(uiText(label),color=Ink,fontSize=19.sp,fontWeight=FontWeight.Medium,maxLines=1,overflow=TextOverflow.Ellipsis)
             Spacer(Modifier.width(8.dp))
-            GlassIcon(RecordIcons.Sync,"Sync playlists",size=36,onClick=onSync)
+            GlassIcon(RecordIcons.Sync,stringResource(R.string.ui_sync_playlists),size=36,onClick=onSync)
             Spacer(Modifier.weight(1f))
         } else Text(uiText(label),Modifier.weight(1f),color=Ink,fontSize=19.sp,fontWeight=FontWeight.Medium,
             maxLines=1,overflow=TextOverflow.Ellipsis)
         if(count!=null)Text(count.toString(),color=Muted,fontSize=12.sp)
         if(onLayout!=null) {
             Spacer(Modifier.width(8.dp))
-            GlassIcon(RecordIcons.GridView,"Choose "+label+" layout",size=36,onClick=onLayout)
+            GlassIcon(RecordIcons.GridView,stringResource(R.string.ui_choose)+label+stringResource(R.string.ui_layout),size=36,onClick=onLayout)
         }
         if(onViewAll!=null) {
             Spacer(Modifier.width(8.dp))
             Box(Modifier.glass(20).clickable(onClick=onViewAll).padding(horizontal=14.dp,vertical=10.dp)) {
-                Text(uiText("View all"),color=Ink,fontSize=12.sp,fontWeight=FontWeight.Medium)
+                Text(stringResource(R.string.ui_view_all),color=Ink,fontSize=12.sp,fontWeight=FontWeight.Medium)
             }
         }
     }
@@ -491,11 +497,11 @@ private fun LibraryArtworkCard(record:Record,modifier:Modifier,ratio:Float=1f,co
         Box(Modifier.fillMaxWidth().aspectRatio(ratio),contentAlignment=Alignment.Center) {
             if(artist)Cover(record,Modifier.fillMaxHeight().aspectRatio(1f).clip(CircleShape))
             else Cover(record,Modifier.matchParentSize().clip(RoundedCornerShape(12.dp)))
-            if(record.playsDirectlyOnTap())GlassIcon(RecordIcons.Play,"Play "+record.title,
+            if(record.playsDirectlyOnTap())GlassIcon(RecordIcons.Play,stringResource(R.string.ui_play_deec1e443)+record.title,
                 Modifier.align(Alignment.BottomEnd).padding(if(compact)4.dp else 6.dp),size=if(compact)30 else 38,onClick=onClick)
         }
         Text(record.title,color=Ink,fontSize=if(compact)12.sp else 14.sp,fontWeight=FontWeight.Medium,maxLines=1,minLines=1,overflow=TextOverflow.Ellipsis)
-        Text(if(artist || record.artist.isBlank())type else "$type · ${record.artist}",
+        Text(if(artist || record.artist.isBlank())type else stringResource(R.string.ui_value_value_9d0183db6 , (type).toString(), (record.artist).toString()),
             color=Muted,fontSize=if(compact)10.sp else 11.sp,maxLines=1,minLines=1,overflow=TextOverflow.Ellipsis)
     }
 }
@@ -505,11 +511,11 @@ private fun LibraryArtworkCard(record:Record,modifier:Modifier,ratio:Float=1f,co
 internal fun LibraryAddContent(onCreate:()->Unit,onImportPlaylist:()->Unit,onUpload:()->Unit,onDownload:()->Unit,importBusy:Boolean) {
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
         .padding(horizontal=20.dp).padding(bottom=24.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-        Headline(uiText("Add to library"),28)
-        LibraryShortcut(RecordIcons.PlaylistAdd,"New playlist","Create a playlist with local and online songs.",onCreate)
-        LibraryShortcut(RecordIcons.File,"Import playlist","Open a Vesper JSON, M3U or M3U8 file.",
+        Headline(stringResource(R.string.ui_add_to_library),28)
+        LibraryShortcut(RecordIcons.PlaylistAdd,stringResource(R.string.ui_new_playlist),stringResource(R.string.ui_create_a_playlist_with_local_and_online_songs),onCreate)
+        LibraryShortcut(RecordIcons.File,stringResource(R.string.ui_import_playlist),stringResource(R.string.ui_open_a_vesper_json_m3u_or_m3u8_file),
             if(importBusy)null else onImportPlaylist)
-        if(FeatureFlags.DOWNLOADS)LibraryShortcut(RecordIcons.Download,"Download audio","Save a direct audio-file link.",onDownload)
-        LibraryShortcut(RecordIcons.Note,"Import music","Add an audio file to On your device.",onUpload)
+        if(FeatureFlags.DOWNLOADS)LibraryShortcut(RecordIcons.Download,stringResource(R.string.ui_download_audio),stringResource(R.string.ui_save_a_direct_audio_file_link),onDownload)
+        LibraryShortcut(RecordIcons.Note,stringResource(R.string.ui_import_music),stringResource(R.string.ui_add_an_audio_file_to_on_your_device),onUpload)
     }
 }

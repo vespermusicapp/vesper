@@ -1,5 +1,9 @@
 package `in`.nishantapps.vesper.ui.components
 
+import androidx.compose.ui.res.stringResource
+
+import `in`.nishantapps.vesper.R
+
 import `in`.nishantapps.vesper.core.model.*
 import `in`.nishantapps.vesper.ui.adaptive.adaptiveFocusOutline
 import `in`.nishantapps.vesper.core.state.RoomModel
@@ -83,26 +87,26 @@ internal fun SongMenuContent(m:RoomModel,target:SongMenuTarget,dismiss:()->Unit,
             }
             Row(verticalAlignment=Alignment.CenterVertically) {
                 SongHeaderIcon(if(liked)SongMenuIcons.HeartFilled else SongMenuIcons.Heart,
-                    if(liked)"Unlike song" else "Like song",if(liked)Accent else Ink){m.toggleLike(song)}
-                SongHeaderIcon(SongMenuIcons.Close,"Close song options",Muted,dismiss)
+                    if(liked)stringResource(R.string.ui_unlike_song) else stringResource(R.string.ui_like_song),if(liked)Accent else Ink){m.toggleLike(song)}
+                SongHeaderIcon(SongMenuIcons.Close,stringResource(R.string.ui_close_song_options),Muted,dismiss)
             }
         }
         Column(Modifier.weight(1f,fill=false).verticalScroll(rememberScrollState()).padding(horizontal=20.dp)) {
             // No nested glass cards: a single lightweight, icon-first action strip.
             Row(Modifier.fillMaxWidth().padding(top=4.dp,bottom=4.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                SongShortcut(SongMenuIcons.PlayNext,"Play next",Modifier.weight(1f)) { dismiss();m.enqueueSong(target,true) }
-                if(onPlaylist!=null)SongShortcut(SongMenuIcons.Playlist,"Save to playlist",Modifier.weight(1f),shortLabel="Playlist") { onPlaylist(target) }
-                if(onShareClip!=null)SongShortcut(SongMenuIcons.Share,"Share",Modifier.weight(1f)) { onShareClip(song) }
+                SongShortcut(SongMenuIcons.PlayNext,stringResource(R.string.ui_play_next),Modifier.weight(1f)) { dismiss();m.enqueueSong(target,true) }
+                if(onPlaylist!=null)SongShortcut(SongMenuIcons.Playlist,stringResource(R.string.ui_save_to_playlist),Modifier.weight(1f),shortLabel=stringResource(R.string.ui_playlist)) { onPlaylist(target) }
+                if(onShareClip!=null)SongShortcut(SongMenuIcons.Share,stringResource(R.string.ui_share),Modifier.weight(1f)) { onShareClip(song) }
             }
             SongMenuGap()
-            if(!current)SongAction(SongMenuIcons.Play,"Play now") { dismiss();m.play(song) }
-            SongAction(SongMenuIcons.QueueAdd,"Add to queue") { dismiss();m.enqueueSong(target,false) }
+            if(!current)SongAction(SongMenuIcons.Play,stringResource(R.string.ui_play_now)) { dismiss();m.play(song) }
+            SongAction(SongMenuIcons.QueueAdd,stringResource(R.string.ui_add_to_queue)) { dismiss();m.enqueueSong(target,false) }
             SongMenuGap()
-            SongAction(if(liked)SongMenuIcons.Saved else SongMenuIcons.Save,if(liked)"Remove from library" else "Save to library") { m.toggleLike(song);dismiss() }
+            SongAction(if(liked)SongMenuIcons.Saved else SongMenuIcons.Save,if(liked)stringResource(R.string.ui_remove_from_library) else stringResource(R.string.ui_save_to_library)) { m.toggleLike(song);dismiss() }
             if(target.record.isNativePlaylist && m.nativePlaylists.any { playlist ->
                     playlist.id==target.record.id && playlist.tracks.any { it.id==target.track.id }
                 }) {
-                SongAction(RecordIcons.Close,"Remove from this playlist") {
+                SongAction(RecordIcons.Close,stringResource(R.string.ui_remove_from_this_playlist)) {
                     m.removePlaylistSong(target.record.id,target.track.id);dismiss()
                 }
             }
@@ -120,8 +124,8 @@ internal fun SongMenuContent(m:RoomModel,target:SongMenuTarget,dismiss:()->Unit,
                         }
                         Spacer(Modifier.width(12.dp))
                         val appDownload=song.id in m.appDownloadedIds || target.track.isRemoteTrack && song.id in m.downloadedSourceIds
-                        Text(if(appDownload)"Downloaded" else "Saved device copy",color=Ink,fontSize=15.sp,modifier=Modifier.weight(1f))
-                        IconButton(onClick={m.removeSongDownload(song)}){Icon(RecordIcons.Close,if(appDownload)"Remove download" else "Remove saved copy",tint=Muted)}
+                        Text(if(appDownload)stringResource(R.string.ui_downloaded) else stringResource(R.string.ui_saved_device_copy),color=Ink,fontSize=15.sp,modifier=Modifier.weight(1f))
+                        IconButton(onClick={m.removeSongDownload(song)}){Icon(RecordIcons.Close,if(appDownload)stringResource(R.string.ui_remove_download) else stringResource(R.string.ui_remove_saved_copy),tint=Muted)}
                     }
                 } else if(m.downloadProgress?.sourceKey==song.id) {
                     val activeTask=m.downloadTasks.firstOrNull{it.source==song.id || it.id==m.downloadProgress?.taskId}
@@ -129,48 +133,48 @@ internal fun SongMenuContent(m:RoomModel,target:SongMenuTarget,dismiss:()->Unit,
                     Row(Modifier.fillMaxWidth().heightIn(min=48.dp).padding(horizontal=4.dp),verticalAlignment=Alignment.CenterVertically) {
                         Box(Modifier.size(28.dp),contentAlignment=Alignment.Center){CircularProgressIndicator(Modifier.size(23.dp),strokeWidth=2.dp,color=Accent)}
                         Spacer(Modifier.width(12.dp))
-                        Text((if(paused)"Paused" else "Downloading")+(m.downloadProgress?.fraction?.let{" ${(it*100).toInt()}%"} ?: ""),
+                        Text((if(paused)stringResource(R.string.ui_paused_bcc7daa0c) else stringResource(R.string.ui_downloading_040d0d9ad))+(m.downloadProgress?.fraction?.let{" ${(it*100).toInt()}%"} ?: ""),
                             color=Ink,fontSize=15.sp,modifier=Modifier.weight(1f))
                         IconButton(onClick={
                             val id=activeTask?.id ?: return@IconButton
                             if(paused)m.resumeDownload(id) else m.pauseDownload(id)
-                        }){Icon(if(paused)RecordIcons.Play else RecordIcons.Pause,if(paused)"Resume download" else "Pause download",tint=Muted)}
+                        }){Icon(if(paused)RecordIcons.Play else RecordIcons.Pause,if(paused)stringResource(R.string.ui_resume_download) else stringResource(R.string.ui_pause_download),tint=Muted)}
                         IconButton(onClick={activeTask?.id?.let(m::cancelQueuedDownload) ?: m.cancelDownload()}){
-                            Icon(RecordIcons.Close,"Cancel download",tint=Muted)
+                            Icon(RecordIcons.Close,stringResource(R.string.ui_cancel_download),tint=Muted)
                         }
                     }
                 } else if(m.pendingDownloads.any{it.id==song.id}) {
                     val queued=m.downloadTasks.firstOrNull{it.source==song.id}
                     val waiting=queued?.let{it.paused || it.wifiHold}==true
                     SongAction(if(waiting)RecordIcons.Play else RecordIcons.Close,
-                        if(waiting)"Paused · resume" else "Queued · cancel") {
+                        if(waiting)stringResource(R.string.ui_paused_resume) else stringResource(R.string.ui_queued_cancel)) {
                         if(waiting)queued?.let{m.resumeDownload(it.id)} else m.cancelQueuedDownload(song.id)
                     }
-                } else if(target.track.isRemoteTrack)SongAction(SongMenuIcons.Download,"Download"){m.saveOfflineCopy(song)}
+                } else if(target.track.isRemoteTrack)SongAction(SongMenuIcons.Download,stringResource(R.string.ui_download)){m.saveOfflineCopy(song)}
                 if(!downloaded && m.failedDownloads.any{it.id==song.id})m.downloadError?.let { Text(it,color=Muted,fontSize=12.sp,modifier=Modifier.padding(start=49.dp)) }
             }
-            SongAction(SongMenuIcons.Pin,if(m.isPinned(song))"Remove from Speed Dial" else "Pin to Speed Dial"){m.toggleSpeedDial(song);dismiss()}
+            SongAction(SongMenuIcons.Pin,if(m.isPinned(song))stringResource(R.string.ui_remove_from_speed_dial) else stringResource(R.string.ui_pin_to_speed_dial)){m.toggleSpeedDial(song);dismiss()}
             val moodArrow by animateFloatAsState(if(chooseMood)180f else 0f,tween(240,easing=FastOutSlowInEasing),label="mood arrow")
-            SongAction(SongMenuIcons.Mood,"Mood tags",trailing={Icon(RecordIcons.Down,null,Modifier.size(19.dp).rotate(moodArrow),tint=Muted)}){chooseMood=!chooseMood}
+            SongAction(SongMenuIcons.Mood,stringResource(R.string.ui_mood_tags),trailing={Icon(RecordIcons.Down,null,Modifier.size(19.dp).rotate(moodArrow),tint=Muted)}){chooseMood=!chooseMood}
             AnimatedVisibility(chooseMood,enter=expandVertically(animationSpec=tween(280,easing=FastOutSlowInEasing))+fadeIn(tween(200)),exit=shrinkVertically(animationSpec=tween(240,easing=FastOutSlowInEasing))+fadeOut(tween(160))) {
                 Column(Modifier.fillMaxWidth().padding(start=42.dp,bottom=8.dp)) {
                     SessionMood.entries.chunked(2).forEach { pair ->
                         Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                             pair.forEach{mood->FilterChip(selected=mood in m.moodsFor(song),
-                                onClick={m.toggleMood(song,mood)},label={Text(mood.label)})}
+                                onClick={m.toggleMood(song,mood)},label={Text(uiText(mood.label))})}
                         }
                     }
-                    Text("Choose how this song fits your listening sessions.",fontSize=11.sp,color=Muted)
+                    Text(stringResource(R.string.ui_choose_how_this_song_fits_your_listening_sessions),fontSize=11.sp,color=Muted)
                 }
             }
             if(links.album!=null || links.artists.isNotEmpty() || loadingLinks)SongMenuGap()
-            links.album?.let { album -> SongAction(SongMenuIcons.Album,"Go to album"){dismiss();m.open(album.asRecord())} }
+            links.album?.let { album -> SongAction(SongMenuIcons.Album,stringResource(R.string.ui_go_to_album)){dismiss();m.open(album.asRecord())} }
             if(links.artists.isNotEmpty()) {
                 val expandable=links.artists.size>1
                 val arrowRotation by animateFloatAsState(if(chooseArtist)180f else 0f,
                     tween(280,easing=FastOutSlowInEasing),label="artist expansion")
-                SongAction(SongMenuIcons.Artist,"Go to artist",trailing=if(expandable) {
-                    { Icon(RecordIcons.Down,if(chooseArtist)"Collapse artists" else "Expand artists",
+                SongAction(SongMenuIcons.Artist,stringResource(R.string.ui_go_to_artist),trailing=if(expandable) {
+                    { Icon(RecordIcons.Down,if(chooseArtist)stringResource(R.string.ui_collapse_artists) else stringResource(R.string.ui_expand_artists),
                         Modifier.size(21.dp).rotate(arrowRotation),tint=Muted) }
                 } else null) {
                     if(!expandable){dismiss();m.open(links.artists.single().asRecord())}
@@ -199,32 +203,32 @@ internal fun SongMenuContent(m:RoomModel,target:SongMenuTarget,dismiss:()->Unit,
             if(loadingLinks && (links.album==null || links.artists.isEmpty())) {
                 Row(Modifier.padding(horizontal=4.dp,vertical=12.dp),verticalAlignment=Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.size(18.dp),strokeWidth=2.dp,color=Muted)
-                    Spacer(Modifier.width(12.dp));Text("Finding album and artists…",color=Muted,fontSize=13.sp)
+                    Spacer(Modifier.width(12.dp));Text(stringResource(R.string.ui_finding_album_and_artists),color=Muted,fontSize=13.sp)
                 }
             }
             if(current) {
                 SongMenuGap()
-                SongAction(SongMenuIcons.Dismiss,"Dismiss queue",destructive=true,
+                SongAction(SongMenuIcons.Dismiss,stringResource(R.string.ui_dismiss_queue),destructive=true,
                     trailing={Icon(RecordIcons.Down,null,Modifier.size(19.dp).rotate(if(dismissQueue)180f else 0f),tint=Muted)}){dismissQueue=!dismissQueue;timer=false}
                 AnimatedVisibility(dismissQueue,enter=expandVertically(tween(250))+fadeIn(tween(180)),
                     exit=shrinkVertically(tween(220))+fadeOut(tween(140))) {
                     Column(Modifier.fillMaxWidth().padding(start=42.dp,bottom=8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                        Text("Stop playback and clear the current queue?",color=Muted,fontSize=13.sp)
+                        Text(stringResource(R.string.ui_stop_playback_and_clear_the_current_queue),color=Muted,fontSize=13.sp)
                         Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                            GlassActionButton(onClick={dismissQueue=false},modifier=Modifier.weight(1f)){Text(uiText("Cancel"))}
-                            GlassActionButton(onClick={dismiss();m.dismissPlayback()},modifier=Modifier.weight(1f)){Text("Dismiss")}
+                            GlassActionButton(onClick={dismissQueue=false},modifier=Modifier.weight(1f)){Text(stringResource(R.string.ui_cancel))}
+                            GlassActionButton(onClick={dismiss();m.dismissPlayback()},modifier=Modifier.weight(1f)){Text(stringResource(R.string.ui_dismiss))}
                         }
                     }
                 }
                 if(FeatureFlags.SLEEP_TIMER) {
-                    SongAction(SongMenuIcons.Sleep,if(m.sleepSeconds>0)"Sleep timer · ${m.sleepSeconds/60}m ${m.sleepSeconds%60}s" else "Sleep timer"){timer=!timer;dismissQueue=false}
+                    SongAction(SongMenuIcons.Sleep,if(m.sleepSeconds>0)stringResource(R.string.ui_sleep_timer_valuem_values , (m.sleepSeconds/60).toString(), (m.sleepSeconds%60).toString()) else stringResource(R.string.ui_sleep_timer)){timer=!timer;dismissQueue=false}
                     if(timer) {
                         Row(Modifier.fillMaxWidth().padding(start=42.dp,bottom=8.dp),horizontalArrangement=Arrangement.spacedBy(6.dp)){
                             listOf(15,30,60).forEach { minutes ->
-                                GlassActionButton(onClick={m.startSleepTimer(minutes);dismiss()},modifier=Modifier.weight(1f)){Text("${minutes}m")}
+                                GlassActionButton(onClick={m.startSleepTimer(minutes);dismiss()},modifier=Modifier.weight(1f)){Text(stringResource(R.string.ui_valuem , (minutes).toString()))}
                             }
                         }
-                        if(m.sleepSeconds>0)SongAction(RecordIcons.Close,"Cancel timer"){m.startSleepTimer(0);timer=false}
+                        if(m.sleepSeconds>0)SongAction(RecordIcons.Close,stringResource(R.string.ui_cancel_timer)){m.startSleepTimer(0);timer=false}
                     }
                 }
             }

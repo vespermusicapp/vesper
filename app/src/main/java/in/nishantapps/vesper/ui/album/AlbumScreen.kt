@@ -1,5 +1,11 @@
 package `in`.nishantapps.vesper.ui.album
 
+import `in`.nishantapps.vesper.ui.localization.appText
+
+import androidx.compose.ui.res.stringResource
+
+import `in`.nishantapps.vesper.R
+
 import `in`.nishantapps.vesper.core.model.*
 import `in`.nishantapps.vesper.ui.adaptive.LocalAdaptiveLayout
 import `in`.nishantapps.vesper.core.state.*
@@ -72,8 +78,8 @@ import kotlin.math.*
 @Composable
 private fun DetailHeader(m:RoomModel,more:(()->Unit)?=null) {
     Box(Modifier.fillMaxWidth().height(53.dp)) {
-        GlassIcon(RecordIcons.Down,"Go back",Modifier.align(Alignment.CenterStart),onClick=m::back)
-        if(more!=null)GlassIcon(RecordIcons.More,"More options",Modifier.align(Alignment.CenterEnd),onClick=more)
+        GlassIcon(RecordIcons.Down,stringResource(R.string.ui_go_back),Modifier.align(Alignment.CenterStart),onClick=m::back)
+        if(more!=null)GlassIcon(RecordIcons.More,stringResource(R.string.ui_more_options),Modifier.align(Alignment.CenterEnd),onClick=more)
     }
 }
 @Composable
@@ -91,12 +97,12 @@ internal fun LoadingScreen(m:RoomModel,artHandoff:Modifier) {
             Vinyl(r,true,Modifier.size(maxWidth*.63f).offset(x=60.dp*movement,y=(-36).dp*movement))
             Cover(r,Modifier.size(maxWidth*.635f).offset(x=(-50).dp*movement,y=35.dp*movement).then(artHandoff).clip(RoundedCornerShape(8.dp)))
         }
-        Spacer(Modifier.height(21.dp));Headline("Loading album…",34)
+        Spacer(Modifier.height(21.dp));Headline(stringResource(R.string.ui_loading_album),34)
         Spacer(Modifier.height(25.dp))
         Box(Modifier.width(128.dp).height(30.dp).glass(15).padding(4.dp)){
             Box(Modifier.offset(x=78.dp*anim.value).width(42.dp).fillMaxHeight().glass(12,1.6f).background(Accent.copy(alpha=.14f)))
         }
-        Spacer(Modifier.height(13.dp));Eyebrow("FETCHING ALBUM DETAILS",Muted)
+        Spacer(Modifier.height(13.dp));Eyebrow(stringResource(R.string.ui_fetching_album_details),Muted)
         Spacer(Modifier.weight(1f))
     }
 }
@@ -148,13 +154,13 @@ internal fun AlbumScreen(m:RoomModel,more:(String)->Unit,bottomClearance:Dp,play
     val header:@Composable ()->Unit={
         Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(if(layout.short)8.dp else 14.dp)) {
         Row(Modifier.fillMaxWidth().height(53.dp),verticalAlignment=Alignment.CenterVertically) {
-            BannerGlassIcon(RecordIcons.Down,"Go back",onClick=m::back)
+            BannerGlassIcon(RecordIcons.Down,stringResource(R.string.ui_go_back),onClick=m::back)
             Spacer(Modifier.weight(1f))
             if(native) {
-                BannerGlassIcon(RecordIcons.Search,"Search and manage playlist"){more("Manage playlist songs")}
+                BannerGlassIcon(RecordIcons.Search,stringResource(R.string.ui_search_and_manage_playlist)){more("Manage playlist songs")}
                 Spacer(Modifier.width(8.dp))
             }
-            BannerGlassIcon(RecordIcons.More,"More options"){more(if(native)"Playlist options" else "Album options")}
+            BannerGlassIcon(RecordIcons.More,stringResource(R.string.ui_more_options)){more(if(native)"Playlist options" else "Album options")}
         }
         Spacer(Modifier.height(if(layout.short)12.dp else if(layout.compact)48.dp else 100.dp))
         Column(verticalArrangement=Arrangement.spacedBy(5.dp)) {
@@ -162,7 +168,7 @@ internal fun AlbumScreen(m:RoomModel,more:(String)->Unit,bottomClearance:Dp,play
             Text(r.title,color=Ink,fontSize=titleSize.sp,fontWeight=FontWeight.Light,
                 letterSpacing=(-1.6).sp,lineHeight=(titleSize+2).sp,
                 maxLines=if(layout.short)2 else 3,overflow=TextOverflow.Ellipsis)
-            Text(if(native) r.tracks.size.toString()+(if(r.tracks.size==1)" song" else " songs") else r.artist,
+            Text(if(native) r.tracks.size.toString()+(if(r.tracks.size==1)stringResource(R.string.ui_song) else stringResource(R.string.ui_songs_9de65e3b2)) else r.artist,
                 fontSize=if(layout.compact)14.sp else 18.sp,color=Muted)
             playlist?.description?.takeIf { !layout.short && it.isNotBlank() }?.let { description ->
                 Text(description,color=Muted,fontSize=13.sp,maxLines=2,overflow=TextOverflow.Ellipsis)
@@ -173,23 +179,23 @@ internal fun AlbumScreen(m:RoomModel,more:(String)->Unit,bottomClearance:Dp,play
             val gap=if(layout.compact)4 else 8
             val actionSize=((maxWidth.value-(actionCount-1)*gap)/actionCount).toInt().coerceIn(32,54)
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                BannerGlassIcon(RecordIcons.Play,if(native)"Play playlist" else "Play album",size=actionSize,selected=true){
+                BannerGlassIcon(RecordIcons.Play,if(native)stringResource(R.string.ui_play_playlist) else stringResource(R.string.ui_play_album),size=actionSize,selected=true){
                     if(!native || tracks.isNotEmpty())m.play(playbackRecord)
-                    else m.message="Add songs to this playlist first."
+                    else m.message=appText(R.string.ui_add_songs_to_this_playlist_first)
                 }
                 Spacer(Modifier.width(if(layout.compact)4.dp else 14.dp))
                 Spacer(Modifier.weight(1f))
                 Row(horizontalArrangement=Arrangement.spacedBy(gap.dp),verticalAlignment=Alignment.CenterVertically) {
                     if(canDownload) {
-                        BannerGlassIcon(RecordIcons.Download,"Download collection",size=actionSize){m.downloadCollection(r)}
+                        BannerGlassIcon(RecordIcons.Download,stringResource(R.string.ui_download_collection),size=actionSize){m.downloadCollection(r)}
                     }
-                    if(native)BannerGlassIcon(RecordIcons.Add,"Add songs",size=actionSize){more("Playlist songs")}
-                    else BannerGlassIcon(RecordIcons.Heart,"Save record",size=actionSize,selected=r.id in m.liked){m.toggleLike(r)}
-                    BannerGlassIcon(RecordIcons.Shuffle,if(native)"Shuffle playlist" else "Shuffle album",size=actionSize){
+                    if(native)BannerGlassIcon(RecordIcons.Add,stringResource(R.string.ui_add_songs),size=actionSize){more("Playlist songs")}
+                    else BannerGlassIcon(RecordIcons.Heart,stringResource(R.string.ui_save_record),size=actionSize,selected=r.id in m.liked){m.toggleLike(r)}
+                    BannerGlassIcon(RecordIcons.Shuffle,if(native)stringResource(R.string.ui_shuffle_playlist) else stringResource(R.string.ui_shuffle_album),size=actionSize){
                         if(!native || tracks.isNotEmpty()) {
                             r.remoteShuffleEndpoint?.let { m.playRemoteEndpoint(it,r) }
                                 ?: m.play(playbackRecord,if(tracks.size>1)tracks.indices.random() else 0,true)
-                        } else m.message="Add songs to this playlist first."
+                        } else m.message=appText(R.string.ui_add_songs_to_this_playlist_first)
                     }
                 }
             }
@@ -217,7 +223,7 @@ internal fun AlbumScreen(m:RoomModel,more:(String)->Unit,bottomClearance:Dp,play
                     Column(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp)) {
                         Text(section.title, color = Ink, fontSize = 19.sp, fontWeight = FontWeight.Medium)
                         section.more?.let { endpoint ->
-                            GlassActionButton(onClick = { m.openBrowse(endpoint, section.title) }) { Text("See all") }
+                            GlassActionButton(onClick = { m.openBrowse(endpoint, section.title) }) { Text(stringResource(R.string.ui_see_all)) }
                         }
                     }
                 }
@@ -241,11 +247,11 @@ internal fun AlbumScreen(m:RoomModel,more:(String)->Unit,bottomClearance:Dp,play
             if(native && tracks.isEmpty()) item {
                 Column(Modifier.fillMaxWidth().padding(vertical=24.dp),horizontalAlignment=Alignment.CenterHorizontally,
                     verticalArrangement=Arrangement.spacedBy(10.dp)) {
-                    Text("No songs yet",color=Muted,fontSize=14.sp)
-                    GlassActionButton(onClick={more("Playlist songs")}) { Text("Add songs") }
+                    Text(stringResource(R.string.ui_no_songs_yet),color=Muted,fontSize=14.sp)
+                    GlassActionButton(onClick={more("Playlist songs")}) { Text(stringResource(R.string.ui_add_songs)) }
                 }
             } else if(r.remoteKind!=null && r.tracks.isEmpty()) item {
-                Text("No tracks available.",color=Muted,fontSize=13.sp)
+                Text(stringResource(R.string.ui_no_tracks_available),color=Muted,fontSize=13.sp)
             }
         }
         if(!layout.short)Spacer(Modifier.height(8.dp))
@@ -263,6 +269,6 @@ internal fun CollectionTrackRow(m:RoomModel,record:Record,track:Track,index:Int,
                             QualityBadges(m,track)
                         }
                     }
-                    IconButton(onClick={m.openSongMenu(record,track)}){Icon(RecordIcons.More,"Track options",tint=Muted)}
+                    IconButton(onClick={m.openSongMenu(record,track)}){Icon(RecordIcons.More,stringResource(R.string.ui_track_options),tint=Muted)}
                 }
 }

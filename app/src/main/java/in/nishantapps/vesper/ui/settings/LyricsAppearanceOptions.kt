@@ -1,4 +1,10 @@
 package `in`.nishantapps.vesper.ui.settings
+
+import `in`.nishantapps.vesper.ui.localization.appText
+
+import androidx.compose.ui.res.stringResource
+
+import `in`.nishantapps.vesper.R
 import `in`.nishantapps.vesper.ui.localization.uiText
 
 
@@ -30,37 +36,37 @@ internal fun LyricsAppearanceOptions(m:RoomModel,onDone:()->Unit) {
     var focused by remember{mutableStateOf(false)}
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=20.dp).padding(bottom=24.dp),
         verticalArrangement=Arrangement.spacedBy(16.dp)) {
-        Headline(uiText("Lyrics appearance"),28)
-        Text("Make lyrics your own. Preview changes before applying.",color=Muted,fontSize=13.sp)
+        Headline(stringResource(R.string.ui_lyrics_appearance),28)
+        Text(stringResource(R.string.ui_make_lyrics_your_own_preview_changes_before_applying),color=Muted,fontSize=13.sp)
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-            LyricOption("Full lyrics",!focused,Modifier.weight(1f)){focused=false}
-            LyricOption("Current lyric",focused,Modifier.weight(1f)){focused=true}
+            LyricOption(stringResource(R.string.ui_full_lyrics),!focused,Modifier.weight(1f)){focused=false}
+            LyricOption(stringResource(R.string.ui_current_lyric),focused,Modifier.weight(1f)){focused=true}
         }
         LyricsAppearancePreview(draft,focused)
-        LyricSection("Font") {
+        LyricSection(stringResource(R.string.ui_font)) {
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 LyricFont.entries.forEach { font ->
                     LyricOption(font.label,draft.font==font,Modifier.weight(1f)){draft=draft.copy(font=font)}
                 }
             }
         }
-        LyricSection("Text size · ${draft.size} sp") {
+        LyricSection(stringResource(R.string.ui_text_size_value_sp , (draft.size).toString())) {
             GlassSlider(value=draft.size.toFloat(),onValueChange={draft=draft.copy(size=it.roundToInt())},
-                valueRange=20f..40f,steps=19,modifier=Modifier.semantics{contentDescription="Lyrics text size"})
+                valueRange=20f..40f,steps=19,modifier=Modifier.semantics{contentDescription=appText(R.string.ui_lyrics_text_size)})
         }
-        LyricSection("Alignment") {
+        LyricSection(stringResource(R.string.ui_alignment)) {
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                 LyricAlignment.entries.forEach { alignment ->
                     LyricOption(alignment.label,draft.alignment==alignment,Modifier.weight(1f)){draft=draft.copy(alignment=alignment)}
                 }
             }
-            Text("Auto: start for full lyrics, centered for the current line.",color=Muted,fontSize=11.sp)
+            Text(stringResource(R.string.ui_auto_start_for_full_lyrics_centered_for_the_current_line),color=Muted,fontSize=11.sp)
         }
-        LyricSection("Inactive line blur · ${if(draft.blurTenths==0)"Off" else String.format(java.util.Locale.ROOT,"%.1f dp",draft.blur)}") {
+        LyricSection(stringResource(R.string.ui_inactive_line_blur_value , (if(draft.blurTenths==0)"Off" else String.format(java.util.Locale.ROOT,"%.1f dp",draft.blur)).toString())) {
             GlassSlider(value=draft.blur,onValueChange={draft=draft.copy(blurTenths=(it*10).roundToInt())},
-                valueRange=0f..4f,modifier=Modifier.semantics{contentDescription="Inactive lyric blur"})
+                valueRange=0f..4f,modifier=Modifier.semantics{contentDescription=appText(R.string.ui_inactive_lyric_blur)})
         }
-        LyricSection("Highlight color") {
+        LyricSection(stringResource(R.string.ui_highlight_color)) {
             FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                 LyricHighlight.entries.forEach { option->
                     val selectedOption=draft.highlight==option
@@ -75,7 +81,7 @@ internal fun LyricsAppearanceOptions(m:RoomModel,onDone:()->Unit) {
                 }
             }
         }
-        LyricSection("Additional lyrics") {
+        LyricSection(stringResource(R.string.ui_additional_lyrics)) {
             listOf(Triple("Translation",draft.showTranslation,{v:Boolean->draft=draft.copy(showTranslation=v)}),
                 Triple("Romanization",draft.showRomanization,{v:Boolean->draft=draft.copy(showRomanization=v)}),
                 Triple("Background vocals",draft.showBackground,{v:Boolean->draft=draft.copy(showBackground=v)})).forEach { (label,enabled,change) ->
@@ -84,16 +90,16 @@ internal fun LyricsAppearanceOptions(m:RoomModel,onDone:()->Unit) {
                     Switch(checked=enabled,onCheckedChange=change)
                 }
             }
-            Text("Shown when the lyric provider supplies them.",color=Muted,fontSize=12.sp)
+            Text(stringResource(R.string.ui_shown_when_the_lyric_provider_supplies_them),color=Muted,fontSize=12.sp)
         }
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
             GlassActionButton(onClick={draft=LyricsAppearance()},modifier=Modifier.weight(1f)) {
-                Text("Reset",color=Ink)
+                Text(stringResource(R.string.ui_reset),color=Ink)
             }
             GlassActionButton(onClick={m.updateLyricsAppearance(draft);onDone()},modifier=Modifier.weight(1.5f)) {
                 Icon(RecordIcons.Done,null,Modifier.size(20.dp),tint=Accent)
                 Spacer(Modifier.width(6.dp))
-                Text(uiText("Apply"),color=Accent,fontWeight=FontWeight.Medium)
+                Text(stringResource(R.string.ui_apply),color=Accent,fontWeight=FontWeight.Medium)
             }
         }
     }
@@ -122,14 +128,14 @@ private fun LyricsAppearancePreview(value:LyricsAppearance,focused:Boolean) {
     val align=value.alignment.resolve(focused)
     val size=if(focused)value.focusedSize(false) else value.size
     Column(Modifier.fillMaxWidth().glass(22,.85f).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-        if(!focused)Text("The quiet sky",Modifier.fillMaxWidth().blur(value.blur.dp),color=Ink.copy(alpha=.30f),
+        if(!focused)Text(stringResource(R.string.ui_the_quiet_sky),Modifier.fillMaxWidth().blur(value.blur.dp),color=Ink.copy(alpha=.30f),
             fontSize=size.sp,lineHeight=(size+6).sp,fontFamily=value.font.family,fontWeight=FontWeight.Bold,textAlign=align)
         Text(buildAnnotatedString {
             withStyle(SpanStyle(color=color)){append("Light across ")}
             withStyle(SpanStyle(color=Ink.copy(alpha=.35f))){append("the water")}
         },Modifier.fillMaxWidth(),fontSize=size.sp,lineHeight=(size+6).sp,fontFamily=value.font.family,
             fontWeight=FontWeight.Bold,textAlign=align)
-        if(!focused)Text("A new horizon",Modifier.fillMaxWidth().blur(value.blur.dp),color=Ink.copy(alpha=.42f),
+        if(!focused)Text(stringResource(R.string.ui_a_new_horizon),Modifier.fillMaxWidth().blur(value.blur.dp),color=Ink.copy(alpha=.42f),
             fontSize=size.sp,lineHeight=(size+6).sp,fontFamily=value.font.family,fontWeight=FontWeight.Bold,textAlign=align)
     }
 }

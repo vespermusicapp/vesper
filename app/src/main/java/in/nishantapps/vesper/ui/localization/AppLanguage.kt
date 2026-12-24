@@ -1,5 +1,7 @@
 package `in`.nishantapps.vesper.ui.localization
 
+import `in`.nishantapps.vesper.R
+
 import android.app.Activity
 import android.app.LocaleManager
 import android.content.Context
@@ -8,12 +10,14 @@ import android.os.Build
 import android.os.LocaleList
 import java.util.Locale
 
-internal enum class AppLanguage(val tag:String,val nativeName:String) {
-    SYSTEM("","System default"),
-    ENGLISH("en","English"),
-    HINDI("hi","हिन्दी"),
-    MARATHI("mr","मराठी"),
-    SPANISH("es","Español");
+internal enum class AppLanguage(val tag:String,val nativeNameRes:Int) {
+    SYSTEM("",R.string.ui_system_default),
+    ENGLISH("en",R.string.ui_english),
+    HINDI("hi",R.string.ui_symbol_070a4428c),
+    MARATHI("mr",R.string.ui_symbol_3e6565e8f),
+    SPANISH("es",R.string.ui_espanol);
+    val nativeName:String get()=appText(nativeNameRes)
+
 
     companion object {
         fun fromTag(tag:String?):AppLanguage {

@@ -1,5 +1,9 @@
 package `in`.nishantapps.vesper.data.session
 
+import androidx.compose.ui.res.stringResource
+
+import `in`.nishantapps.vesper.R
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -37,10 +41,10 @@ fun SessionChallengeLayer(modifier: Modifier = Modifier) {
                 }
                 Text(
                     when {
-                        failed -> "Session verification failed"
-                        stage == VesperSession.Stage.Exchanging -> "Creating session…"
-                        preview -> "Verification preview"
-                        else -> "Quick check before playback"
+                        failed -> stringResource(R.string.ui_session_verification_failed)
+                        stage == VesperSession.Stage.Exchanging -> stringResource(R.string.ui_creating_session)
+                        preview -> stringResource(R.string.ui_verification_preview)
+                        else -> stringResource(R.string.ui_quick_check_before_playback)
                     },
                     modifier=Modifier.weight(1f),
                     style=MaterialTheme.typography.titleSmall,color=Color.White
@@ -48,7 +52,7 @@ fun SessionChallengeLayer(modifier: Modifier = Modifier) {
                 TextButton(onClick={
                     if(failed) VesperSession.dismissFailure() else VesperSession.cancelChallenge()
                 },contentPadding=PaddingValues(horizontal=8.dp,vertical=0.dp)) {
-                    Text(if(failed) "Dismiss" else "Cancel",color=Color.White)
+                    Text(if(failed) stringResource(R.string.ui_dismiss) else stringResource(R.string.ui_cancel),color=Color.White)
                 }
             }
             if(verifying) {
@@ -57,22 +61,22 @@ fun SessionChallengeLayer(modifier: Modifier = Modifier) {
                         Row(Modifier.widthIn(max=300.dp).fillMaxWidth().height(65.dp)
                             .clip(RoundedCornerShape(4.dp)).background(Color(0xFFF4F4F4)).padding(horizontal=8.dp),
                             verticalAlignment=Alignment.CenterVertically) {
-                            Text("Local UI preview",Modifier.weight(1f),color=Color.Black)
+                            Text(stringResource(R.string.ui_local_ui_preview),Modifier.weight(1f),color=Color.Black)
                             TextButton(onClick={ VesperSession.completePreview() }) {
-                                Text("Complete demo",color=Color(0xFF174EA6))
+                                Text(stringResource(R.string.ui_complete_demo),color=Color(0xFF174EA6))
                             }
                         }
                     } else {
                         SessionChallengeHost(Modifier.widthIn(max=300.dp).fillMaxWidth().height(65.dp))
                     }
                 }
-                if(preview) Text("Demo only · no verification request or session",
+                if(preview) Text(stringResource(R.string.ui_demo_only_no_verification_request_or_session),
                     style=MaterialTheme.typography.bodySmall,color=Color.White.copy(alpha=.72f))
             }
             if(failed) {
-                Text("The verification page or session server did not complete. Retry or continue with regular playback.",
+                Text(stringResource(R.string.ui_the_verification_page_or_session_server_did_not_complete_retry),
                     style=MaterialTheme.typography.bodySmall,color=Color.White)
-                TextButton(onClick={ VesperSession.warm(force=true) }) { Text("Retry",color=Color.White) }
+                TextButton(onClick={ VesperSession.warm(force=true) }) { Text(stringResource(R.string.ui_retry),color=Color.White) }
             }
         }
     }

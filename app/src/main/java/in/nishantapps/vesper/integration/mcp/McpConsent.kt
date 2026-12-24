@@ -1,5 +1,9 @@
 package `in`.nishantapps.vesper.integration.mcp
 
+import androidx.compose.ui.res.stringResource
+
+import `in`.nishantapps.vesper.R
+
 import android.os.Build
 import android.view.Gravity
 import androidx.compose.foundation.background
@@ -83,7 +87,7 @@ internal fun McpConsent(connect: McpConnect, openVesper: (() -> Unit)? = null) {
 }
 
 @Composable
-private fun ConsentBanner(request: Consent, deny: () -> Unit, allow: () -> Unit, openVesper: () -> Unit) {
+internal fun ConsentBanner(request: Consent, deny: () -> Unit, allow: () -> Unit, openVesper: () -> Unit) {
     Column(
         Modifier.glass(28, 1.05f).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -95,15 +99,15 @@ private fun ConsentBanner(request: Consent, deny: () -> Unit, allow: () -> Unit,
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 VesperWordmarkEmblem(Modifier.size(25.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("Vesper MCP", Modifier.weight(1f), color = Ink, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.ui_vesper_mcp), Modifier.weight(1f), color = Ink, fontWeight = FontWeight.SemiBold)
                 val green = Color(0xff86c9a6)
                 Box(Modifier.size(6.dp).background(green, RoundedCornerShape(50)))
                 Spacer(Modifier.width(5.dp))
-                Text("Requesting access", color = green, fontSize = 11.sp)
+                Text(stringResource(R.string.ui_requesting_access), color = green, fontSize = 11.sp)
             }
             ConsentTitle("Authorize connection")
             Text(
-                "${clientLabel(request)} wants to connect to your Vesper MCP host.",
+                stringResource(R.string.ui_value_wants_to_connect_to_your_vesper_mcp_host , (clientLabel(request)).toString()),
                 color = Ink, fontSize = 14.sp
             )
             request.host?.let { Text(it, color = Ink, fontSize = 13.sp) }
@@ -112,12 +116,12 @@ private fun ConsentBanner(request: Consent, deny: () -> Unit, allow: () -> Unit,
             Text(permissionLabels(request).joinToString(" · "), color = Muted, fontSize = 12.sp)
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            GlassActionButton(onClick = deny) { Text("Deny") }
+            GlassActionButton(onClick = deny) { Text(stringResource(R.string.ui_deny)) }
             Spacer(Modifier.width(6.dp))
-            GlassActionButton(onClick = allow) { Text("Allow", fontWeight = FontWeight.SemiBold) }
+            GlassActionButton(onClick = allow) { Text(stringResource(R.string.ui_allow), fontWeight = FontWeight.SemiBold) }
             Spacer(Modifier.weight(1f))
             TextButton(onClick = openVesper, contentPadding = PaddingValues(horizontal = 3.dp)) {
-                Text("Open Vesper", color = Muted, fontSize = 12.sp)
+                Text(stringResource(R.string.ui_open_vesper), color = Muted, fontSize = 12.sp)
                 Spacer(Modifier.width(4.dp))
                 Icon(RecordIcons.Chevron, null, Modifier.size(13.dp), tint = Muted)
             }
@@ -153,11 +157,11 @@ private fun ConsentSheet(request: Consent, deny: () -> Unit, allow: () -> Unit) 
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("Match browser code", Modifier.weight(1f), color = Muted, fontSize = 12.sp)
+                Text(stringResource(R.string.ui_match_browser_code), Modifier.weight(1f), color = Muted, fontSize = 12.sp)
                 VerificationCode(request.number)
             }
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Permissions", Modifier.semantics { heading() }, color = Muted,
+                Text(stringResource(R.string.ui_permissions), Modifier.semantics { heading() }, color = Muted,
                     fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 permissionLabels(request).forEach { label ->
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -173,10 +177,10 @@ private fun ConsentSheet(request: Consent, deny: () -> Unit, allow: () -> Unit) 
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             TextButton(onClick = deny, modifier = Modifier.weight(1f)) {
-                Text("Deny", color = Muted)
+                Text(stringResource(R.string.ui_deny), color = Muted)
             }
             GlassActionButton(onClick = allow, modifier = Modifier.weight(1f)) {
-                Text("Allow", fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.ui_allow), fontWeight = FontWeight.SemiBold)
             }
         }
     }
@@ -192,13 +196,13 @@ private fun clientLabel(request: Consent) = request.clientName ?: "An MCP client
 
 @Composable
 private fun CallbackDestination(request: Consent, modifier: Modifier = Modifier, align: TextAlign? = null) {
-    Text("Callback: ${request.callbackOrigin}", modifier, color = Muted, fontSize = 12.sp, textAlign = align)
+    Text(stringResource(R.string.ui_callback_value , (request.callbackOrigin).toString()), modifier, color = Muted, fontSize = 12.sp, textAlign = align)
 }
 
 @Composable
 private fun BrowserCode(request: Consent, modifier: Modifier, align: TextAlign? = null) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text("Match your browser code", Modifier.fillMaxWidth(), color = Muted, fontSize = 12.sp, textAlign = align)
+        Text(stringResource(R.string.ui_match_your_browser_code), Modifier.fillMaxWidth(), color = Muted, fontSize = 12.sp, textAlign = align)
         VerificationCode(request.number, Modifier.fillMaxWidth(), align)
     }
 }

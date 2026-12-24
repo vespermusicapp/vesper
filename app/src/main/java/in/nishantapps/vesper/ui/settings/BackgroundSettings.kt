@@ -1,4 +1,8 @@
 package `in`.nishantapps.vesper.ui.settings
+
+import androidx.compose.ui.res.stringResource
+
+import `in`.nishantapps.vesper.R
 import `in`.nishantapps.vesper.ui.localization.uiText
 
 
@@ -47,7 +51,7 @@ internal fun BackgroundSettings(initial:BackgroundPreferences,pigment:FluidPigme
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
         .padding(horizontal=16.dp).padding(bottom=20.dp),
         verticalArrangement=Arrangement.spacedBy(12.dp)) {
-        Text(uiText("Background"),color=Ink,fontSize=24.sp,fontWeight=FontWeight.Medium)
+        Text(stringResource(R.string.ui_background),color=Ink,fontSize=24.sp,fontWeight=FontWeight.Medium)
         Box(Modifier.fillMaxWidth().height(108.dp).clip(RoundedCornerShape(18.dp))) {
             BackgroundPalette(preview,draft.angle,Modifier.matchParentSize())
             Row(Modifier.align(Alignment.BottomCenter).padding(10.dp).glass(18).padding(9.dp),
@@ -60,12 +64,12 @@ internal fun BackgroundSettings(initial:BackgroundPreferences,pigment:FluidPigme
         }
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Full glass refraction",color=Ink,fontSize=15.sp)
-                Text("Original live backdrop blur and lens. Higher GPU usage.",color=Muted,fontSize=12.sp)
+                Text(stringResource(R.string.ui_full_glass_refraction),color=Ink,fontSize=15.sp)
+                Text(stringResource(R.string.ui_original_live_backdrop_blur_and_lens_higher_gpu_usage),color=Muted,fontSize=12.sp)
             }
             Switch(draft.fullRefraction,{draft=draft.copy(fullRefraction=it)})
         }
-        Text("Color preview",color=Muted,fontSize=11.sp)
+        Text(stringResource(R.string.ui_color_preview),color=Muted,fontSize=11.sp)
         Column(verticalArrangement=Arrangement.spacedBy(6.dp)) {
             BackgroundMode.entries.forEach { mode ->
                 val selected=draft.mode==mode
@@ -85,20 +89,20 @@ internal fun BackgroundSettings(initial:BackgroundPreferences,pigment:FluidPigme
                         Text(mode.label,color=if(selected)Accent else Ink,fontSize=15.sp,fontWeight=FontWeight.Medium)
                         Text(mode.description,color=Muted,fontSize=11.sp,lineHeight=15.sp)
                     }
-                    if(selected)Icon(RecordIcons.Done,"Selected",Modifier.size(22.dp),tint=Accent)
+                    if(selected)Icon(RecordIcons.Done,stringResource(R.string.ui_selected),Modifier.size(22.dp),tint=Accent)
                 }
             }
         }
         if(draft.mode==BackgroundMode.SOLID) {
-            Text("Solid color",color=Ink,fontSize=17.sp,fontWeight=FontWeight.Medium)
+            Text(stringResource(R.string.ui_solid_color),color=Ink,fontSize=17.sp,fontWeight=FontWeight.Medium)
             BackgroundColorEditor(draft.solid) { draft=draft.copy(solid=it) }
         }
         if(draft.mode==BackgroundMode.GRADIENT) {
             val index=selectedStop.coerceIn(0,draft.gradient.lastIndex)
             val colors=draft.gradient
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                Text("Gradient colors · ${colors.size}",Modifier.weight(1f),color=Ink,fontSize=17.sp,fontWeight=FontWeight.Medium)
-                GlassIcon(RecordIcons.AddWidget,"Add gradient color",size=38) {
+                Text(stringResource(R.string.ui_gradient_colors_value , (colors.size).toString()),Modifier.weight(1f),color=Ink,fontSize=17.sp,fontWeight=FontWeight.Medium)
+                GlassIcon(RecordIcons.AddWidget,stringResource(R.string.ui_add_gradient_color),size=38) {
                     draft=draft.copy(gradient=colors.toMutableList().apply { add(index+1,colors[index]) })
                     selectedStop=index+1
                 }
@@ -120,24 +124,24 @@ internal fun BackgroundSettings(initial:BackgroundPreferences,pigment:FluidPigme
             }
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,
                 horizontalArrangement=Arrangement.SpaceBetween) {
-                Text("Color ${index+1}",color=Muted,fontSize=12.sp)
+                Text(stringResource(R.string.ui_color_value , (index+1).toString()),color=Muted,fontSize=12.sp)
                 Row(verticalAlignment=Alignment.CenterVertically) {
                     GlassActionButton(enabled=index>0,onClick={
                         val reordered=colors.toMutableList()
                         java.util.Collections.swap(reordered,index,index-1)
                         draft=draft.copy(gradient=reordered)
                         selectedStop=index-1
-                    }){Text("Left")}
+                    }){Text(stringResource(R.string.ui_left))}
                     GlassActionButton(enabled=index<colors.lastIndex,onClick={
                         val reordered=colors.toMutableList()
                         java.util.Collections.swap(reordered,index,index+1)
                         draft=draft.copy(gradient=reordered)
                         selectedStop=index+1
-                    }){Text("Right")}
+                    }){Text(stringResource(R.string.ui_right))}
                     GlassActionButton(enabled=colors.size>2,onClick={
                         draft=draft.copy(gradient=colors.toMutableList().apply { removeAt(index) })
                         selectedStop=index.coerceAtMost(draft.gradient.lastIndex)
-                    }){Text("Remove")}
+                    }){Text(stringResource(R.string.ui_remove))}
                 }
             }
             key(index) {
@@ -146,17 +150,17 @@ internal fun BackgroundSettings(initial:BackgroundPreferences,pigment:FluidPigme
                 }
             }
             Row(verticalAlignment=Alignment.CenterVertically) {
-                Text("Gradient angle",Modifier.weight(1f),color=Ink,fontSize=14.sp)
-                Text("${draft.angle}°",color=Accent,fontSize=13.sp)
+                Text(stringResource(R.string.ui_gradient_angle),Modifier.weight(1f),color=Ink,fontSize=14.sp)
+                Text(stringResource(R.string.ui_value , (draft.angle).toString()),color=Accent,fontSize=13.sp)
             }
             GlassSlider(draft.angle.toFloat(),{draft=draft.copy(angle=it.roundToInt())},valueRange=0f..360f)
         }
-        if(!draft.mode.fluid)Text("Light colors are gently darkened to keep text and controls readable.",
+        if(!draft.mode.fluid)Text(stringResource(R.string.ui_light_colors_are_gently_darkened_to_keep_text_and_controls_rea),
             color=Muted,fontSize=12.sp,lineHeight=17.sp)
         GlassActionButton(onClick={onApply(draft)},modifier=Modifier.fillMaxWidth()) {
             Icon(RecordIcons.Done,null,Modifier.size(20.dp),tint=Accent)
             Spacer(Modifier.width(8.dp))
-            Text("Apply background",color=Accent,fontWeight=FontWeight.Medium)
+            Text(stringResource(R.string.ui_apply_background),color=Accent,fontWeight=FontWeight.Medium)
         }
     }
 }
@@ -177,7 +181,7 @@ private fun BackgroundColorEditor(value:Int,onChange:(Int)->Unit) {
             GlassTextField(value=text,onValueChange={
                 text=it.take(7)
                 parseBackgroundHex(text)?.let(onChange)
-            },modifier=Modifier.weight(1f),label={Text("HEX color")},
+            },modifier=Modifier.weight(1f),label={Text(stringResource(R.string.ui_hex_color))},
                 singleLine=true,keyboardOptions=KeyboardOptions(imeAction=ImeAction.Done),
                 isError=parseBackgroundHex(text)==null)
         }

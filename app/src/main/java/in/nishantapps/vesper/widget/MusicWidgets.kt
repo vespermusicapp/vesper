@@ -1,5 +1,7 @@
 package `in`.nishantapps.vesper.widget
 
+import `in`.nishantapps.vesper.ui.localization.appText
+
 import `in`.nishantapps.vesper.MainActivity
 import `in`.nishantapps.vesper.R
 import `in`.nishantapps.vesper.core.model.*
@@ -41,7 +43,7 @@ internal data class WidgetTrack(val title:String,val artist:String,val art:Strin
     val position:Long,val duration:Long,val scope:String?,val id:String?,val album:String="",val advancing:Boolean=false) {
     val hasTrack get()=id!=null
     val progress get()=widgetProgress(position,duration)
-    companion object { val empty=WidgetTrack("Vesper","Choose a song",null,false,0,0,null,null) }
+    companion object { val empty get()=WidgetTrack(appText(R.string.app_name),appText(R.string.ui_choose_a_song),null,false,0,0,null,null) }
 }
 
 internal fun widgetProgress(position:Long,duration:Long):Int =
@@ -184,7 +186,7 @@ internal object WidgetUpdates {
         val remote=item?.mediaId?.startsWith("yt-track-")==true
         val account=if(remote)md?.extras?.getString("vesper.scope") else null
         live=if(item==null || (remote && account!=playbackScope(context)))WidgetTrack.empty
-        else WidgetTrack(md?.title?.toString().orEmpty().ifBlank{"Track"}.take(160),md?.artist?.toString().orEmpty().take(160),
+        else WidgetTrack(md?.title?.toString().orEmpty().ifBlank{appText(R.string.ui_track)}.take(160),md?.artist?.toString().orEmpty().take(160),
             md?.artworkUri?.toString(),!stopped && player.playWhenReady &&
                 (player.isPlaying || player.playbackState==Player.STATE_BUFFERING),
             player.currentPosition.coerceAtLeast(0),player.duration.takeIf{it>0} ?: (md?.extras?.getInt("vesper.seconds") ?: 0)*1000L,
@@ -305,8 +307,8 @@ internal object WidgetUpdates {
         lyricJob?.start()
     }
     private fun lyricFrame(track:WidgetTrack):LyricFrame {
-        if(!track.hasTrack)return LyricFrame(current="Choose a song")
-        if(cues.isEmpty())return LyricFrame(current=if(lyricJob?.isActive==true)"Loading lyrics…" else "Lyrics unavailable · tap to retry")
+        if(!track.hasTrack)return LyricFrame(current=appText(R.string.ui_choose_a_song))
+        if(cues.isEmpty())return LyricFrame(current=if(lyricJob?.isActive==true)appText(R.string.ui_loading_lyrics) else appText(R.string.ui_lyrics_unavailable_tap_to_retry))
         val index=activeSungCue(cues,track.position)
         val anchor=activePlaybackCue(cues,track.position)
         return LyricFrame(cues.getOrNull(if(index>=0)index-1 else anchor)?.text.orEmpty().take(240),
@@ -415,7 +417,7 @@ internal object WidgetUpdates {
         }
         rv.setImageViewResource(R.id.widget_play,if(track.playing)R.drawable.widget_pause else R.drawable.widget_play)
         rv.setInt(R.id.widget_play,"setColorFilter",art?.accent ?: Color.WHITE)
-        rv.setContentDescription(R.id.widget_play,if(track.playing)"Pause" else "Play")
+        rv.setContentDescription(R.id.widget_play,if(track.playing)appText(R.string.ui_pause) else appText(R.string.ui_play))
         rv.setOnClickPendingIntent(R.id.widget_root,open)
         rv.setOnClickPendingIntent(R.id.widget_title,open)
         button(R.id.widget_play,WidgetActionReceiver.TOGGLE,711)
@@ -465,9 +467,9 @@ internal object WidgetUpdates {
                     (appearance.size*.414f).coerceIn(10f,16f))
             rv.setInt(R.id.widget_lyrics_toggle,"setColorFilter",if(choice.lyrics)art?.accent ?: 0xffd8d8ec.toInt() else Color.WHITE)
             rv.setContentDescription(R.id.widget_lyrics_toggle,when(choice.mode){
-                WidgetLyricsMode.OFF->"Show lyrics"
-                WidgetLyricsMode.FOCUS->"Expand lyrics"
-                WidgetLyricsMode.FULL->"Hide lyrics"
+                WidgetLyricsMode.OFF->appText(R.string.ui_show_lyrics)
+                WidgetLyricsMode.FOCUS->appText(R.string.ui_expand_lyrics)
+                WidgetLyricsMode.FULL->appText(R.string.ui_hide_lyrics)
             })
             val intent=Intent(context,WidgetActionReceiver::class.java).setAction(WidgetActionReceiver.LYRICS)
                 .setData(android.net.Uri.parse("vesper-widget://lyrics/$id")).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,id)
