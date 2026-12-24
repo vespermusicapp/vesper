@@ -1,0 +1,2 @@
+Vesper 0.2.5.0
+Improved startup performance, animated launch branding, reduced animation allocations and better playback handoffs. Refined playback quality controls, frosted glass sheets and catalog search suggestions.

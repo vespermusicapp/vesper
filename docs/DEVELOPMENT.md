@@ -16,6 +16,19 @@ Android treats this as a new app rather than an update to the former package.
 Existing private preferences, account sessions, imported audio permissions, and
 history in the previous installation are not automatically migrated.
 
+## Verification and Fastlane
+
+Run `python3 scripts/check_localization.py` and
+`python3 -m unittest discover -s scripts -p 'test_*.py'` alongside
+`./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest`.
+All lint errors are fatal except incomplete translation coverage, which is
+reported as a warning because reviewed Crowdin locales fall back to English.
+The localization checker still rejects invalid and incompatible translations.
+
+Optional local Fastlane lanes and app listing metadata are documented in
+[fastlane/README.md](../fastlane/README.md). The existing GitHub Actions release
+workflow remains responsible for signing and publishing.
+
 ## Source organization
 
 Production Kotlin sources live under

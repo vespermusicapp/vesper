@@ -4,6 +4,7 @@ Use the [changelog](../CHANGELOG.md) as the canonical source of release notes.
 Before tagging a release:
 
 - Verify the version name and monotonically increasing Android version code.
+- Update Fastlane listing metadata and the changelog named for the Android version code.
 - Run `python3 -m unittest discover -s scripts -p 'test_*.py'`.
 - Run `./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleRelease`.
 - Review the resolved dependency graph and GitHub security alerts.
