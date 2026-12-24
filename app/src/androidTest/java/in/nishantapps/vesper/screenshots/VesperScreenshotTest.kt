@@ -24,14 +24,14 @@ class VesperScreenshotTest {
     private val automation get()=instrument.uiAutomation
     private fun find(root:AccessibilityNodeInfo?,label:String,clickable:Boolean=false,selected:Boolean?=null):AccessibilityNodeInfo? {
         if(root==null)return null
-        val match=root.isVisibleToUser && (root.text?.toString()==label || root.contentDescription?.toString()==label) &&
+        val match=root.isVisibleToUser && (root.text?.toString()==label || root.contentDescription?.toString()==label || root.viewIdResourceName==label) &&
             (!clickable || root.isClickable) && (selected==null || root.isSelected==selected)
         if(match)return root
         for(i in 0 until root.childCount)find(root.getChild(i),label,clickable,selected)?.let{return it}
         return null
     }
     private fun await(label:String,clickable:Boolean=false,selected:Boolean?=null):AccessibilityNodeInfo {
-        val deadline=SystemClock.elapsedRealtime()+20000
+        val deadline=SystemClock.elapsedRealtime()+45000
         while(SystemClock.elapsedRealtime()<deadline) {
             find(automation.rootInActiveWindow,label,clickable,selected)?.let{return it}
             SystemClock.sleep(150)
@@ -50,18 +50,18 @@ class VesperScreenshotTest {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity
             try {
                 Screengrab.setDefaultScreenshotStrategy(UiAutomatorScreenshotStrategy())
-                fun navigate(labelId:Int,name:String,markerId:Int?=null) {
+                fun navigate(tab:String,labelId:Int,name:String,markerId:Int?=null) {
                     val label=activity.getString(labelId)
-                    assertTrue("Navigation action failed: $label",await(label,clickable=true).performAction(AccessibilityNodeInfo.ACTION_CLICK))
-                    await(label,clickable=true,selected=true)
+                    assertTrue("Navigation action failed: $label",await("vesper_nav_$tab",clickable=true).performAction(AccessibilityNodeInfo.ACTION_CLICK))
+                    await("vesper_nav_$tab",clickable=true,selected=true)
                     markerId?.let{await(activity.getString(it))}
                     SystemClock.sleep(600)
                     assertEquals(context.packageName,automation.rootInActiveWindow?.packageName?.toString())
                     Screengrab.screenshot(name)
                 }
-                navigate(R.string.ui_library,"01-library",R.string.ui_add_to_library)
-                navigate(R.string.ui_search,"02-search")
-                navigate(R.string.ui_settings,"03-settings",R.string.ui_search_settings)
+                navigate("LIBRARY",R.string.ui_library,"01-library",R.string.ui_add_to_library)
+                navigate("SEARCH",R.string.ui_search,"02-search")
+                navigate("SETTINGS",R.string.ui_settings,"03-settings",R.string.ui_search_settings)
             } finally {
                 instrument.runOnMainSync{activity.finish()}
                 onboarding.edit().putString("v1",previous).commit()

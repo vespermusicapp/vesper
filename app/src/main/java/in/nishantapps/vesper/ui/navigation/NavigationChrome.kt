@@ -151,7 +151,7 @@ internal fun NavBar(m:RoomModel,route:Screen,modifier:Modifier=Modifier,backdrop
                     }
                     val target=if(mark!=null)Modifier.tourTarget(mark) else Modifier
                     val tabLabel=uiText(t.name.lowercase(java.util.Locale.ROOT).replaceFirstChar{it.uppercase(java.util.Locale.ROOT)})
-                    Box(Modifier.weight(1f).fillMaxHeight().then(target).semantics { selected=route==t;contentDescription=tabLabel }.adaptiveFocusOutline(22).clickable(role=Role.Tab){m.navigate(t)},contentAlignment=Alignment.Center) {
+                    Box(Modifier.weight(1f).fillMaxHeight().then(target).semantics { selected=route==t;contentDescription=tabLabel;testTagsAsResourceId=true;testTag="vesper_nav_${t.name}" }.adaptiveFocusOutline(22).clickable(role=Role.Tab){m.navigate(t)},contentAlignment=Alignment.Center) {
                         Icon(icons[i],null,tint=Ink.copy(alpha=if(route==t)1f else .82f))
                     }
                 }
