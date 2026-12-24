@@ -26,10 +26,12 @@ See [development notes](docs/DEVELOPMENT.md) for the project structure and debug
 
 ## Translations
 
-Vesper manages Android translations with [Crowdin](https://crowdin.com/) and the
+Vesper manages Android translations with the [Vesper Crowdin project](https://crowdin.com/project/vesper/) and the
 repository's [Crowdin configuration](crowdin.yml).
 
 ### Contributing a translation
+
+Open the [Vesper translation project](https://crowdin.com/project/vesper/) and select your language.
 
 - The English source of truth is [strings.xml](app/src/main/res/values/strings.xml).
   Currently registered target languages are Hindi (`hi`), Marathi (`mr`), and
