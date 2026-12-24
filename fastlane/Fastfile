@@ -89,7 +89,7 @@ platform :android do
   end
 
   desc "Build and verify ordinary debug and instrumentation APKs"
-  lane :debug do
+  lane :build_debug do
     check
     gradle(tasks: [":app:testDebugUnitTest", ":app:lintDebug", ":app:assembleDebug", ":app:assembleDebugAndroidTest"],
       flags: "#{gradle_flags} --continue", project_dir: ROOT)
@@ -99,7 +99,7 @@ platform :android do
 
   desc "The default CI gate: checks, unit tests, lint, signed debug APK and test APK"
   lane :ci do
-    debug
+    build_debug
   end
 
   desc "Run the full isolated instrumentation suite on a disposable emulator"

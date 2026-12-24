@@ -14,7 +14,7 @@ bundle exec fastlane android ci
 | `check` | Validate localization, Python tooling, release notes and listing metadata |
 | `test` | Run all JVM tests and Android lint |
 | `auto_test` | Run targeted Android Auto unit tests |
-| `debug` / `ci` | Check, test, lint, build debug and instrumentation APKs; verify package, version and debug signature; write SHA-256 |
+| `build_debug` / `ci` | Check, test, lint, build debug and instrumentation APKs; verify package, version and debug signature; write SHA-256 |
 | `device_test` | Run deep Android instrumentation on a disposable emulator using the isolated `.cachecheck` package |
 | `screenshots` | Run real native UI navigation with Screengrab; capture and validate the Library, Search and Settings screens |
 | `deep_test` | Combine device tests and screenshots |
