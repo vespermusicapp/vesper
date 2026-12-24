@@ -208,6 +208,17 @@ Whether you're a listener, developer, designer or someone with a great idea, the
 
 Every star, suggestion and contribution helps the project grow.
 
+### Translate Vesper
+
+Help make Vesper available in your language. Vesper uses [Crowdin](https://crowdin.com/) to manage community translations and review them before importing them into the Android app.
+
+English is the source language. Hindi (हिन्दी), Marathi (मराठी) and Spanish (Español) are currently supported with partial translations and English fallback. You can change the app language in **Settings → App language**.
+
+- [Translation contribution guide](CONTRIBUTING.md#translations)
+- [Localization configuration](crowdin.yml) and [English string catalog](app/src/main/res/values/strings.xml)
+
+Reviewed translations are synchronized through dedicated pull requests, not written directly to the main branch.
+
 <div align="center">
 
 [![Star Vesper](https://img.shields.io/badge/Star_Vesper_on_GitHub-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/vespermusicapp/vesper)

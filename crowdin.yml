@@ -1,19 +1,19 @@
-"project_id_env": "CROWDIN_PROJECT_ID"
-"api_token_env": "CROWDIN_PERSONAL_TOKEN"
-"branch": "main"
-"base_path": "."
-"preserve_hierarchy": true
+# Credentials are supplied by the maintainer or GitHub Actions, never committed.
+project_id_env: CROWDIN_PROJECT_ID
+api_token_env: CROWDIN_PERSONAL_TOKEN
+base_path: .
+preserve_hierarchy: true
+# Only export locales that are registered in the Android language picker.
+export_languages: [hi, mr, es-ES]
 
-"files": [
-  {
-    "source": "/app/src/main/res/values/strings.xml",
-    "translation": "/app/src/main/res/values-%android_code%/%original_file_name%",
-    "languages_mapping": {
-      "android_code": {
-        "es": "es",
-        "hi": "hi",
-        "mr": "mr"
-      }
-    }
-  }
-]
+files:
+  - source: /app/src/main/res/values/strings.xml
+    translation: /app/src/main/res/values-%android_code%/%original_file_name%
+    type: android
+    # Retain previous translations for review when English wording changes.
+    update_option: update_as_unapproved
+    languages_mapping:
+      android_code:
+        es-ES: es
+        hi: hi
+        mr: mr
