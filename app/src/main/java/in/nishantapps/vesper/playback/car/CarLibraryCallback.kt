@@ -16,6 +16,7 @@ import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService.LibraryParams
 import androidx.media3.session.MediaLibraryService.MediaLibrarySession
 import androidx.media3.session.MediaSession
+import androidx.media3.session.SessionError
 import androidx.media3.session.SessionCommands
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
@@ -184,8 +185,8 @@ internal class CarLibraryCallback(context:Context):MediaLibrarySession.Callback,
         page:Int,pageSize:Int,params:LibraryParams?):ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = task {
         if(!mayBrowse(browser)) {
             if(parentId==EMPTY_ROOT)LibraryResult.ofItemList(emptyList(),params)
-            else LibraryResult.ofError(LibraryResult.RESULT_ERROR_PERMISSION_DENIED)
-        } else if(page<0 || pageSize<=0) LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE)
+            else LibraryResult.ofError(SessionError.ERROR_PERMISSION_DENIED)
+        } else if(page<0 || pageSize<=0) LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
         else {
             val items=if(parentId==CAR_ROOT)rootIds.map{folder(it)} else {
                 val tree=index()
@@ -193,7 +194,7 @@ internal class CarLibraryCallback(context:Context):MediaLibrarySession.Callback,
                     CAR_PLAYLISTS -> tree.playlistGroups.map(::groupItem)
                     else -> {
                         val group=tree.group(parentId)
-                            ?: return@task LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE)
+                            ?: return@task LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
                         val subgroups=tree.subgroups(parentId)
                         if(subgroups.isNotEmpty())subgroups.map(::groupItem)
                         else tree.entries(group).map(::browseItem)
@@ -206,15 +207,15 @@ internal class CarLibraryCallback(context:Context):MediaLibrarySession.Callback,
 
     override fun onGetItem(session:MediaLibrarySession,browser:MediaSession.ControllerInfo,
         mediaId:String):ListenableFuture<LibraryResult<MediaItem>> = task {
-        if(!mayBrowse(browser))return@task LibraryResult.ofError(LibraryResult.RESULT_ERROR_PERMISSION_DENIED)
+        if(!mayBrowse(browser))return@task LibraryResult.ofError(SessionError.ERROR_PERMISSION_DENIED)
         val item=if(mediaId==CAR_ROOT || mediaId in rootIds)folder(mediaId)
         else index().let{tree->tree.entry(mediaId)?.let(::browseItem) ?: tree.group(mediaId)?.let(::groupItem)}
-        item?.let{LibraryResult.ofItem(it,null)} ?: LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE)
+        item?.let{LibraryResult.ofItem(it,null)} ?: LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
     }
 
     override fun onSearch(session:MediaLibrarySession,browser:MediaSession.ControllerInfo,query:String,
         params:LibraryParams?):ListenableFuture<LibraryResult<Void>> = task {
-        if(!mayBrowse(browser))return@task LibraryResult.ofError(LibraryResult.RESULT_ERROR_PERMISSION_DENIED)
+        if(!mayBrowse(browser))return@task LibraryResult.ofError(SessionError.ERROR_PERMISSION_DENIED)
         val count=index().search(query).size
         session.notifySearchResultChanged(browser,query,count,params)
         LibraryResult.ofVoid(params)
@@ -222,8 +223,8 @@ internal class CarLibraryCallback(context:Context):MediaLibrarySession.Callback,
 
     override fun onGetSearchResult(session:MediaLibrarySession,browser:MediaSession.ControllerInfo,query:String,
         page:Int,pageSize:Int,params:LibraryParams?):ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = task {
-        if(!mayBrowse(browser))return@task LibraryResult.ofError(LibraryResult.RESULT_ERROR_PERMISSION_DENIED)
-        if(page<0 || pageSize<=0)return@task LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE)
+        if(!mayBrowse(browser))return@task LibraryResult.ofError(SessionError.ERROR_PERMISSION_DENIED)
+        if(page<0 || pageSize<=0)return@task LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
         LibraryResult.ofItemList(carPage(index().search(query),page,pageSize).map(::browseItem),params)
     }
 

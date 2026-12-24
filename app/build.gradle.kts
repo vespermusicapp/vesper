@@ -103,6 +103,7 @@ dependencies {
     implementation("androidx.palette:palette-ktx:1.0.0")
     implementation("org.brotli:dec:0.1.2")
     androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test:core:1.6.1")
     androidTestImplementation("tools.fastlane:screengrab:2.1.1")
     androidTestImplementation("junit:junit:4.13.2")
     testImplementation("junit:junit:4.13.2")
