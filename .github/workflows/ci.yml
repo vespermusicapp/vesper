@@ -52,7 +52,7 @@ jobs:
       - name: Set up Ruby and locked Fastlane
         uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
-          ruby-version: '3.3.8'
+          ruby-version: '3.3'
           bundler-cache: true
 
       - name: Cache Gradle dependencies
@@ -114,7 +114,7 @@ jobs:
       - name: Set up locked Fastlane
         uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
-          ruby-version: '3.3.8'
+          ruby-version: '3.3'
           bundler-cache: true
 
       - name: Set up Android SDK
