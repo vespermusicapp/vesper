@@ -21,3 +21,13 @@ keystore.properties
 signing.properties
 release-assets/
 *.patch
+
+# Fastlane local output and private store authentication
+.bundle/
+vendor/bundle/
+fastlane/report.xml
+fastlane/Preview.html
+fastlane/test_output/
+fastlane/.env*
+!fastlane/.env.example
+fastlane/service-account*.json

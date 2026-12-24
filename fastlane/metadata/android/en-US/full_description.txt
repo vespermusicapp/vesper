@@ -1,0 +1,13 @@
+Vesper is an open-source Android music player built for a personal listening experience.
+
+- Liquid Glass controls with artwork-inspired colors and customizable player layouts.
+- Local music playback, playlists, editable queues and listening history.
+- Synchronized lyrics when available, with adjustable typography and highlighting.
+- Gapless playback, crossfade, an equalizer and device-specific audio preferences.
+- Playback quality information, background playback, a sleep timer and home-screen widgets.
+- Native Android interface, customizable themes and no required Vesper account.
+
+Compatible online sources and optional integrations depend on service availability, permissions and device support. Use only music you are authorized to access. Vesper is independent and not endorsed by any music service.
+
+Source code: https://github.com/vespermusicapp/vesper
+Translations: https://crowdin.com/project/vesper/

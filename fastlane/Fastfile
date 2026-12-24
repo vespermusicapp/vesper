@@ -1,0 +1,27 @@
+default_platform(:android)
+
+platform :android do
+  desc "Run local unit tests and Android lint without publishing"
+  lane :test do
+    gradle(task: ":app:testDebugUnitTest")
+    gradle(task: ":app:lintDebug")
+  end
+
+  desc "Run the verification lane and assemble debug APKs"
+  lane :debug do
+    test
+    gradle(task: ":app:assembleDebug")
+    gradle(task: ":app:assembleDebugAndroidTest")
+  end
+
+  desc "Run verification and assemble a release APK locally (does not publish)"
+  lane :build_release do
+    test
+    gradle(task: ":app:assembleRelease")
+  end
+
+  desc "Run instrumentation tests on connected devices or emulators"
+  lane :device_test do
+    gradle(task: ":app:connectedDebugAndroidTest")
+  end
+end

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<lint>
+    <!-- Partial reviewed Crowdin translations use the English resource fallback. -->
+    <issue id="MissingTranslation" severity="warning" />
+</lint>

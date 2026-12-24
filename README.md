@@ -273,6 +273,7 @@ Extensions are temporarily disabled in ordinary debug and all release builds.
 | Resource | Description |
 | :--- | :--- |
 | [Changelog](CHANGELOG.md) | What's new in each release |
+| [Fastlane](fastlane/README.md) | Optional local verification, builds and store metadata |
 | [Android CI](https://github.com/vespermusicapp/vesper/actions/workflows/ci.yml) | Pull request and branch verification |
 | [Phase 1 roadmap](docs/phase-1/README.md) | Playback and reliability implementation tracker |
 | [Privacy policy](PRIVACY.md) | How Vesper handles your data |
