@@ -1,5 +1,11 @@
 package `in`.nishantapps.vesper.ui.onboarding
 
+import `in`.nishantapps.vesper.ui.localization.appText
+
+import androidx.compose.ui.res.stringResource
+
+import `in`.nishantapps.vesper.R
+
 import android.content.Context
 import android.os.Build
 import `in`.nishantapps.vesper.ui.components.*
@@ -29,20 +35,23 @@ internal enum class TourGroup { HOME, MINI, PLAYER }
 internal enum class TourTarget {
     SEARCH, LIBRARY, SETTINGS, MINI, PLAYER_MINIMIZE, PLAYER_LYRICS, PLAYER_QUEUE
 }
-internal data class TourStep(val target:TourTarget,val title:String,val detail:String)
+internal data class TourStep(val target:TourTarget,val titleRes:Int,val detailRes:Int) {
+    val title:String get()=appText(titleRes)
+    val detail:String get()=appText(detailRes)
+}
 internal fun tourSteps(group:TourGroup):List<TourStep> = when(group) {
     TourGroup.HOME->listOf(
-        TourStep(TourTarget.SEARCH,"Find your music","Search for songs, albums, artists and playlists."),
-        TourStep(TourTarget.LIBRARY,"Your music library","Find your saved songs, playlists, listening history and music on your device."),
-        TourStep(TourTarget.SETTINGS,"Make Vesper yours","Choose your background, player layout, lyrics style and playback controls in Settings.")
+        TourStep(TourTarget.SEARCH,R.string.ui_find_your_music,R.string.ui_search_for_songs_albums_artists_and_playlists),
+        TourStep(TourTarget.LIBRARY,R.string.ui_your_music_library,R.string.ui_find_your_saved_songs_playlists_listening_history_and_music_on),
+        TourStep(TourTarget.SETTINGS,R.string.ui_make_vesper_yours,R.string.ui_choose_your_background_player_layout_lyrics_style_and_playback)
     )
     TourGroup.MINI->listOf(
-        TourStep(TourTarget.MINI,"Music at your fingertips","Tap or swipe up to open the player. Swipe left or right to change songs; swipe down to stop playback and dismiss it. Gestures can be changed in Settings.")
+        TourStep(TourTarget.MINI,R.string.ui_music_at_your_fingertips,R.string.ui_tap_or_swipe_up_to_open_the_player_swipe_left_or_right_to_chan)
     )
     TourGroup.PLAYER->listOf(
-        TourStep(TourTarget.PLAYER_MINIMIZE,"A player that moves with you","Swipe down to return to the mini-player. Swipe left or right on the artwork or song details to change songs. Double-tap artwork to save or unsave a song."),
-        TourStep(TourTarget.PLAYER_LYRICS,"Follow the lyrics","Open lyrics and follow along when synchronized lyrics are available. Tap a timed line to seek."),
-        TourStep(TourTarget.PLAYER_QUEUE,"What's playing next","Open the queue to see upcoming songs, add music or change their order.")
+        TourStep(TourTarget.PLAYER_MINIMIZE,R.string.ui_a_player_that_moves_with_you,R.string.ui_swipe_down_to_return_to_the_mini_player_swipe_left_or_right_on),
+        TourStep(TourTarget.PLAYER_LYRICS,R.string.ui_follow_the_lyrics,R.string.ui_open_lyrics_and_follow_along_when_synchronized_lyrics_are_avai),
+        TourStep(TourTarget.PLAYER_QUEUE,R.string.ui_what_s_playing_next,R.string.ui_open_the_queue_to_see_upcoming_songs_add_music_or_change_their)
     )
 }
 
@@ -139,10 +148,10 @@ internal fun TourOverlay(controller:TourController,target:Rect) {
         Layout(content={
             Column(Modifier.widthIn(max=340.dp).background(Color(0xff25212c),RoundedCornerShape(24.dp))
                 .glass(24,1.25f).padding(18.dp)
-                .semantics{paneTitle="Vesper introduction";liveRegion=LiveRegionMode.Polite},
+                .semantics{paneTitle=appText(R.string.ui_vesper_introduction);liveRegion=LiveRegionMode.Polite},
                 verticalArrangement=Arrangement.spacedBy(10.dp)) {
-                Text(if(group==TourGroup.HOME)"Welcome to Vesper · ${controller.index+1}/$total"
-                    else if(group==TourGroup.MINI)"Mini-player tip" else "Player tips · ${controller.index+1}/$total",
+                Text(if(group==TourGroup.HOME)stringResource(R.string.ui_welcome_to_vesper_value_value , (controller.index+1).toString(), (total).toString())
+                    else if(group==TourGroup.MINI)stringResource(R.string.ui_mini_player_tip) else stringResource(R.string.ui_player_tips_value_value , (controller.index+1).toString(), (total).toString()),
                     color=Accent,fontSize=12.sp,fontWeight=FontWeight.Medium)
                 key(step.target) {
                     Column(Modifier.weight(1f,fill=false).verticalScroll(rememberScrollState()),
@@ -152,9 +161,9 @@ internal fun TourOverlay(controller:TourController,target:Rect) {
                     }
                 }
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-                    GlassActionButton(controller::skip,Modifier.weight(1f)){Text("Skip tour")}
+                    GlassActionButton(controller::skip,Modifier.weight(1f)){Text(stringResource(R.string.ui_skip_tour))}
                     GlassActionButton(controller::next,Modifier.weight(1f)){
-                        Text(if(controller.index==total-1)"Done" else "Next",color=Accent)
+                        Text(if(controller.index==total-1)stringResource(R.string.ui_done) else stringResource(R.string.ui_next),color=Accent)
                     }
                 }
             }

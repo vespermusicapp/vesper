@@ -1,5 +1,11 @@
 package `in`.nishantapps.vesper.ui.player
 
+import `in`.nishantapps.vesper.ui.localization.appText
+
+import androidx.compose.ui.res.stringResource
+
+import `in`.nishantapps.vesper.R
+
 import `in`.nishantapps.vesper.core.model.isRemoteTrack
 
 import `in`.nishantapps.vesper.core.state.*
@@ -119,19 +125,19 @@ internal fun PlayerLyrics(m:RoomModel, modifier:Modifier=Modifier,visible:Boolea
     if(videoCaption) {
         if(timed)CurrentLyricViewport(cues,rich,clock,modifier,appearance)
         else if(videoUnaligned && m.musicVideo.aligning)Box(modifier,contentAlignment=Alignment.Center) {
-            Text("Synchronizing video lyrics…",color=Muted,fontSize=12.sp,textAlign=TextAlign.Center)
+            Text(stringResource(R.string.ui_synchronizing_video_lyrics),color=Muted,fontSize=12.sp,textAlign=TextAlign.Center)
         }
         return
     }
     var offlineConfirm by remember(track.id){mutableStateOf(false)}
-    if(offlineConfirm)AlertDialog(onDismissRequest={offlineConfirm=false},title={Text("Keep lyrics offline?")},
-        text={Text("Save a private copy on this device only if you have permission to retain these lyrics.")},
-        confirmButton={TextButton(onClick={m.keepLyricsOffline(track.id);offlineConfirm=false}){Text("Save offline")}},
-        dismissButton={TextButton(onClick={offlineConfirm=false}){Text("Cancel")}})
+    if(offlineConfirm)AlertDialog(onDismissRequest={offlineConfirm=false},title={Text(stringResource(R.string.ui_keep_lyrics_offline))},
+        text={Text(stringResource(R.string.ui_save_a_private_copy_on_this_device_only_if_you_have_permission))},
+        confirmButton={TextButton(onClick={m.keepLyricsOffline(track.id);offlineConfirm=false}){Text(stringResource(R.string.ui_save_offline))}},
+        dismissButton={TextButton(onClick={offlineConfirm=false}){Text(stringResource(R.string.ui_cancel))}})
     val offlineControls:@Composable ()->Unit={
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-            GlassActionButton(onClick={offlineConfirm=true},modifier=Modifier.weight(1f)){Text("Keep offline")}
-            GlassActionButton(onClick={m.removeOfflineLyrics(track.id)},modifier=Modifier.weight(1f)){Text("Remove copy")}
+            GlassActionButton(onClick={offlineConfirm=true},modifier=Modifier.weight(1f)){Text(stringResource(R.string.ui_keep_offline))}
+            GlassActionButton(onClick={m.removeOfflineLyrics(track.id)},modifier=Modifier.weight(1f)){Text(stringResource(R.string.ui_remove_copy))}
         }
     }
     val context=LocalContext.current
@@ -148,7 +154,7 @@ internal fun PlayerLyrics(m:RoomModel, modifier:Modifier=Modifier,visible:Boolea
             else {append("\n");append("%d:%02d".format(start/60000,(start/1000)%60))}
         }
         runCatching{context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
-            .putExtra(Intent.EXTRA_TEXT,payload),"Share lyrics"))}
+            .putExtra(Intent.EXTRA_TEXT,payload),appText(R.string.ui_share_lyrics)))}
     }
     val loading=m.lyricsLoadingFor(track.id) || m.captionsLoadingFor(track.id) ||
         m.syncedLoadingFor(track.id) || m.wordLyricsLoadingFor(track.id)
@@ -167,16 +173,16 @@ internal fun PlayerLyrics(m:RoomModel, modifier:Modifier=Modifier,visible:Boolea
                 }
                 focused && text.isNotBlank() -> Column(Modifier.align(Alignment.Center).padding(16.dp),
                     horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                    Text(if(videoUnaligned && m.musicVideo.aligning)"Synchronizing video lyrics…" else "Lyrics are not synchronized",color=Ink,fontSize=22.sp,textAlign=TextAlign.Center,fontWeight=FontWeight.SemiBold)
-                    Text("Open full lyrics to read along.",color=Muted,fontSize=13.sp,textAlign=TextAlign.Center)
-                    GlassActionButton(onClick=onExpand){Text("View lyrics")}
+                    Text(if(videoUnaligned && m.musicVideo.aligning)stringResource(R.string.ui_synchronizing_video_lyrics) else stringResource(R.string.ui_lyrics_are_not_synchronized),color=Ink,fontSize=22.sp,textAlign=TextAlign.Center,fontWeight=FontWeight.SemiBold)
+                    Text(stringResource(R.string.ui_open_full_lyrics_to_read_along),color=Muted,fontSize=13.sp,textAlign=TextAlign.Center)
+                    GlassActionButton(onClick=onExpand){Text(stringResource(R.string.ui_view_lyrics))}
                 }
                 text.isNotBlank() -> {
                     val lines=remember(text) { text.lineSequence().map(String::trim).filter(String::isNotBlank).toList() }
                     LazyColumn(Modifier.fillMaxSize().lyricEdges(),contentPadding=PaddingValues(top=20.dp,bottom=36.dp),
                         verticalArrangement=Arrangement.spacedBy(19.dp)) {
                         if(videoUnaligned && originalCues.isNotEmpty())item {
-                            Text(if(m.musicVideo.aligning)"Synchronizing video lyrics…" else "Video timing could not be verified",
+                            Text(if(m.musicVideo.aligning)stringResource(R.string.ui_synchronizing_video_lyrics) else stringResource(R.string.ui_video_timing_could_not_be_verified),
                                 color=Muted,fontSize=13.sp,modifier=Modifier.fillMaxWidth(),textAlign=TextAlign.Center)
                         }
                         itemsIndexed(lines) { _,line ->
@@ -190,15 +196,15 @@ internal fun PlayerLyrics(m:RoomModel, modifier:Modifier=Modifier,visible:Boolea
                     verticalArrangement=Arrangement.spacedBy(12.dp)) {
                     if(loading) {
                         CircularProgressIndicator(Modifier.size(28.dp),color=Ink,strokeWidth=2.dp)
-                        Text("Loading lyrics…",color=Muted)
+                        Text(stringResource(R.string.ui_loading_lyrics),color=Muted)
                     } else {
                         if(!focused)Icon(RecordIcons.Lyrics,null,Modifier.size(38.dp),tint=Muted)
-                        Text("Lyrics unavailable",color=Ink,fontWeight=FontWeight.Medium)
+                        Text(stringResource(R.string.ui_lyrics_unavailable),color=Ink,fontWeight=FontWeight.Medium)
                         GlassActionButton(onClick={
                             m.loadWordLyrics(force=true)
                             if(track.isRemoteTrack) { m.loadRemotePlaybackContext(force=true);m.loadTranscript(force=true) }
                             else m.loadSyncedLyrics(force=true)
-                        }) { Text("Try again") }
+                        }) { Text(stringResource(R.string.ui_try_again)) }
                     }
                 }
             }
@@ -290,10 +296,10 @@ private fun TimedLyricViewport(cues:List<YouTubeTranscriptCue>,position:State<Lo
     var selection by remember(cues){mutableStateOf<Set<Int>>(emptySet())}
     var shareConfirm by remember{mutableStateOf(false)}
     fun toggle(index:Int){following=false;selection=if(index in selection)selection-index else selection+index}
-    if(shareConfirm)AlertDialog(onDismissRequest={shareConfirm=false},title={Text("Share selected lyrics")},
-        text={Text("Share a timestamp link, or include the selected text only if you have permission to share those lyrics.")},
-        confirmButton={TextButton(onClick={onShare(selection.sorted().mapNotNull(cues::getOrNull),true);shareConfirm=false;selection=emptySet()}){Text("I have permission")}},
-        dismissButton={TextButton(onClick={onShare(selection.sorted().mapNotNull(cues::getOrNull),false);shareConfirm=false;selection=emptySet()}){Text("Share link only")}})
+    if(shareConfirm)AlertDialog(onDismissRequest={shareConfirm=false},title={Text(stringResource(R.string.ui_share_selected_lyrics))},
+        text={Text(stringResource(R.string.ui_share_a_timestamp_link_or_include_the_selected_text_only_if_yo))},
+        confirmButton={TextButton(onClick={onShare(selection.sorted().mapNotNull(cues::getOrNull),true);shareConfirm=false;selection=emptySet()}){Text(stringResource(R.string.ui_i_have_permission))}},
+        dismissButton={TextButton(onClick={onShare(selection.sorted().mapNotNull(cues::getOrNull),false);shareConfirm=false;selection=emptySet()}){Text(stringResource(R.string.ui_share_link_only))}})
 
     val anchor by remember(cues,position) { derivedStateOf { activePlaybackCue(cues,position.value) } }
     val active by remember(cues,position) { derivedStateOf { activeSungCue(cues,position.value) } }
@@ -383,23 +389,23 @@ private fun TimedLyricViewport(cues:List<YouTubeTranscriptCue>,position:State<Lo
                 val uri=LocalUriHandler.current
                 Column(Modifier.fillMaxWidth().padding(vertical=8.dp)) {
                     if(rich.provider==LyricsSource.UNISON) {
-                        Text("Lyrics from Unison",color=Muted,fontSize=12.sp,
+                        Text(stringResource(R.string.ui_lyrics_from_unison),color=Muted,fontSize=12.sp,
                             modifier=Modifier.clickable { uri.openUri("https://unison.betterlyrics.org/song/"+rich.videoId) })
-                        Text("Submitted by "+rich.contributor,color=Muted,fontSize=12.sp,
+                        Text(stringResource(R.string.ui_submitted_by)+rich.contributor,color=Muted,fontSize=12.sp,
                             modifier=Modifier.clickable { uri.openUri("https://unison.betterlyrics.org/curator/"+rich.contributorId) })
-                    } else Text("Lyrics from "+rich.provider.label+(rich.upstream?.let { " · "+it } ?: ""),color=Muted,fontSize=12.sp)
+                    } else Text(stringResource(R.string.ui_lyrics_from)+rich.provider.label+(rich.upstream?.let { " · "+it } ?: ""),color=Muted,fontSize=12.sp)
                     Spacer(Modifier.height(12.dp));offlineControls()
                 }
             }
         }
         AnimatedVisibility(selection.isNotEmpty(),Modifier.align(Alignment.BottomCenter).padding(bottom=8.dp),enter=fadeIn(),exit=fadeOut()) {
             Row(Modifier.glass(22).padding(6.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                GlassActionButton(onClick={selection=emptySet();following=true}){Text("Cancel")}
-                GlassActionButton(onClick={shareConfirm=true}){Text("Share ${selection.size}")}
+                GlassActionButton(onClick={selection=emptySet();following=true}){Text(stringResource(R.string.ui_cancel))}
+                GlassActionButton(onClick={shareConfirm=true}){Text(stringResource(R.string.ui_share_value , (selection.size).toString()))}
             }
         }
         AnimatedVisibility(!following && selection.isEmpty(),Modifier.align(Alignment.BottomCenter).padding(bottom=8.dp),enter=fadeIn(),exit=fadeOut()) {
-            GlassActionButton(onClick={following=true}) { Text("Resume following",color=Ink) }
+            GlassActionButton(onClick={following=true}) { Text(stringResource(R.string.ui_resume_following),color=Ink) }
         }
     }
 }

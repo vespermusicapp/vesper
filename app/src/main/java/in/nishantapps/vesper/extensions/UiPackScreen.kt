@@ -1,5 +1,12 @@
 package `in`.nishantapps.vesper.extensions
 
+import `in`.nishantapps.vesper.core.model.FeatureFlags
+import `in`.nishantapps.vesper.ui.localization.appText
+
+import androidx.compose.ui.res.stringResource
+
+import `in`.nishantapps.vesper.R
+
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -116,6 +123,7 @@ private class UiScope(
 internal fun UiPackScreen(
     pack: UiPack, route: UiRoute, model: RoomModel, top: Dp, bottom: Dp
 ) {
+    if (!FeatureFlags.EXTENSIONS) return
     val screen = pack.screens.getValue(route)
     val sources = screen.children.filterIsInstance<UiNode.ListRows>().map { it.source }.toSet()
     val maySearch = "search" in pack.permissions
@@ -190,9 +198,9 @@ internal fun UiPackScreen(
         query = input,
         status = when {
             submitted.isBlank() -> ""
-            searchMatches && model.remoteSearchLoading -> "Searching…"
-            searchMatches && model.remoteSearchError != null && searchRows.isEmpty() -> "Search unavailable"
-            searchRows.isEmpty() && (searchMatches || !model.includesYouTube) -> "No matching results"
+            searchMatches && model.remoteSearchLoading -> stringResource(R.string.ui_searching)
+            searchMatches && model.remoteSearchError != null && searchRows.isEmpty() -> stringResource(R.string.ui_search_unavailable)
+            searchRows.isEmpty() && (searchMatches || !model.includesYouTube) -> stringResource(R.string.ui_no_matching_results)
             else -> ""
         },
         edit = { input = it.take(200) },
@@ -218,12 +226,12 @@ internal fun UiPackScreen(
         horizontalAlignment = if (screen.centered) Alignment.CenterHorizontally else Alignment.Start
     ) {
         if (route == UiRoute.PLAYER) item(key = "back") {
-            if (screen.glow == null) TextButton(onClick = { model.back() }) { Text("Back") }
+            if (screen.glow == null) TextButton(onClick = { model.back() }) { Text(stringResource(R.string.ui_back)) }
             else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { model.back() }, modifier = Modifier.uiGlass(CircleShape)) {
-                    Icon(RecordIcons.Back, "Back", tint = Color.White)
+                    Icon(RecordIcons.Back, stringResource(R.string.ui_back), tint = Color.White)
                 }
-                Text("Now playing", Modifier.weight(1f), color = Color.White,
+                Text(stringResource(R.string.ui_now_playing), Modifier.weight(1f), color = Color.White,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 Spacer(Modifier.width(48.dp))
             }
@@ -309,7 +317,7 @@ private fun UiPackNode(node: UiNode, scope: UiScope, row: UiRow?, placement: Mod
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(search.query, search.edit, modifier = Modifier.weight(1f),
                     singleLine = true, label = { Text(node.label) })
-                Button(onClick = search.submit, enabled = search.query.isNotBlank()) { Text("Search") }
+                Button(onClick = search.submit, enabled = search.query.isNotBlank()) { Text(stringResource(R.string.ui_search)) }
             }
         }
         is UiNode.Seek -> scope.playback?.let {
@@ -401,7 +409,7 @@ private fun PackSeekArc(playback: UiPlayback) {
             }
         }
     Canvas(Modifier.fillMaxWidth().height(86.dp).then(modifier).semantics {
-        contentDescription = "Playback position"
+        contentDescription = appText(R.string.ui_playback_position)
         progressBarRangeInfo = ProgressBarRangeInfo(playback.progress, 0f..1f)
         if (playback.canSeek) setProgress { onSeek(it.coerceIn(0f, 1f)); true } else disabled()
     }) {

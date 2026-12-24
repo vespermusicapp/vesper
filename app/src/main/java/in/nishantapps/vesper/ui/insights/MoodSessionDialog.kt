@@ -1,5 +1,11 @@
 package `in`.nishantapps.vesper.ui.insights
 
+import `in`.nishantapps.vesper.ui.localization.uiText
+
+import androidx.compose.ui.res.stringResource
+
+import `in`.nishantapps.vesper.R
+
 import `in`.nishantapps.vesper.core.state.RoomModel
 import `in`.nishantapps.vesper.core.model.*
 import `in`.nishantapps.vesper.playback.insights.*
@@ -45,38 +51,38 @@ internal fun MoodSessionDialog(m:RoomModel,mood:SessionMood,onDismiss:()->Unit) 
             Column(Modifier.fillMaxWidth().heightIn(max=580.dp).padding(18.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment=Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(mood.label+" session",fontSize=25.sp,fontWeight=FontWeight.SemiBold,color=Color(mood.color))
-                        Text(mood.description,color=Muted,fontSize=12.sp)
+                        Text(uiText(mood.label)+stringResource(R.string.ui_session),fontSize=25.sp,fontWeight=FontWeight.SemiBold,color=Color(mood.color))
+                        Text(uiText(mood.description),color=Muted,fontSize=12.sp)
                     }
-                    GlassIcon(RecordIcons.Close,"Close",size=36,onClick=onDismiss)
+                    GlassIcon(RecordIcons.Close,stringResource(R.string.ui_close),size=36,onClick=onDismiss)
                 }
-                Text("Target playlist length",color=Ink,fontSize=14.sp)
+                Text(stringResource(R.string.ui_target_playlist_length),color=Ink,fontSize=14.sp)
                 Row(horizontalArrangement=Arrangement.spacedBy(7.dp)) {
                     listOf(15,30,60).forEach{length->FilterChip(selected=minutes==length,enabled=!loading,
-                        onClick={minutes=length;result=null},label={Text("$length min")})}
+                        onClick={minutes=length;result=null},label={Text(stringResource(R.string.ui_value_min , (length).toString()))})}
                 }
                 Row(verticalAlignment=Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Fetch online mood picks",color=Ink,fontSize=14.sp)
-                        Text("Adds tracks from matching provider categories.",color=Muted,fontSize=11.sp)
+                        Text(stringResource(R.string.ui_fetch_online_mood_picks),color=Ink,fontSize=14.sp)
+                        Text(stringResource(R.string.ui_adds_tracks_from_matching_provider_categories),color=Muted,fontSize=11.sp)
                     }
                     Switch(checked=online,onCheckedChange={online=it;result=null},enabled=!loading)
                 }
                 GlassActionButton(onClick={generate()},enabled=!loading,modifier=Modifier.fillMaxWidth()) {
-                    Text(if(loading)"Finding matching music…" else if(result!=null)"Regenerate session" else "Build session")
+                    Text(if(loading)stringResource(R.string.ui_finding_matching_music) else if(result!=null)stringResource(R.string.ui_regenerate_session) else stringResource(R.string.ui_build_session))
                 }
                 if(loading)LinearProgressIndicator(Modifier.fillMaxWidth(),color=Accent)
-                if(error)Text("Couldn't create the session. Try again.",color=Muted,fontSize=13.sp)
+                if(error)Text(stringResource(R.string.ui_couldn_t_create_the_session_try_again),color=Muted,fontSize=13.sp)
                 result?.let { session ->
                     val record=session.record
-                    if(record.tracks.isEmpty())Text("No matching tracks fit this session yet. Tag songs in their menus, try a longer session, or enable online picks.",color=Muted,fontSize=13.sp)
+                    if(record.tracks.isEmpty())Text(stringResource(R.string.ui_no_matching_tracks_fit_this_session_yet_tag_songs_in_their_men),color=Muted,fontSize=13.sp)
                     else {
-                        Text("${record.tracks.size} songs · "+(if(session.hasUnknownDuration)"~" else "")+
-                            "${(session.estimatedSeconds+30)/60} min · ${session.providerTracks} online mood picks",color=Muted,fontSize=12.sp)
-                        if(session.hasUnknownDuration)Text("Unknown song lengths are estimated at 3 minutes.",color=Muted,fontSize=11.sp)
+                        Text(stringResource(R.string.ui_value_songs , (record.tracks.size).toString())+(if(session.hasUnknownDuration)"~" else "")+
+                            stringResource(R.string.ui_value_min_value_online_mood_picks , ((session.estimatedSeconds+30)/60).toString(), (session.providerTracks).toString()),color=Muted,fontSize=12.sp)
+                        if(session.hasUnknownDuration)Text(stringResource(R.string.ui_unknown_song_lengths_are_estimated_at_3_minutes),color=Muted,fontSize=11.sp)
                         Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                            GlassActionButton(onClick={onDismiss();m.play(record)},modifier=Modifier.weight(1f)){Text("Play")}
-                            GlassActionButton(onClick={m.saveMix(record)},modifier=Modifier.weight(1f)){Text("Save playlist")}
+                            GlassActionButton(onClick={onDismiss();m.play(record)},modifier=Modifier.weight(1f)){Text(stringResource(R.string.ui_play))}
+                            GlassActionButton(onClick={m.saveMix(record)},modifier=Modifier.weight(1f)){Text(stringResource(R.string.ui_save_playlist))}
                         }
                         LazyColumn(Modifier.weight(1f,fill=false)) {
                             itemsIndexed(record.tracks,key={_,t->t.id}) { index,t ->
@@ -93,7 +99,7 @@ internal fun MoodSessionDialog(m:RoomModel,mood:SessionMood,onDismiss:()->Unit) 
                         }
                     }
                 }
-                if(result==null && !loading)Text("Your saved tags and recent history rank songs locally.",color=Muted,fontSize=11.sp)
+                if(result==null && !loading)Text(stringResource(R.string.ui_your_saved_tags_and_recent_history_rank_songs_locally),color=Muted,fontSize=11.sp)
             }
         }
     }

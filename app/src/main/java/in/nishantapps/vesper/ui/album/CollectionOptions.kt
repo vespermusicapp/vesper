@@ -1,5 +1,9 @@
 package `in`.nishantapps.vesper.ui.album
 
+import androidx.compose.ui.res.stringResource
+
+import `in`.nishantapps.vesper.R
+
 import `in`.nishantapps.vesper.core.model.*
 import `in`.nishantapps.vesper.core.state.RoomModel
 import `in`.nishantapps.vesper.data.catalog.YouTubeKind
@@ -57,48 +61,48 @@ internal fun CollectionOptionsSheet(m:RoomModel,record:Record,sort:PlaylistSort,
                     lineHeight=24.sp,maxLines=2,overflow=TextOverflow.Ellipsis)
                 Text(collectionMetadata(record),color=Muted,fontSize=12.sp,maxLines=2,overflow=TextOverflow.Ellipsis)
             }
-            SongHeaderIcon(RecordIcons.Close,"Close options",Ink,onClose)
+            SongHeaderIcon(RecordIcons.Close,stringResource(R.string.ui_close_options),Ink,onClose)
         }
         HorizontalDivider(Modifier.padding(horizontal=20.dp),color=Ink.copy(alpha=.1f))
         Column(Modifier.weight(1f,fill=false).verticalScroll(rememberScrollState()).padding(horizontal=20.dp,vertical=5.dp)) {
             if(record.tracks.isNotEmpty()) {
-                SongAction(RecordIcons.ListView,"Sort: "+sort.collectionLabel(native),
+                SongAction(RecordIcons.ListView,stringResource(R.string.ui_sort)+sort.collectionLabel(native),
                     trailing={Icon(RecordIcons.Chevron,null,tint=Muted,modifier=Modifier.size(18.dp))}){onOpen("Collection sort")}
-                SongAction(RecordIcons.Search,if(playlist)"Find in playlist" else "Find in album"){onOpen("Find in collection")}
+                SongAction(RecordIcons.Search,if(playlist)stringResource(R.string.ui_find_in_playlist) else stringResource(R.string.ui_find_in_album)){onOpen("Find in collection")}
             }
-            if(mix!=null)SongAction(RecordIcons.Radio,"Start mix"){onClose();m.playRemoteEndpoint(mix)}
+            if(mix!=null)SongAction(RecordIcons.Radio,stringResource(R.string.ui_start_mix)){onClose();m.playRemoteEndpoint(mix)}
             if(record.tracks.isNotEmpty()) {
-                SongAction(RecordIcons.PlayNext,"Play next"){onClose();m.enqueueCollection(ordered,true)}
-                SongAction(RecordIcons.QueueAdd,"Add to queue"){onClose();m.enqueueCollection(ordered,false)}
+                SongAction(RecordIcons.PlayNext,stringResource(R.string.ui_play_next)){onClose();m.enqueueCollection(ordered,true)}
+                SongAction(RecordIcons.QueueAdd,stringResource(R.string.ui_add_to_queue)){onClose();m.enqueueCollection(ordered,false)}
             }
             if(!record.isGeneratedMix) {
-                SongAction(RecordIcons.Bookmark,if(m.isPinned(record))"Remove from speed dial" else "Pin to speed dial"){
+                SongAction(RecordIcons.Bookmark,if(m.isPinned(record))stringResource(R.string.ui_remove_from_speed_dial_3369c672f) else stringResource(R.string.ui_pin_to_speed_dial_103a50be7)){
                     onClose();m.toggleSpeedDial(record)
                 }
             }
             if(native) {
                 HorizontalDivider(Modifier.padding(vertical=6.dp),color=Ink.copy(alpha=.08f))
-                SongAction(RecordIcons.Add,"Add songs"){onOpen("Playlist songs")}
-                SongAction(RecordIcons.Queue,"Manage songs"){onOpen("Manage playlist songs")}
-                SongAction(RecordIcons.Settings,"Edit name and description"){onOpen("Edit playlist")}
-                SongAction(RecordIcons.Image,"Change cover artwork",action=onCover)
-                SongAction(RecordIcons.Share,"Export playlist"){onOpen("Export playlist")}
-                if(m.canRefreshPlaylist(record.id))SongAction(RecordIcons.Sync,"Sync new songs",enabled=!m.playlistSyncBusy){
+                SongAction(RecordIcons.Add,stringResource(R.string.ui_add_songs)){onOpen("Playlist songs")}
+                SongAction(RecordIcons.Queue,stringResource(R.string.ui_manage_songs)){onOpen("Manage playlist songs")}
+                SongAction(RecordIcons.Settings,stringResource(R.string.ui_edit_name_and_description)){onOpen("Edit playlist")}
+                SongAction(RecordIcons.Image,stringResource(R.string.ui_change_cover_artwork),action=onCover)
+                SongAction(RecordIcons.Share,stringResource(R.string.ui_export_playlist)){onOpen("Export playlist")}
+                if(m.canRefreshPlaylist(record.id))SongAction(RecordIcons.Sync,stringResource(R.string.ui_sync_new_songs),enabled=!m.playlistSyncBusy){
                     onClose();m.refreshLinkedPlaylist(record.id)
                 }
-                SongAction(RecordIcons.Close,"Delete playlist",destructive=true){onOpen("Delete playlist")}
+                SongAction(RecordIcons.Close,stringResource(R.string.ui_delete_playlist_3fef62169),destructive=true){onOpen("Delete playlist")}
             } else {
-                if(record.isGeneratedMix)SongAction(RecordIcons.PlaylistAdd,"Save as playlist"){onClose();m.saveMix(record)}
+                if(record.isGeneratedMix)SongAction(RecordIcons.PlaylistAdd,stringResource(R.string.ui_save_as_playlist)){onClose();m.saveMix(record)}
                 else {
                     SongAction(if(record.id in m.liked)RecordIcons.HeartFilled else RecordIcons.Heart,
-                        if(record.id in m.liked)"Remove from your shelf" else "Save to your shelf"){onClose();m.toggleLike(record)}
-                    if(record.remoteKind==YouTubeKind.PLAYLIST)SongAction(RecordIcons.Sync,"Sync to Vesper",enabled=!m.playlistSyncBusy){
+                        if(record.id in m.liked)stringResource(R.string.ui_remove_from_your_shelf) else stringResource(R.string.ui_save_to_your_shelf)){onClose();m.toggleLike(record)}
+                    if(record.remoteKind==YouTubeKind.PLAYLIST)SongAction(RecordIcons.Sync,stringResource(R.string.ui_sync_to_vesper),enabled=!m.playlistSyncBusy){
                         onClose();m.syncYoutubePlaylist(record)
                     }
                 }
             }
             HorizontalDivider(Modifier.padding(vertical=6.dp),color=Ink.copy(alpha=.08f))
-            SongAction(RecordIcons.Info,"Help and feedback"){onOpen("Feedback")}
+            SongAction(RecordIcons.Info,stringResource(R.string.ui_help_and_feedback)){onOpen("Feedback")}
         }
     }
 }
@@ -117,14 +121,14 @@ internal fun CollectionFindSheet(m:RoomModel,record:Record,sort:PlaylistSort,onC
     Column(Modifier.fillMaxWidth().heightIn(max=540.dp).padding(start=20.dp,end=20.dp,bottom=14.dp),
         verticalArrangement=Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment=Alignment.CenterVertically) {
-            Text("Find in collection",Modifier.weight(1f),color=Ink,fontSize=20.sp,fontWeight=FontWeight.SemiBold)
-            SongHeaderIcon(RecordIcons.Close,"Close search",Ink,onClose)
+            Text(stringResource(R.string.ui_find_in_collection),Modifier.weight(1f),color=Ink,fontSize=20.sp,fontWeight=FontWeight.SemiBold)
+            SongHeaderIcon(RecordIcons.Close,stringResource(R.string.ui_close_search),Ink,onClose)
         }
         GlassTextField(query,{query=it.take(200)},Modifier.fillMaxWidth(),singleLine=true,
-            placeholder={Text("Search songs")},leadingIcon={Icon(RecordIcons.Search,null)},
-            trailingIcon={if(query.isNotEmpty())IconButton(onClick={query=""}){Icon(RecordIcons.Close,"Clear search")}})
+            placeholder={Text(stringResource(R.string.ui_search_songs))},leadingIcon={Icon(RecordIcons.Search,null)},
+            trailingIcon={if(query.isNotEmpty())IconButton(onClick={query=""}){Icon(RecordIcons.Close,stringResource(R.string.ui_clear_search))}})
         if(matches.isEmpty())Box(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.Center) {
-            Text("No matching songs",color=Muted)
+            Text(stringResource(R.string.ui_no_matching_songs),color=Muted)
         } else LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
             items(matches,key={it.index}) { (index,track) ->
                 CollectionTrackRow(m,record,track,index,onPlay={onClose();m.play(ordered,index)})

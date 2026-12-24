@@ -1,4 +1,8 @@
 package `in`.nishantapps.vesper.ui.player
+
+import androidx.compose.ui.res.stringResource
+
+import `in`.nishantapps.vesper.R
 import `in`.nishantapps.vesper.ui.localization.uiText
 
 
@@ -44,6 +48,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
+import `in`.nishantapps.vesper.playback.video.VIDEO_REVEAL_MS
+import `in`.nishantapps.vesper.playback.video.videoRevealTarget
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
@@ -84,8 +91,14 @@ internal fun PlayerScreen(m:RoomModel,more:(String)->Unit,artHandoff:Modifier=Mo
     val layout=m.playerLayout
     val vinyl=layout==PlayerLayout.VINYL
     val immersive=layout==PlayerLayout.IMMERSIVE
-    val showVideo=m.musicVideo.isOpen && m.musicVideo.trackId==track.id
-    val wantsLyrics=(lyricsMode || immersive || showVideo) && active
+    val videoOpen=m.musicVideo.isOpen && m.musicVideo.trackId==track.id
+    val showVideo=embedded && videoOpen
+    val sameVisual=m.musicVideo.visualTrackId==track.id
+    val mountVideo=!embedded && sameVisual && m.musicVideo.visualPlayer!=null
+    val revealVideo=videoRevealTarget(videoOpen,m.musicVideo.firstFrameRendered,mountVideo)
+    val reveal by animateFloatAsState(if(revealVideo)1f else 0f,
+        tween(VIDEO_REVEAL_MS,easing=FastOutSlowInEasing),label="artwork video transition")
+    val wantsLyrics=(lyricsMode || immersive || videoOpen) && active
     LaunchedEffect(track.id,m.youtubeAccountRevision,wantsLyrics,active) {
         if(active && r.remoteKind!=null) {
             m.loadRemotePlaybackContext()
@@ -101,15 +114,9 @@ internal fun PlayerScreen(m:RoomModel,more:(String)->Unit,artHandoff:Modifier=Mo
         if(wantsLyrics && durationReady)m.loadWordLyrics()
         else if(active)m.cancelWordLyricsLookup()
     }
-    // Only the active player owns lyric lookup; an outgoing full-screen
-    // transition must not cancel an incoming embedded player's request.
-    if(showVideo && !embedded) {
-        MusicVideoPlayer(m,track.id,track.title,track.artist ?: r.artist,artwork=r,initialLyrics=true,
-            active=active,modalOpen=qualitySheetOpen,more=more,
-            onOptions={m.openSongMenu(record,track)},onMinimize={m.closeMusicVideo();onMinimize()})
-        return
-    }
-    BackHandler(lyricsMode && active && !qualitySheetOpen) { lyricsMode=false }
+    // Keep the audio layout mounted, including lyric scroll and artwork state.
+    // The full-canvas texture mounts behind it before the first visible frame.
+    BackHandler(lyricsMode && active && !qualitySheetOpen && !videoOpen) { lyricsMode=false }
     val transition=updateTransition(lyricsMode,label="artwork to lyrics")
     val progress by transition.animateFloat(transitionSpec={tween(460,easing=FastOutSlowInEasing)},label="player layout") { if(it)1f else 0f }
     val smoothState=rememberSmoothProgress(track.id,m)
@@ -165,7 +172,7 @@ internal fun PlayerScreen(m:RoomModel,more:(String)->Unit,artHandoff:Modifier=Mo
         if(active && !qualitySheetOpen){minimizing=true;onMinimize()}
     }
     val onGesture:(PlayerGesture)->Unit={ gesture ->
-        if(active && !qualitySheetOpen && m.currentRecord?.tracks?.getOrNull(m.trackIndex)?.id==track.id) {
+        if(active && !qualitySheetOpen && (!videoOpen || embedded) && m.currentRecord?.tracks?.getOrNull(m.trackIndex)?.id==track.id) {
             when(gesture) {
                 PlayerGesture.NEXT->changeSong(true)
                 PlayerGesture.PREVIOUS->changeSong(false)
@@ -177,13 +184,17 @@ internal fun PlayerScreen(m:RoomModel,more:(String)->Unit,artHandoff:Modifier=Mo
     }
 
     val responsive=LocalAdaptiveLayout.current
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize().graphicsLayer {
+        // Once the picture is fully revealed the still-mounted audio screen need not draw.
+        alpha=if(mountVideo && reveal>=.999f)0f else 1f
+    }) {
     val short=if(embedded)maxHeight<400.dp else maxHeight<480.dp || responsive.short
-    val horizontal=if(embedded)14.dp else if(responsive.compact)8.dp else 20.dp
+    val horizontal=if(embedded)14.dp else if(maxWidth<330.dp)16.dp else 22.dp
     val panelCompact=embedded && maxHeight<600.dp
     // Reserve a calm control rhythm on phones without sacrificing short-screen usability.
     val spacious=maxHeight>=620.dp && !responsive.short
-    val sectionGap=if(panelCompact)6.dp else if(spacious)16.dp else if(short)4.dp else 10.dp
+    val sectionGap=if(panelCompact)6.dp else if(spacious)12.dp else if(short)4.dp else 10.dp
     val bottomGap=if(embedded)20.dp else if(spacious)16.dp else 6.dp
     val scroll=rememberScrollState()
     val contentHeight=if(short)maxOf(maxHeight,if(embedded)400.dp else 480.dp) else maxHeight
@@ -199,17 +210,17 @@ internal fun PlayerScreen(m:RoomModel,more:(String)->Unit,artHandoff:Modifier=Mo
                 Box(Modifier.width(30.dp).height(3.dp).clip(RoundedCornerShape(2.dp))
                     .background(Ink.copy(alpha=.20f)))
             }
-            PlayerAction(if(lyricsMode)RecordIcons.Close else RecordIcons.Down,if(lyricsMode)"Close lyrics" else if(embedded)"Hide side player" else "Minimize player",
+            PlayerAction(if(lyricsMode)RecordIcons.Close else RecordIcons.Down,if(lyricsMode)stringResource(R.string.ui_close_lyrics) else if(embedded)stringResource(R.string.ui_hide_side_player) else stringResource(R.string.ui_minimize_player),
                 Modifier.align(Alignment.CenterStart).then(if(embedded)Modifier else Modifier.tourTarget(TourTarget.PLAYER_MINIMIZE))) {
                 if(lyricsMode) lyricsMode=false else minimize()
             }
             Row(Modifier.align(Alignment.CenterEnd),verticalAlignment=Alignment.CenterVertically) {
-                MusicVideoButton(m.musicVideo.phase,if(embedded)40 else 48) {
-                    if(embedded && m.musicVideo.phase==`in`.nishantapps.vesper.playback.video.MusicVideoPhase.CLOSED)m.showPlayer()
+                MusicVideoButton(m.musicVideo.phase,m.videoModeSelected,if(embedded)40 else 48) {
+                    if(embedded && !m.videoModeSelected)m.showPlayer()
                     m.toggleMusicVideo(displayedLyrics=lyricsMode || immersive)
                 }
-                if(embedded)PlayerAction(RecordIcons.Album,"Open full player",size=40,onClick=m::showPlayer)
-                PlayerAction(RecordIcons.More,"Song options",size=if(embedded)40 else 48) { m.openSongMenu(record,track) }
+                if(embedded)PlayerAction(RecordIcons.Album,stringResource(R.string.ui_open_full_player),size=40,onClick=m::showPlayer)
+                PlayerAction(RecordIcons.More,stringResource(R.string.ui_song_options),size=if(embedded)40 else 48) { m.openSongMenu(record,track) }
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -223,9 +234,9 @@ internal fun PlayerScreen(m:RoomModel,more:(String)->Unit,artHandoff:Modifier=Mo
                 onExpand={lyricsMode=true})
             Spacer(Modifier.height(8.dp))
         } else BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
-            val metadataHeight=92.dp.coerceAtMost(maxHeight*.34f)
-            val largeSize=minOf(420.dp,maxWidth,(maxHeight-metadataHeight-14.dp).coerceAtLeast(1.dp))
-            val smallSize=minOf(78.dp,maxWidth*.26f,(maxHeight*.32f).coerceAtLeast(1.dp))
+            val metadataHeight=90.dp.coerceAtMost(maxHeight*.34f)
+            val largeSize=minOf(420.dp,maxWidth,(maxHeight-metadataHeight-18.dp).coerceAtLeast(1.dp))
+            val smallSize=minOf(72.dp,maxWidth*.26f,(maxHeight*.32f).coerceAtLeast(1.dp))
             val smallRow=maxOf(smallSize,66.dp).coerceAtMost(maxHeight)
             fun between(a:Dp,b:Dp)=a+(b-a)*progress
             val artworkWidth=between(largeSize,smallSize)
@@ -254,10 +265,10 @@ internal fun PlayerScreen(m:RoomModel,more:(String)->Unit,artHandoff:Modifier=Mo
                     VinylSeekFace(item,m.playing && !showVideo && item.id==r.id,ringDraft ?: smoothState.value,ringDraft!=null,
                         ringRotation,onSeek={ value -> previewRing(value);commitRing(value) },enabled=m.duration>0 && !showVideo,artworkDecodeSize=largeSize*.40f)
                 } else {
-                    val corner=between(24.dp,13.dp)
+                    val corner=between(22.dp,12.dp)
                     val shape=RoundedCornerShape(corner)
                     Box(Modifier.fillMaxSize().shadow(8.dp*(1f-progress),shape,clip=false).clip(shape)) {
-                        Cover(item,Modifier.fillMaxSize(),description="Album artwork",decodeSize=largeSize)
+                        Cover(item,Modifier.fillMaxSize(),description=stringResource(R.string.ui_album_artwork),decodeSize=largeSize)
                     }
                 }
                 }
@@ -272,17 +283,17 @@ internal fun PlayerScreen(m:RoomModel,more:(String)->Unit,artHandoff:Modifier=Mo
                 Column(Modifier.weight(1f).playerGestureSurface(track.id,gestures,swipeDirections,onGesture,onDragMotion=reportMotion).padding(end=8.dp).then(metadataHandoff)) {
                     TrackTextExchange(track.id,track.title,r.artist,direction) { frameId,title,artist ->
                         Column {
-                            Text(title,color=Ink,fontSize=((if(embedded)23f else 27f)-(if(embedded)6f else 10f)*progress).sp,
-                                lineHeight=((if(embedded)27f else 31f)-(if(embedded)7f else 11f)*progress).sp,fontWeight=FontWeight.SemiBold,
+                            Text(title,color=Ink,fontSize=((if(embedded)23f else 26f)-(if(embedded)6f else 9f)*progress).sp,
+                                lineHeight=((if(embedded)27f else 30f)-(if(embedded)7f else 10f)*progress).sp,fontWeight=FontWeight.SemiBold,
                                 letterSpacing=(-.8f*(1f-progress)).sp,maxLines=if(progress<.1f && metadataHeight>=88.dp)2 else 1,overflow=TextOverflow.Ellipsis)
-                            Spacer(Modifier.height(6.dp*(1f-progress)))
+                            Spacer(Modifier.height(3.dp*(1f-progress)))
                             PlaybackArtistRow(artist,(15f-2f*progress).sp,audio?.takeIf { it.trackId==frameId },openQuality)
                         }
                     }
                 }
                 val song=SongMenuTarget(record,track).song
                 PlayerAction(if(song.id in m.liked)RecordIcons.HeartFilled else RecordIcons.Heart,
-                    if(song.id in m.liked)"Remove saved song" else "Save song",selected=song.id in m.liked){m.toggleLike(song)}
+                    if(song.id in m.liked)stringResource(R.string.ui_remove_saved_song) else stringResource(R.string.ui_save_song),selected=song.id in m.liked){m.toggleLike(song)}
             }
         }
         Column(Modifier.fillMaxWidth().then(if(immersive && !embedded)
@@ -294,7 +305,7 @@ internal fun PlayerScreen(m:RoomModel,more:(String)->Unit,artHandoff:Modifier=Mo
                     Box(Modifier.size(60.dp).playerGestureSurface(track.id,gestures,swipeDirections,onGesture,
                         doubleTap=true,onDragMotion=reportMotion)) {
                         TrackArtworkExchange(track.id,r,direction,false,Modifier.fillMaxSize().then(artHandoff),motionX) { item ->
-                            Cover(item,Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp)),description="Album artwork")
+                            Cover(item,Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp)),description=stringResource(R.string.ui_album_artwork))
                         }
                     }
                     Column(Modifier.weight(1f).playerGestureSurface(track.id,gestures,swipeDirections,onGesture,onDragMotion=reportMotion).padding(horizontal=12.dp).then(metadataHandoff),verticalArrangement=Arrangement.spacedBy(4.dp)) {
@@ -307,13 +318,13 @@ internal fun PlayerScreen(m:RoomModel,more:(String)->Unit,artHandoff:Modifier=Mo
                     }
                     val song=SongMenuTarget(record,track).song
                     PlayerAction(if(song.id in m.liked)RecordIcons.HeartFilled else RecordIcons.Heart,
-                        if(song.id in m.liked)"Remove saved song" else "Save song",selected=song.id in m.liked){m.toggleLike(song)}
+                        if(song.id in m.liked)stringResource(R.string.ui_remove_saved_song) else stringResource(R.string.ui_save_song),selected=song.id in m.liked){m.toggleLike(song)}
                 }
         }
         Spacer(Modifier.height(sectionGap))
         // Keep the original circular seek wheel for Vinyl; other layouts use a linear seek bar.
         if(!vinyl) {
-            SmoothPlayerSeek(track.id,m,smoothState,seek)
+            SmoothPlayerSeek(track.id,m,smoothState,seek,compact=true)
         } else Row(Modifier.fillMaxWidth().height(22.dp).padding(horizontal=4.dp),
             verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
             Text(time(ringDraft?.let{(it*m.duration).toLong()} ?: m.position),fontSize=11.sp,color=Muted)
@@ -322,11 +333,11 @@ internal fun PlayerScreen(m:RoomModel,more:(String)->Unit,artHandoff:Modifier=Mo
         if(m.remotePlaybackError!=null) {
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                 Text(m.remotePlaybackError.orEmpty(),Modifier.weight(1f),fontSize=11.sp,color=Accent,maxLines=1,overflow=TextOverflow.Ellipsis)
-                GlassActionButton(onClick=m::retryNativePlayback) { Text(uiText("Retry")) }
+                GlassActionButton(onClick=m::retryNativePlayback) { Text(stringResource(R.string.ui_retry)) }
             }
         }
         Spacer(Modifier.height(sectionGap))
-        BoxWithConstraints(Modifier.fillMaxWidth().height(if(embedded)64.dp else 76.dp)) {
+        BoxWithConstraints(Modifier.fillMaxWidth().height(if(embedded)64.dp else 72.dp)) {
             val compactControls=maxWidth<300.dp
             val sideSize=if(embedded && compactControls)40 else if(compactControls)44 else 48
             val playSize=if(embedded)58 else if(compactControls)62 else 70
@@ -334,28 +345,46 @@ internal fun PlayerScreen(m:RoomModel,more:(String)->Unit,artHandoff:Modifier=Mo
             Row(Modifier.fillMaxWidth().then(if(maxWidth<minimumWidth)Modifier.horizontalScroll(rememberScrollState()) else Modifier)
                 .widthIn(min=minimumWidth),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
                 ShuffleControl(m,sideSize)
-                PlayerAction(RecordIcons.Previous,"Previous",size=sideSize,glyph=28,onClick={changeSong(false,false)})
+                PlayerAction(RecordIcons.Previous,stringResource(R.string.ui_previous),size=sideSize,glyph=28,onClick={changeSong(false,false)})
                 GlassIcon(if(m.playing||m.buffering)RecordIcons.Pause else RecordIcons.Play,
-                    uiText(if(m.playing||m.buffering)"Pause" else "Play"),size=playSize,glyphSize=34,
+                    uiText(if(m.playing||m.buffering)stringResource(R.string.ui_pause) else stringResource(R.string.ui_play)),size=playSize,glyphSize=34,
                     selected=true,themed=true,animateGlyph=true,onClick=m::toggle)
-                PlayerAction(RecordIcons.Next,"Next",size=sideSize,glyph=28,onClick={changeSong(true)})
+                PlayerAction(RecordIcons.Next,stringResource(R.string.ui_next),size=sideSize,glyph=28,onClick={changeSong(true)})
                 PlayerAction(if(m.repeatOne)RecordIcons.RepeatOne else RecordIcons.Repeat,
-                    if(m.repeatOne)"Repeat one" else if(m.repeat)"Repeat all" else "Repeat off",
+                    if(m.repeatOne)stringResource(R.string.ui_repeat_one) else if(m.repeat)stringResource(R.string.ui_repeat_all) else stringResource(R.string.ui_repeat_off),
                     selected=m.repeat,size=sideSize,onClick=m::toggleRepeat)
             }
         }
         Spacer(Modifier.height(sectionGap))
-        Row(Modifier.fillMaxWidth().padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically,
-            horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,
+            horizontalArrangement=Arrangement.spacedBy(8.dp)) {
             if(!immersive) {
-                PlayerViewTab(RecordIcons.Album,"Player",!lyricsMode,Modifier.weight(1f)){lyricsMode=false}
+                PlayerViewTab(RecordIcons.Album,stringResource(R.string.ui_player),!lyricsMode,Modifier.weight(1f)){lyricsMode=false}
             }
-            PlayerViewTab(RecordIcons.Lyrics,"Lyrics",immersive || lyricsMode,Modifier.weight(1f).then(if(embedded)Modifier else Modifier.tourTarget(TourTarget.PLAYER_LYRICS))){lyricsMode=!lyricsMode}
-            PlayerViewTab(RecordIcons.Queue,"Queue",false,Modifier.weight(1f).then(if(embedded)Modifier else Modifier.tourTarget(TourTarget.PLAYER_QUEUE))){
+            PlayerViewTab(RecordIcons.Lyrics,stringResource(R.string.ui_lyrics),immersive || lyricsMode,Modifier.weight(1f).then(if(embedded)Modifier else Modifier.tourTarget(TourTarget.PLAYER_LYRICS))){lyricsMode=!lyricsMode}
+            PlayerViewTab(RecordIcons.Queue,stringResource(R.string.ui_queue),false,Modifier.weight(1f).then(if(embedded)Modifier else Modifier.tourTarget(TourTarget.PLAYER_QUEUE))){
                 m.loadRemotePlaybackContext();more("Queue")
             }
         }
         Spacer(Modifier.height(bottomGap))
+        }
+    }
+    }
+    if(mountVideo) {
+        val layer=if(revealVideo || reveal>.001f)1f else -1f
+        Box(Modifier.matchParentSize().zIndex(layer).graphicsLayer {
+            // Uniform scaling preserves video aspect; the rounded artwork-like reveal
+            // expands into the edge-to-edge video stage without a black intermediate screen.
+            alpha=reveal.coerceAtLeast(.001f)
+            val scale=.88f+.12f*reveal
+            scaleX=scale;scaleY=scale
+            transformOrigin=TransformOrigin(.5f,.38f)
+            shape=RoundedCornerShape((24f*(1f-reveal)).dp)
+            clip=reveal<.999f
+        }) {
+            MusicVideoPlayer(m,track.id,track.title,track.artist ?: r.artist,artwork=r,initialLyrics=true,
+                active=active,interactive=active && revealVideo,modalOpen=qualitySheetOpen,more=more,
+                onOptions={m.openSongMenu(record,track)},onMinimize=onMinimize)
         }
     }
     }
@@ -369,20 +398,20 @@ private fun ShuffleControl(m:RoomModel,size:Int) {
     val selected=mode!=ShuffleChoice.OFF
     Box {
         PlayerAction(RecordIcons.Shuffle,mode.label,size=size,selected=selected,onClick={expanded=true})
-        if(m.smartShuffle)Text("S",color=Accent,fontSize=9.sp,fontWeight=FontWeight.Bold,
+        if(m.smartShuffle)Text(stringResource(R.string.ui_s),color=Accent,fontSize=9.sp,fontWeight=FontWeight.Bold,
             modifier=Modifier.align(Alignment.TopEnd).padding(2.dp))
         DropdownMenu(expanded=expanded,onDismissRequest={expanded=false}) {
             ShuffleChoice.entries.forEach { choice ->
                 DropdownMenuItem(text={
                     Column {
-                        Text(choice.label,fontWeight=if(choice==mode)FontWeight.SemiBold else FontWeight.Normal)
-                        if(choice==ShuffleChoice.SMART)Text("Variety, favorites and recent listens",fontSize=11.sp,color=Muted)
-                        if(choice==ShuffleChoice.OFF && m.smartShuffle)Text("Keep the current queue order",fontSize=11.sp,color=Muted)
+                        Text(uiText(choice.label),fontWeight=if(choice==mode)FontWeight.SemiBold else FontWeight.Normal)
+                        if(choice==ShuffleChoice.SMART)Text(stringResource(R.string.ui_variety_favorites_and_recent_listens),fontSize=11.sp,color=Muted)
+                        if(choice==ShuffleChoice.OFF && m.smartShuffle)Text(stringResource(R.string.ui_keep_the_current_queue_order),fontSize=11.sp,color=Muted)
                     }
                 },enabled=!m.smartShuffleBusy,onClick={expanded=false;m.setShuffleChoice(choice)},
-                    trailingIcon={if(choice==mode)Icon(RecordIcons.Done,"Selected",tint=Accent)})
+                    trailingIcon={if(choice==mode)Icon(RecordIcons.Done,stringResource(R.string.ui_selected),tint=Accent)})
             }
-            if(m.smartShuffleBusy)DropdownMenuItem(text={Text("Arranging upcoming songs…")},enabled=false,onClick={})
+            if(m.smartShuffleBusy)DropdownMenuItem(text={Text(stringResource(R.string.ui_arranging_upcoming_songs))},enabled=false,onClick={})
         }
     }
 }

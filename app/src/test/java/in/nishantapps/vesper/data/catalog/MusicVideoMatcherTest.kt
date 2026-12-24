@@ -83,7 +83,10 @@ class MusicVideoMatcherTest {
         assertEquals("ownupload01", ranked.first().id)
         val local = song("Song", "<unknown>", 100)
         assertNull(local.ownVideoId)
-        assertEquals("Song official video", local.searchText)
+        assertEquals("Song official (music video)", local.searchText)
+        assertEquals("Song (music video)",local.alternateSearchText)
+        assertEquals("Midnight City M83 official (music video)",query.searchText)
+        assertEquals("Midnight City M83 (music video)",query.alternateSearchText)
     }
 
     @Test fun parsesSearchRows() {
@@ -107,5 +110,32 @@ class MusicVideoMatcherTest {
         assertEquals(links, decodeMusicVideoLinks(encodeMusicVideoLinks(links)))
         assertTrue(decodeMusicVideoLinks("not json\n{\"t\":\"a\",\"v\":\"bad\"}").isEmpty())
         assertTrue(decodeMusicVideoLinks(null).isEmpty())
+    }
+
+    @Test fun channelIdentityCanConfirmAnArtistAlias() {
+        val id = "UC" + "a".repeat(22)
+        val query = song("Home", "Artist Name", 210).copy(artistChannelIds=setOf(id))
+        val candidate = video("aaaaaaaaaaa", "Home (Official Video)", "ArtistVEVO", 224, verified=true)
+            .copy(channelId=id)
+        assertNotNull(musicVideoScore(query,candidate))
+        assertNull(musicVideoScore(query,candidate.copy(channelId="UC"+"b".repeat(22))))
+    }
+
+    @Test fun thumbnailWarningIsSoftAndDurationOutweighsViews() {
+        val query=song("Blinding Lights","The Weeknd",200)
+        val near=video("aaaaaaaaaaa","The Weeknd - Blinding Lights (Official Video)","The Weeknd",204,1_000L,artist=true)
+        val far=video("bbbbbbbbbbb","The Weeknd - Blinding Lights (Official Video)","The Weeknd",295,1_000_000_000L,artist=true)
+        assertEquals(near.id,rankMusicVideos(query,listOf(far,near)).first().id)
+        val other=near.copy(id="ccccccccccc")
+        assertEquals(other.id,rankMusicVideos(query,listOf(near,other),setOf(near.id)).first().id)
+        assertEquals(near.id,rankMusicVideos(query,listOf(near),setOf(near.id)).single().id)
+    }
+
+    @Test fun perceptualThumbnailHashChecksBothShapeAndColor() {
+        val pixels=IntArray(72) { i -> val v=(i%9)*25; (255 shl 24) or (v shl 16) or (v shl 8) or v }
+        val original=artworkSignature(pixels)
+        assertTrue(similarArtwork(original,artworkSignature(pixels.copyOf())))
+        assertFalse(similarArtwork(original,artworkSignature(pixels.reversedArray())))
+        assertFalse(similarArtwork(ArtworkSignature(0,220,0,0),ArtworkSignature(0,0,220,0)))
     }
 }

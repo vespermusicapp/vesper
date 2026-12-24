@@ -1,5 +1,12 @@
 package `in`.nishantapps.vesper.extensions
 
+import `in`.nishantapps.vesper.core.model.FeatureFlags
+import `in`.nishantapps.vesper.ui.localization.appText
+
+import androidx.compose.ui.res.stringResource
+
+import `in`.nishantapps.vesper.R
+
 import android.content.Context
 import android.net.Uri
 import android.util.AtomicFile
@@ -58,12 +65,14 @@ internal object UiPackStore {
     }
 
     suspend fun initialize(context: Context) = withContext(Dispatchers.IO) {
+        if (!FeatureFlags.EXTENSIONS) return@withContext
         mutex.withLock { load(context) }
     }
 
     private fun review(bytes: ByteArray) = ReviewedUiPack(UiPackCodec.decode(bytes), bytes)
 
     suspend fun preview(context: Context, uri: Uri?) = withContext(Dispatchers.IO) {
+        requireExtensionsEnabled()
         val bytes = if (uri == null) {
             context.assets.open("extensions/afterglow.zip").use { it.readUiPackBytes(UI_PACK_LIMIT) }
         } else {
@@ -76,6 +85,7 @@ internal object UiPackStore {
 
     private suspend fun change(context: Context, transform: (ReviewedUiPack?) -> ReviewedUiPack?) =
         withContext(Dispatchers.IO) {
+            requireExtensionsEnabled()
             mutex.withLock {
                 load(context)
                 val next = transform(current.value)
@@ -102,6 +112,7 @@ internal object UiPackStore {
 
 @Composable
 internal fun rememberUiPack(): ReviewedUiPack? {
+    if (!FeatureFlags.EXTENSIONS) return null
     val context = LocalContext.current.applicationContext
     LaunchedEffect(context) { UiPackStore.initialize(context) }
     val active by UiPackStore.state.collectAsState()
@@ -110,6 +121,7 @@ internal fun rememberUiPack(): ReviewedUiPack? {
 
 @Composable
 internal fun UiPackControls() {
+    if (!FeatureFlags.EXTENSIONS) return
     val context = LocalContext.current.applicationContext
     val installed = rememberUiPack()
     val scope = rememberCoroutineScope()
@@ -127,7 +139,7 @@ internal fun UiPackControls() {
                 throw cancelled
             } catch (failure: Exception) {
                 error = if (failure is IllegalArgumentException) failure.message
-                    else "Vesper could not read or save that UI pack."
+                    else appText(R.string.ui_vesper_could_not_read_or_save_that_ui_pack)
             } finally {
                 busy = false
             }
@@ -137,34 +149,34 @@ internal fun UiPackControls() {
         if (uri != null) run { pending = UiPackStore.preview(context, uri) }
     }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Screen extensions")
+        Text(stringResource(R.string.ui_screen_extensions))
         Row {
             TextButton(onClick = { pick.launch(arrayOf("application/zip", "application/octet-stream")) },
-                enabled = !busy && pending == null) { Text("Import UI ZIP") }
+                enabled = !busy && pending == null) { Text(stringResource(R.string.ui_import_ui_zip)) }
             TextButton(onClick = { run { pending = UiPackStore.preview(context, null) } },
-                enabled = !busy && pending == null) { Text("Try Afterglow") }
+                enabled = !busy && pending == null) { Text(stringResource(R.string.ui_try_afterglow)) }
         }
         pending?.let { candidate ->
-            Text(candidate.pack.name + " · " + candidate.pack.version)
-            Text("Screens: " + candidate.pack.screens.keys.joinToString { it.name.lowercase() })
+            Text(candidate.pack.name + stringResource(R.string.ui_symbol) + candidate.pack.version)
+            Text(stringResource(R.string.ui_screens) + candidate.pack.screens.keys.joinToString { it.name.lowercase() })
             candidate.pack.permissions.forEach { permission -> Text(uiPackPermissions.getValue(permission)) }
             Row {
-                TextButton(onClick = { pending = null }, enabled = !busy) { Text("Cancel") }
+                TextButton(onClick = { pending = null }, enabled = !busy) { Text(stringResource(R.string.ui_cancel)) }
                 TextButton(onClick = {
                     run {
                         UiPackStore.install(context, candidate)
                         pending = null
                     }
-                }, enabled = !busy) { Text(if (installed == null) "Approve and install" else "Approve and replace") }
+                }, enabled = !busy) { Text(if (installed == null) stringResource(R.string.ui_approve_and_install) else stringResource(R.string.ui_approve_and_replace)) }
             }
         }
         installed?.let { pack ->
-            Text(pack.pack.name + if (pack.enabled) " · Enabled" else " · Disabled")
+            Text(pack.pack.name + if (pack.enabled) stringResource(R.string.ui_enabled_80108a190) else stringResource(R.string.ui_disabled_86aa09019))
             Row {
                 TextButton(onClick = { run { UiPackStore.setEnabled(context, !pack.enabled) } },
-                    enabled = !busy && pending == null) { Text(if (pack.enabled) "Restore built-in screens" else "Enable") }
+                    enabled = !busy && pending == null) { Text(if (pack.enabled) stringResource(R.string.ui_restore_built_in_screens) else stringResource(R.string.ui_enable_c55665e99)) }
                 TextButton(onClick = { run { UiPackStore.remove(context) } },
-                    enabled = !busy && pending == null) { Text("Remove UI pack") }
+                    enabled = !busy && pending == null) { Text(stringResource(R.string.ui_remove_ui_pack)) }
             }
         }
         error?.let { Text(it) }

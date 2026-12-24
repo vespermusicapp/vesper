@@ -1,5 +1,9 @@
 package `in`.nishantapps.vesper.ui.player
 
+import androidx.compose.ui.res.stringResource
+
+import `in`.nishantapps.vesper.R
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
@@ -48,7 +52,7 @@ import kotlinx.coroutines.delay
 @Composable
 internal fun MusicVideoPlayer(
     m:RoomModel,trackId:String,title:String,artist:String,artwork:Record,initialLyrics:Boolean,
-    active:Boolean,modalOpen:Boolean,more:(String)->Unit,onOptions:()->Unit,onMinimize:()->Unit
+    active:Boolean,interactive:Boolean=active,modalOpen:Boolean,more:(String)->Unit,onOptions:()->Unit,onMinimize:()->Unit
 ) {
     var paneOpen by rememberSaveable(trackId){mutableStateOf(initialLyrics)}
     var controls by rememberSaveable(trackId){mutableStateOf(true)}
@@ -73,17 +77,16 @@ internal fun MusicVideoPlayer(
         paneOpen=!paneOpen
         touch()
     }
-    LaunchedEffect(controls,m.playing,m.buffering,interacting,lastInteraction,modalOpen,active) {
-        if(controls && m.playing && !m.buffering && !interacting && !modalOpen && active) {
+    LaunchedEffect(controls,m.playing,m.buffering,interacting,lastInteraction,modalOpen,interactive) {
+        if(controls && m.playing && !m.buffering && !interacting && !modalOpen && interactive) {
             delay(3500)
             controls=false
         }
     }
-    BackHandler(active && !modalOpen) {
-        if(paneOpen) {paneOpen=false;controls=true;touch()}
-        else m.closeMusicVideo()
+    BackHandler(interactive && !modalOpen) {
+        onMinimize()
     }
-    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black).then(if(interactive)Modifier.pointerInput(Unit) {
         // Observe touch without stealing scrolling or seek gestures from the overlay.
         awaitPointerEventScope {
             while(true) {
@@ -92,26 +95,26 @@ internal fun MusicVideoPlayer(
                 if(pressed!=interacting){interacting=pressed;touch()}
             }
         }
-    }) {
+    } else Modifier)) {
         val sideways=maxWidth>=560.dp && maxWidth>maxHeight*1.10f
         val panelWidth=(maxWidth*.45f).coerceIn(248.dp,480.dp)
         val panelHeight=(maxHeight*.49f).coerceAtLeast(120.dp).coerceAtMost(maxHeight*.62f)
         val density=LocalDensity.current
         val viewport=with(density){videoViewport(m.musicVideo.aspectRatio,maxWidth.toPx(),maxHeight.toPx())}
         val frame=viewport.clamp(VideoFraming(zoom,panX,panY))
-        MusicVideoStage(m,trackId,active,controls,paneOpen,frame,
+        MusicVideoStage(m,trackId,active,controls && interactive,paneOpen,frame,interactive=interactive,
             onFraming={updateFraming(it);touch()},onZooming={zooming=it;touch()},
             onToggleControls={controls=!controls;touch()},
             onSwipeLyrics={open->paneOpen=open;touch()})
         if(sideways) {
-            AnimatedVisibility(paneOpen,Modifier.align(Alignment.CenterEnd),
+            AnimatedVisibility(paneOpen && interactive,Modifier.align(Alignment.CenterEnd),
                 enter=slideInHorizontally(tween(360,easing=FastOutSlowInEasing)){it/4}+fadeIn(tween(300)),
                 exit=slideOutHorizontally(tween(320,easing=FastOutSlowInEasing)){it/4}+fadeOut(tween(260))) {
                 VideoLyricsPanel(m,Modifier.width(panelWidth).fillMaxHeight(),true,active,controls,
                     onClose={paneOpen=false;touch()})
             }
         } else {
-            AnimatedVisibility(paneOpen,Modifier.align(Alignment.BottomCenter),
+            AnimatedVisibility(paneOpen && interactive,Modifier.align(Alignment.BottomCenter),
                 enter=slideInVertically(tween(360,easing=FastOutSlowInEasing)){it/4}+fadeIn(tween(300)),
                 exit=slideOutVertically(tween(320,easing=FastOutSlowInEasing)){it/4}+fadeOut(tween(260))) {
                 VideoLyricsPanel(m,Modifier.fillMaxWidth().height(panelHeight),false,active,controls,
@@ -124,15 +127,15 @@ internal fun MusicVideoPlayer(
             tween(340,easing=FastOutSlowInEasing),label="video transport inset")
         val transportBottom by animateDpAsState(if(!sideways && paneOpen)panelHeight else 0.dp,
             tween(340,easing=FastOutSlowInEasing),label="video transport bottom")
-        VideoChrome(m,trackId,title,artist,artwork,controls,paneOpen,frame.zoom>1.02f,transportEnd,transportBottom,
+        VideoChrome(m,trackId,title,artist,artwork,controls && interactive,paneOpen,frame.zoom>1.02f,transportEnd,transportBottom,
             onToggleLyrics={toggleLyrics()},onToggleFit={updateFraming(viewport.fitOrFill(frame));touch()},
             onOptions={controls=true;touch();onOptions()},
             onQueue={controls=true;touch();m.loadRemotePlaybackContext();more("Queue")},
             onMinimize=onMinimize)
-        AnimatedVisibility(noticeVisible,Modifier.align(Alignment.TopCenter).windowInsetsPadding(
+        AnimatedVisibility(noticeVisible && interactive,Modifier.align(Alignment.TopCenter).windowInsetsPadding(
             WindowInsets.safeDrawing.only(WindowInsetsSides.Top)).padding(top=if(controls)64.dp else 16.dp),
             enter=fadeIn(tween(140))+scaleIn(initialScale=.94f),exit=fadeOut(tween(230))) {
-            Text(viewport.label(frame),color=Ink,fontSize=14.sp,fontWeight=FontWeight.SemiBold,
+            Text(if(frame.zoom<=1.02f)stringResource(R.string.ui_fit) else if(kotlin.math.abs(frame.zoom-viewport.fillZoom)<.025f)stringResource(R.string.ui_fill) else stringResource(R.string.ui_value_0edb69de9, (frame.zoom*100f+.5f).toInt()),color=Ink,fontSize=14.sp,fontWeight=FontWeight.SemiBold,
                 modifier=Modifier.clip(RoundedCornerShape(24.dp)).background(Color.Black.copy(alpha=.62f))
                     .padding(horizontal=18.dp,vertical=8.dp))
         }
@@ -156,17 +159,18 @@ private fun VideoLyricsPanel(
         0f to Color.Transparent,.44f to Color.Transparent,1f to accent.copy(alpha=.075f))
     else Brush.verticalGradient(0f to Color.Transparent,.44f to Color.Transparent,1f to accent.copy(alpha=.075f))
     BoxWithConstraints(modifier.clipToBounds().background(smoke).background(haze)) {
-        val lead=if(sideways)(maxWidth*.19f).coerceIn(34.dp,80.dp) else 20.dp
+        val lead=if(sideways)(maxWidth*.15f).coerceIn(28.dp,64.dp) else 24.dp
+        val footerInset by animateDpAsState(if(controls)88.dp else 16.dp,tween(240),label="lyrics chrome inset")
         Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(
             if(sideways)WindowInsetsSides.End+WindowInsetsSides.Vertical else WindowInsetsSides.Horizontal+WindowInsetsSides.Bottom))
-            .padding(start=lead,end=20.dp,top=if(sideways)32.dp else 23.dp,bottom=44.dp)) {
+            .padding(start=lead,end=24.dp,top=if(sideways)if(controls)64.dp else 24.dp else 20.dp,bottom=footerInset)) {
             PlayerLyrics(m,Modifier.fillMaxSize(),visible=active,compactVideo=true,centeredVideoOverlay=true)
         }
         // When chrome fades away only a discreet, actionable glass handle remains.
         AnimatedVisibility(!controls,Modifier.align(Alignment.TopCenter).then(if(sideways)Modifier.windowInsetsPadding(
             WindowInsets.safeDrawing.only(WindowInsetsSides.Top)) else Modifier),
             enter=fadeIn(tween(220)),exit=fadeOut(tween(180))) {
-            val label=uiText("Close lyrics")
+            val label=stringResource(R.string.ui_close_lyrics)
             Box(Modifier.widthIn(min=124.dp).height(34.dp)
                 .semantics{contentDescription=label}
                 .clickable(role=Role.Button,onClick=onClose),contentAlignment=Alignment.Center) {
@@ -180,7 +184,7 @@ private fun VideoLyricsPanel(
 @Composable
 private fun MusicVideoStage(
     m:RoomModel,trackId:String,active:Boolean,controls:Boolean,paneOpen:Boolean,frame:VideoFraming,
-    onFraming:(VideoFraming)->Unit,onZooming:(Boolean)->Unit,onToggleControls:()->Unit,onSwipeLyrics:(Boolean)->Unit
+    interactive:Boolean,onFraming:(VideoFraming)->Unit,onZooming:(Boolean)->Unit,onToggleControls:()->Unit,onSwipeLyrics:(Boolean)->Unit
 ) {
     val changeControls by rememberUpdatedState(onToggleControls)
     val changePane by rememberUpdatedState(onSwipeLyrics)
@@ -206,9 +210,9 @@ private fun MusicVideoStage(
             Modifier.align(Alignment.Center).size(width,height).graphicsLayer {
                 scaleX=framing.zoom;scaleY=framing.zoom
                 translationX=framing.panX*viewport.width;translationY=framing.panY*viewport.height
-            },sampleAmbient=gap,onAmbient={ambient=it})
+            },sampleAmbient=gap,retainVisual=true,onAmbient={ambient=it})
         if(scrim>0f)Box(Modifier.matchParentSize().background(Color.Black.copy(alpha=scrim)))
-        Box(Modifier.matchParentSize()
+        if(interactive)Box(Modifier.matchParentSize()
             .pointerInput(trackId) {
                 // Claim only multi-touch. One-finger tap/double-tap and lyric swipes retain priority.
                 awaitEachGesture {
@@ -247,8 +251,8 @@ private fun MusicVideoStage(
                     onHorizontalDrag={change,amount->change.consume();distance+=amount},
                     onDragEnd={if(distance < -64.dp.toPx())changePane(true) else if(distance > 64.dp.toPx())changePane(false)})
             })
-        if(!paneOpen) {
-            val lift by animateDpAsState(if(controls)61.dp else 8.dp,tween(240),label="video caption lift")
+        if(!paneOpen && interactive) {
+            val lift by animateDpAsState(if(controls)88.dp else 8.dp,tween(240),label="video caption lift")
             Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                 .padding(bottom=lift).heightIn(max=if(maxHeight<300.dp)82.dp else 120.dp)
                 .background(Brush.verticalGradient(0f to Color.Transparent,.48f to Color.Black.copy(alpha=.38f),
@@ -293,56 +297,58 @@ private fun VideoChrome(
         val low=maxHeight<300.dp
         AnimatedVisibility(controls,Modifier.align(Alignment.TopCenter),
             enter=fadeIn(tween(230)),exit=fadeOut(tween(200))) {
-            Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha=.65f),Color.Transparent)))
+            Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(
+                0f to Color.Black.copy(alpha=.76f),.75f to Color.Black.copy(alpha=.32f),1f to Color.Transparent))
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal+WindowInsetsSides.Top))
-                .padding(horizontal=if(wide)16.dp else 7.dp,vertical=8.dp),
-                verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(if(wide)9.dp else 4.dp)) {
-                GlassIcon(RecordIcons.Down,uiText("Minimize player"),size=if(wide)40 else 36,onClick=onMinimize)
-                if(wide)Cover(artwork,Modifier.size(42.dp).clip(RoundedCornerShape(10.dp)),
-                    description="Album artwork",decodeSize=42.dp)
-                Column(Modifier.weight(1f).padding(horizontal=2.dp)) {
-                    Text(title,color=Ink,fontSize=if(wide)16.sp else 14.sp,fontWeight=FontWeight.SemiBold,
+                .padding(horizontal=if(wide)20.dp else 12.dp,vertical=if(low)3.dp else 8.dp),
+                verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                PlayerAction(RecordIcons.Down,stringResource(R.string.ui_minimize_player),size=44,glyph=24,onClick=onMinimize)
+                if(wide)Cover(artwork,Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)),
+                    description=stringResource(R.string.ui_album_artwork),decodeSize=40.dp)
+                Column(Modifier.weight(1f).padding(horizontal=2.dp),verticalArrangement=Arrangement.spacedBy(2.dp)) {
+                    Text(title,color=Ink,fontSize=16.sp,lineHeight=20.sp,fontWeight=FontWeight.SemiBold,
                         maxLines=1,overflow=TextOverflow.Ellipsis)
                     Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                        Text(artist,color=Muted,fontSize=12.sp,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.weight(1f,fill=false))
+                        Text(artist,color=Muted,fontSize=12.sp,lineHeight=15.sp,maxLines=1,overflow=TextOverflow.Ellipsis,
+                            modifier=Modifier.weight(1f,fill=false))
                         m.musicVideo.videoResolution?.let { resolution ->
-                            Text(resolution,color=Ink,fontWeight=FontWeight.SemiBold,fontSize=10.sp,
-                                modifier=Modifier.clip(RoundedCornerShape(5.dp)).background(Color.White.copy(alpha=.12f))
-                                    .padding(horizontal=5.dp,vertical=2.dp),maxLines=1)
+                            Text("·",color=Muted,fontSize=12.sp)
+                            Text(resolution,color=Ink.copy(alpha=.84f),fontSize=11.sp,lineHeight=15.sp,
+                                fontWeight=FontWeight.Medium,maxLines=1)
                         }
                     }
                 }
-                GlassIcon(if(paneOpen)RecordIcons.Close else RecordIcons.Lyrics,
-                    uiText(if(paneOpen)"Close lyrics" else "Lyrics"),size=40,selected=paneOpen,onClick=onToggleLyrics)
-                GlassIcon(if(fillVideo)RecordIcons.VideoFit else RecordIcons.VideoFill,
-                    if(fillVideo)"Fit video" else "Fill screen",size=40,onClick=onToggleFit)
-                if(wide)GlassIcon(RecordIcons.Queue,uiText("Queue"),size=40,onClick=onQueue)
-                GlassIcon(RecordIcons.Video,uiText("Back to audio"),size=40,onClick=m::closeMusicVideo)
-                GlassIcon(RecordIcons.More,uiText("Song options"),size=40,onClick=onOptions)
+                PlayerAction(RecordIcons.Video,stringResource(R.string.ui_back_to_audio),size=44,glyph=23,onClick=m::closeMusicVideo)
+                PlayerAction(RecordIcons.More,stringResource(R.string.ui_song_options),size=44,glyph=25,onClick=onOptions)
             }
-        }
-        AnimatedVisibility(!controls && !paneOpen,Modifier.align(Alignment.TopEnd).windowInsetsPadding(
-            WindowInsets.safeDrawing.only(WindowInsetsSides.Top+WindowInsetsSides.End)).padding(12.dp),
-            enter=fadeIn(),exit=fadeOut()) {
-            GlassIcon(RecordIcons.Lyrics,uiText("Lyrics"),size=42,onClick=onToggleLyrics)
         }
         Box(Modifier.fillMaxSize().padding(end=transportEnd,bottom=transportBottom)) {
             AnimatedVisibility(controls,Modifier.align(Alignment.Center),enter=fadeIn(tween(200)),exit=fadeOut(tween(200))) {
-                Row(horizontalArrangement=Arrangement.spacedBy(if(low)14.dp else 22.dp),verticalAlignment=Alignment.CenterVertically) {
-                    GlassIcon(RecordIcons.Previous,uiText("Previous"),size=48,glyphSize=26,onClick=m::previous)
+                Row(horizontalArrangement=Arrangement.spacedBy(if(low)12.dp else 18.dp),verticalAlignment=Alignment.CenterVertically) {
+                    PlayerAction(RecordIcons.Previous,stringResource(R.string.ui_previous),size=48,glyph=27,onClick=m::previous)
                     GlassIcon(if(m.playing||m.buffering)RecordIcons.Pause else RecordIcons.Play,
-                        uiText(if(m.playing||m.buffering)"Pause" else "Play"),size=if(low)60 else 68,glyphSize=34,
-                        selected=true,themed=true,foregroundOverride=Ink,animateGlyph=true,onClick=m::toggle)
-                    GlassIcon(RecordIcons.Next,uiText("Next"),size=48,glyphSize=26,onClick=m::next)
+                        uiText(if(m.playing||m.buffering)stringResource(R.string.ui_pause) else stringResource(R.string.ui_play)),
+                        size=if(low)58 else 66,glyphSize=32,selected=true,themed=true,foregroundOverride=Ink,
+                        backingOverride=Color.Black.copy(alpha=.22f),animateGlyph=true,onClick=m::toggle)
+                    PlayerAction(RecordIcons.Next,stringResource(R.string.ui_next),size=48,glyph=27,onClick=m::next)
                 }
             }
         }
         AnimatedVisibility(controls,Modifier.align(Alignment.BottomCenter),
             enter=fadeIn(tween(230)),exit=fadeOut(tween(200))) {
-            Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent,Color.Black.copy(alpha=.65f))))
+            Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(
+                0f to Color.Transparent,.40f to Color.Black.copy(alpha=.45f),1f to Color.Black.copy(alpha=.82f)))
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal+WindowInsetsSides.Bottom))
-                .padding(horizontal=if(wide)24.dp else 14.dp,vertical=4.dp)) {
-                SmoothPlayerSeek(trackId,m,progress,m::seek,compact=true)
+                .padding(horizontal=if(wide)24.dp else 18.dp,vertical=4.dp)) {
+                SmoothPlayerSeek(trackId,m,progress,m::seek,compact=true,bottomActions={
+                    PlayerAction(if(paneOpen)RecordIcons.Close else RecordIcons.Lyrics,
+                        stringResource(if(paneOpen)R.string.ui_close_lyrics else R.string.ui_lyrics),
+                        selected=paneOpen,selectedBacking=true,size=44,glyph=22,onClick=onToggleLyrics)
+                    PlayerAction(if(fillVideo)RecordIcons.VideoFit else RecordIcons.VideoFill,
+                        stringResource(if(fillVideo)R.string.ui_fit_video else R.string.ui_fill_screen),
+                        size=44,glyph=23,onClick=onToggleFit)
+                    PlayerAction(RecordIcons.Queue,stringResource(R.string.ui_queue),size=44,glyph=22,onClick=onQueue)
+                })
             }
         }
     }

@@ -1,5 +1,11 @@
 package `in`.nishantapps.vesper.ui.player
 
+import `in`.nishantapps.vesper.ui.localization.appText
+
+import androidx.compose.ui.res.stringResource
+
+import `in`.nishantapps.vesper.R
+
 import `in`.nishantapps.vesper.core.state.RoomModel
 import `in`.nishantapps.vesper.core.model.*
 import `in`.nishantapps.vesper.playback.QueueDragSlot
@@ -70,31 +76,31 @@ internal fun EditableQueue(m:RoomModel) {
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal=16.dp),verticalAlignment=Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Headline("Up next",28)
-                Text("${(tracks.size-current-1).coerceAtLeast(0)} upcoming · ${tracks.size} tracks",color=Muted,fontSize=12.sp)
+                Headline(stringResource(R.string.ui_up_next),28)
+                Text(stringResource(R.string.ui_value_upcoming_value_tracks , ((tracks.size-current-1).coerceAtLeast(0)).toString(), (tracks.size).toString()),color=Muted,fontSize=12.sp)
             }
             GlassActionButton(onClick={confirm=true},enabled=current<tracks.lastIndex || m.remoteQueueContinuation!=null) {
-                Text("Clear",color=Accent)
+                Text(stringResource(R.string.ui_clear),color=Accent)
             }
-            IconButton(onClick={adding=true}) { Icon(RecordIcons.Add,"Add songs to queue",tint=Accent) }
+            IconButton(onClick={adding=true}) { Icon(RecordIcons.Add,stringResource(R.string.ui_add_songs_to_queue),tint=Accent) }
         }
         if(confirm) Row(Modifier.fillMaxWidth().padding(horizontal=16.dp),verticalAlignment=Alignment.CenterVertically) {
-            Text("Clear upcoming songs?",Modifier.weight(1f),color=Ink,fontSize=13.sp)
-            GlassActionButton(onClick={confirm=false}) { Text("Cancel") }
-            GlassActionButton(onClick={m.clearUpcomingQueue();confirm=false}) { Text("Clear",color=Accent) }
+            Text(stringResource(R.string.ui_clear_upcoming_songs),Modifier.weight(1f),color=Ink,fontSize=13.sp)
+            GlassActionButton(onClick={confirm=false}) { Text(stringResource(R.string.ui_cancel)) }
+            GlassActionButton(onClick={m.clearUpcomingQueue();confirm=false}) { Text(stringResource(R.string.ui_clear),color=Accent) }
         }
         HorizontalDivider(color=Ink.copy(alpha=.10f))
         tracks.getOrNull(current)?.let { track ->
-            Text("NOW PLAYING",Modifier.padding(start=16.dp,top=12.dp),fontSize=11.sp,color=Accent,fontWeight=FontWeight.SemiBold)
+            Text(stringResource(R.string.ui_now_playing_062570083),Modifier.padding(start=16.dp,top=12.dp),fontSize=11.sp,color=Accent,fontWeight=FontWeight.SemiBold)
             QueueTrackLine(record,track,Modifier.fillMaxWidth(),selected=true,onClick={m.playQueueIndex(current)},
                 quality=m.qualityBadgeFor(track),onQualityClick={m.qualityProfileFor(track)?.let{m.openQualityDetails(track,it)}}) {
-                Icon(RecordIcons.Equalizer,"Now playing",tint=Accent,modifier=Modifier.padding(end=15.dp).size(22.dp))
+                Icon(RecordIcons.Equalizer,stringResource(R.string.ui_now_playing),tint=Accent,modifier=Modifier.padding(end=15.dp).size(22.dp))
             }
         }
         HorizontalDivider(color=Ink.copy(alpha=.10f))
         Row(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=9.dp),verticalAlignment=Alignment.CenterVertically) {
-            Text("UP NEXT",Modifier.weight(1f),fontSize=11.sp,color=Muted,fontWeight=FontWeight.SemiBold)
-            Text(if(m.smartShuffle)"Smart order · swipe to remove" else if(m.shuffle)"Swipe to remove · drag to disable shuffle" else "Swipe to remove · drag to reorder",fontSize=11.sp,color=Muted)
+            Text(stringResource(R.string.ui_up_next_ef2ae27c0),Modifier.weight(1f),fontSize=11.sp,color=Muted,fontWeight=FontWeight.SemiBold)
+            Text(if(m.smartShuffle)stringResource(R.string.ui_smart_order_swipe_to_remove) else if(m.shuffle)stringResource(R.string.ui_swipe_to_remove_drag_to_disable_shuffle) else stringResource(R.string.ui_swipe_to_remove_drag_to_reorder),fontSize=11.sp,color=Muted)
         }
         ReorderableQueueList(m,record,tracks,current,Modifier.weight(1f))
     }
@@ -212,16 +218,16 @@ internal fun ReorderableQueueList(m:RoomModel,record:Record,tracks:List<Track>,c
                     onLongClick=if(playlist) {{ m.openSongMenu(record,row.track) }} else null,
                     quality=m.qualityBadgeFor(row.track),onQualityClick={m.qualityProfileFor(row.track)?.let{m.openQualityDetails(row.track,it)}}) {
                     if(allowReorder)Box(Modifier.size(48.dp).semantics {
-                        contentDescription="Drag ${row.track.title} to reorder"
+                        contentDescription=appText(R.string.ui_drag_value_to_reorder , (row.track.title).toString())
                         customActions=buildList {
-                            if(row.index>current+1)add(CustomAccessibilityAction("Move up"){onMove(row.index,row.index-1)})
-                            if(row.index<tracks.lastIndex)add(CustomAccessibilityAction("Move down"){onMove(row.index,row.index+1)})
+                            if(row.index>current+1)add(CustomAccessibilityAction(appText(R.string.ui_move_up)){onMove(row.index,row.index-1)})
+                            if(row.index<tracks.lastIndex)add(CustomAccessibilityAction(appText(R.string.ui_move_down)){onMove(row.index,row.index+1)})
                         }
                     },contentAlignment=Alignment.Center) {
                         QueueDragGrip(Muted)
                     }
                     if(playlist)IconButton(onClick={onRemove(row.index)},enabled=dragKey==null,modifier=Modifier.size(48.dp)) {
-                        Icon(RecordIcons.Close,"Remove "+row.track.title,tint=Muted,modifier=Modifier.size(19.dp))
+                        Icon(RecordIcons.Close,stringResource(R.string.ui_remove_eb4aaecbd)+row.track.title,tint=Muted,modifier=Modifier.size(19.dp))
                     }
                 }
                 }
@@ -242,16 +248,16 @@ internal fun ReorderableQueueList(m:RoomModel,record:Record,tracks:List<Track>,c
             Row(Modifier.fillMaxWidth().padding(16.dp),verticalAlignment=Alignment.CenterVertically,
                 horizontalArrangement=Arrangement.spacedBy(10.dp)) {
                 CircularProgressIndicator(Modifier.size(20.dp),strokeWidth=2.dp,color=Accent)
-                Text("Loading upcoming songs…",color=Muted,fontSize=13.sp)
+                Text(stringResource(R.string.ui_loading_upcoming_songs),color=Muted,fontSize=13.sp)
             }
         } else if(!playlist && rows.isEmpty()) item("empty") {
             Column(Modifier.fillMaxWidth().padding(16.dp),horizontalAlignment=Alignment.CenterHorizontally) {
-                Text(m.remoteQueueError ?: "No upcoming songs",color=Muted,fontSize=13.sp)
-                if(m.canLoadRecommendations) GlassActionButton(onClick=m::retryQueueRecommendations) { Text("Load recommendations") }
+                Text(m.remoteQueueError ?: stringResource(R.string.ui_no_upcoming_songs),color=Muted,fontSize=13.sp)
+                if(m.canLoadRecommendations) GlassActionButton(onClick=m::retryQueueRecommendations) { Text(stringResource(R.string.ui_load_recommendations)) }
             }
         }
         if(!playlist && m.remoteQueueContinuation!=null && !m.remoteQueueLoading) item("more") {
-            GlassActionButton(onClick=m::loadMoreRemoteQueue,modifier=Modifier.fillMaxWidth()) { Text("Load more recommendations") }
+            GlassActionButton(onClick=m::loadMoreRemoteQueue,modifier=Modifier.fillMaxWidth()) { Text(stringResource(R.string.ui_load_more_recommendations)) }
         }
     }
         dragKey?.let(byKey::get)?.let { row ->
@@ -291,7 +297,7 @@ private fun SwipeQueueRow(enabled:Boolean,trackTitle:String,onRemove:()->Unit,
     }
     SwipeToDismissBox(state=swipe,
         modifier=Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).semantics {
-            customActions=listOf(CustomAccessibilityAction("Remove $trackTitle from queue"){
+            customActions=listOf(CustomAccessibilityAction(appText(R.string.ui_remove_value_from_queue , (trackTitle).toString())){
                 if(enabled){remove();true}else false
             })
         },enableDismissFromStartToEnd=true,enableDismissFromEndToStart=true,
@@ -360,24 +366,24 @@ internal fun QueueSongPicker(m:RoomModel,initialOnline:Boolean,onBack:()->Unit,
     }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically) {
-            IconButton(onClick=onBack) { Icon(RecordIcons.Back,if(playlistId==null)"Back to queue" else "Back to playlist",tint=Ink) }
+            IconButton(onClick=onBack) { Icon(RecordIcons.Back,if(playlistId==null)stringResource(R.string.ui_back_to_queue) else stringResource(R.string.ui_back_to_playlist),tint=Ink) }
             Column(Modifier.weight(1f)) {
-                Headline("Add songs",25)
-                Text(if(online)"Search YouTube Music" else "Search on-device music",color=Muted,fontSize=12.sp)
+                Headline(stringResource(R.string.ui_add_songs),25)
+                Text(if(online)stringResource(R.string.ui_search_youtube_music) else stringResource(R.string.ui_search_on_device_music),color=Muted,fontSize=12.sp)
             }
-            GlassActionButton(onClick=onBack) { Text("Done",color=Accent) }
+            GlassActionButton(onClick=onBack) { Text(stringResource(R.string.ui_done),color=Accent) }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal=16.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-            GlassChoiceChip(selected=online,onClick={online=true},label={Text("YouTube Music")},
+            GlassChoiceChip(selected=online,onClick={online=true},label={Text(stringResource(R.string.ui_youtube_music_8f8af6c32))},
                 leadingIcon={ProviderIcon(Source.YOUTUBE,Modifier.size(16.dp),Ink)})
-            GlassChoiceChip(selected=!online,onClick={online=false},label={Text("On device")},
+            GlassChoiceChip(selected=!online,onClick={online=false},label={Text(stringResource(R.string.ui_on_device))},
                 leadingIcon={ProviderIcon(Source.LOCAL,Modifier.size(16.dp),Ink)})
         }
         GlassTextField(query,{query=it},Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=8.dp),
-            singleLine=true,placeholder={Text("Search songs")},leadingIcon={Icon(RecordIcons.Search,null)})
+            singleLine=true,placeholder={Text(stringResource(R.string.ui_search_songs))},leadingIcon={Icon(RecordIcons.Search,null)})
         if(loading) LinearProgressIndicator(Modifier.fillMaxWidth(),color=Accent)
-        if(failed) Text("Search unavailable. Try another query.",Modifier.padding(16.dp),color=Muted)
-        else if(!loading && results.isEmpty()) Text(if(query.isBlank())"Search for a song to add." else "No songs found.",Modifier.padding(16.dp),color=Muted)
+        if(failed) Text(stringResource(R.string.ui_search_unavailable_try_another_query),Modifier.padding(16.dp),color=Muted)
+        else if(!loading && results.isEmpty()) Text(if(query.isBlank())stringResource(R.string.ui_search_for_a_song_to_add) else stringResource(R.string.ui_no_songs_found),Modifier.padding(16.dp),color=Muted)
         LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
             items(results,key={it.id}) { song ->
                 val track=song.tracks.firstOrNull() ?: return@items
@@ -389,7 +395,7 @@ internal fun QueueSongPicker(m:RoomModel,initialOnline:Boolean,onBack:()->Unit,
                 }
                 QueueTrackLine(song,track,onClick={if(!added)add()},quality=m.qualityBadgeFor(track),onQualityClick={m.qualityProfileFor(track)?.let{m.openQualityDetails(track,it)}}) {
                     IconButton(onClick=add,enabled=!added) {
-                        Icon(if(added)RecordIcons.Done else RecordIcons.Add,if(added)"Already added" else "Add "+song.title,
+                        Icon(if(added)RecordIcons.Done else RecordIcons.Add,if(added)stringResource(R.string.ui_already_added) else stringResource(R.string.ui_add)+song.title,
                             tint=if(added)Muted else Accent)
                     }
                 }

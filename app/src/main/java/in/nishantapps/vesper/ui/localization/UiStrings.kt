@@ -185,6 +185,205 @@ internal fun uiStringId(label:String):Int?=when(label) {
     "Repeat one"->R.string.ui_repeat_one
     "Repeat all"->R.string.ui_repeat_all
     "Repeat off"->R.string.ui_repeat_off
+    "Account changed. Retry playback."->R.string.ui_account_changed_retry_playback
+    "Account playback request failed ("->R.string.ui_account_playback_request_failed
+    "Account stream resolution failed ("->R.string.ui_account_stream_resolution_failed
+    "Add to playlist"->R.string.ui_add_to_playlist
+    "Album options"->R.string.ui_album_options
+    "All sections"->R.string.ui_all_sections
+    "Clear insights"->R.string.ui_clear_insights
+    "Clear listening history"->R.string.ui_clear_listening_history_6ba06772d
+    "Collection sort"->R.string.ui_collection_sort
+    "Could not prepare the audio stream."->R.string.ui_could_not_prepare_the_audio_stream
+    "Couldn't create update storage."->R.string.ui_couldn_t_create_update_storage
+    "Couldn't save the update."->R.string.ui_couldn_t_save_the_update
+    "Delete playlist"->R.string.ui_delete_playlist_3fef62169
+    "Edit playlist"->R.string.ui_edit_playlist
+    "Equalizer preset"->R.string.ui_equalizer_preset
+    "Export playlist"->R.string.ui_export_playlist
+    "Feedback"->R.string.ui_feedback
+    "Find in collection"->R.string.ui_find_in_collection
+    "GitHub couldn't provide the update file."->R.string.ui_github_couldn_t_provide_the_update_file
+    "InnerTubeX could not resolve a playable audio stream."->R.string.ui_innertubex_could_not_resolve_a_playable_audio_stream
+    "Insights"->R.string.ui_insights
+    "Invalid release version."->R.string.ui_invalid_release_version
+    "Invalid track ID."->R.string.ui_invalid_track_id
+    "Invalid video ID."->R.string.ui_invalid_video_id
+    "Library layout"->R.string.ui_library_layout
+    "Manage playlist songs"->R.string.ui_manage_playlist_songs
+    "Native anonymous player is not used for a connected account."->R.string.ui_native_anonymous_player_is_not_used_for_a_connected_account
+    "Native playback is unavailable for this track."->R.string.ui_native_playback_is_unavailable_for_this_track
+    "No authorized clear audio was returned. Open this track in YouTube Music."->R.string.ui_no_authorized_clear_audio_was_returned_open_this_track_in_yout
+    "No authorized media formats were returned."->R.string.ui_no_authorized_media_formats_were_returned
+    "No lower-quality audio format is available."->R.string.ui_no_lower_quality_audio_format_is_available
+    "No matching music video found."->R.string.ui_no_matching_music_video_found
+    "No supported tokenless stream is available for this track right now. Retry or open in YouTube Music."->R.string.ui_no_supported_tokenless_stream_is_available_for_this_track_righ
+    "Not enough space for the update."->R.string.ui_not_enough_space_for_the_update
+    "Options"->R.string.ui_options
+    "Personal mix"->R.string.ui_personal_mix
+    "Playback quality"->R.string.ui_playback_quality
+    "Playlist options"->R.string.ui_playlist_options
+    "Playlist songs"->R.string.ui_playlist_songs
+    "Reconnect your YouTube Music account to refresh session information."->R.string.ui_reconnect_your_youtube_music_account_to_refresh_session_inform
+    "Reconnect your YouTube Music account."->R.string.ui_reconnect_your_youtube_music_account
+    "Related music"->R.string.ui_related_music
+    "Share"->R.string.ui_share
+    "Software update"->R.string.ui_software_update
+    "Sync playlists"->R.string.ui_sync_playlists
+    "The APK does not match the advertised Vesper release."->R.string.ui_the_apk_does_not_match_the_advertised_vesper_release
+    "The APK is not newer than the installed version."->R.string.ui_the_apk_is_not_newer_than_the_installed_version
+    "The audio URL did not pass the player's safety checks."->R.string.ui_the_audio_url_did_not_pass_the_player_s_safety_checks
+    "The audio representation changed. Retry playback."->R.string.ui_the_audio_representation_changed_retry_playback
+    "The audio transport changed. Retry playback."->R.string.ui_the_audio_transport_changed_retry_playback
+    "The download failed its integrity check. Please retry."->R.string.ui_the_download_failed_its_integrity_check_please_retry
+    "The downloaded file is not a valid APK."->R.string.ui_the_downloaded_file_is_not_a_valid_apk
+    "The music account changed. Select the song again."->R.string.ui_the_music_account_changed_select_the_song_again
+    "The release APK is not available."->R.string.ui_the_release_apk_is_not_available
+    "The release APK is too large."->R.string.ui_the_release_apk_is_too_large
+    "The release APK size is invalid."->R.string.ui_the_release_apk_size_is_invalid
+    "The release checksum is invalid."->R.string.ui_the_release_checksum_is_invalid
+    "The release download link is incomplete."->R.string.ui_the_release_download_link_is_incomplete
+    "The release download link is not trusted."->R.string.ui_the_release_download_link_is_not_trusted
+    "The release has no verification checksum."->R.string.ui_the_release_has_no_verification_checksum
+    "The saved update is no longer valid. Download it again."->R.string.ui_the_saved_update_is_no_longer_valid_download_it_again
+    "This APK uses a different signing key. It cannot update the installed build."->R.string.ui_this_apk_uses_a_different_signing_key_it_cannot_update_the_ins
+    "This account response requires a supported SABR authorization flow. Open in YouTube Music."->R.string.ui_this_account_response_requires_a_supported_sabr_authorization
+    "This track is age-restricted."->R.string.ui_this_track_is_age_restricted
+    "This video has no playable streams."->R.string.ui_this_video_has_no_playable_streams
+    "This video is not available."->R.string.ui_this_video_is_not_available
+    "Too many release download redirects."->R.string.ui_too_many_release_download_redirects
+    "Unexpected media server."->R.string.ui_unexpected_media_server
+    "Video preparation canceled."->R.string.ui_video_preparation_canceled
+    "What's new"->R.string.ui_what_s_new
+    "YouTube Music account"->R.string.ui_youtube_music_account
+    "YouTube Music did not return a supported tokenless audio stream."->R.string.ui_youtube_music_did_not_return_a_supported_tokenless_audio_strea
+    "YouTube Music player returned HTTP "->R.string.ui_youtube_music_player_returned_http
+    "YouTube Music session expired. Reconnect your account."->R.string.ui_youtube_music_session_expired_reconnect_your_account
+    "YouTube player request failed (HTTP "->R.string.ui_youtube_player_request_failed_http
+    "YouTube player request failed. Check your connection and retry."->R.string.ui_youtube_player_request_failed_check_your_connection_and_retry
+    "30 days"->R.string.ui_30_days
+    "365 days"->R.string.ui_365_days
+    "7 days"->R.string.ui_7_days
+    "A daily selection of your saved music."->R.string.ui_a_daily_selection_of_your_saved_music
+    "AAC"->R.string.ui_aac
+    "Album"->R.string.ui_album
+    "Any time"->R.string.ui_any_time
+    "Apple Music TTML via iTunes metadata lookup"->R.string.ui_apple_music_ttml_via_itunes_metadata_lookup
+    "Artist"->R.string.ui_artist
+    "Ascending"->R.string.ui_ascending
+    "Audio link"->R.string.ui_audio_link
+    "Automatic"->R.string.ui_automatic
+    "Balanced"->R.string.ui_balanced
+    "Balanced, about 160 kbps"->R.string.ui_balanced_about_160_kbps
+    "Best available, up to 256 kbps"->R.string.ui_best_available_up_to_256_kbps
+    "Better Lyrics"->R.string.ui_better_lyrics
+    "Both services"->R.string.ui_both_services
+    "Chill"->R.string.ui_chill
+    "Choose a song"->R.string.ui_choose_a_song
+    "Clear"->R.string.ui_clear
+    "Community TTML / LRC"->R.string.ui_community_ttml_lrc
+    "Community enhanced LRC"->R.string.ui_community_enhanced_lrc
+    "Connecting…"->R.string.ui_connecting
+    "Custom"->R.string.ui_custom
+    "Custom order"->R.string.ui_custom_order
+    "Daily mix"->R.string.ui_daily_mix
+    "Damaged file"->R.string.ui_damaged_file
+    "Data saver"->R.string.ui_data_saver_5b444f242
+    "Default ordering"->R.string.ui_default_ordering
+    "Descending"->R.string.ui_descending
+    "Disconnected"->R.string.ui_disconnected
+    "Downloaded"->R.string.ui_downloaded
+    "Downloading"->R.string.ui_downloading_040d0d9ad
+    "Earlier"->R.string.ui_earlier
+    "Energy"->R.string.ui_energy
+    "Explore your taste"->R.string.ui_explore_your_taste
+    "FLAC"->R.string.ui_flac
+    "Failed"->R.string.ui_failed
+    "Familiar songs and fresh picks from your library and available catalog."->R.string.ui_familiar_songs_and_fresh_picks_from_your_library_and_available
+    "Favorite rotation"->R.string.ui_favorite_rotation
+    "Feel-good music"->R.string.ui_feel_good_music
+    "File missing"->R.string.ui_file_missing
+    "Fill"->R.string.ui_fill
+    "Fit"->R.string.ui_fit
+    "Flat"->R.string.ui_flat
+    "Focus"->R.string.ui_focus
+    "Gentle"->R.string.ui_gentle
+    "HQ"->R.string.ui_hq
+    "Happy"->R.string.ui_happy
+    "High"->R.string.ui_high
+    "In order"->R.string.ui_in_order
+    "Incomplete file"->R.string.ui_incomplete_file
+    "KuGou"->R.string.ui_kugou
+    "LQ"->R.string.ui_lq
+    "Legacy mirrors · availability varies"->R.string.ui_legacy_mirrors_availability_varies
+    "Less-played songs from artists you listen to or save."->R.string.ui_less_played_songs_from_artists_you_listen_to_or_save
+    "Liked song"->R.string.ui_liked_song
+    "Line timing via Better Lyrics"->R.string.ui_line_timing_via_better_lyrics
+    "Loading lyrics…"->R.string.ui_loading_lyrics
+    "Loading…"->R.string.ui_loading
+    "Local audio"->R.string.ui_local_audio
+    "Low"->R.string.ui_low
+    "Lyrics unavailable · tap to retry"->R.string.ui_lyrics_unavailable_tap_to_retry
+    "LyricsPlus"->R.string.ui_lyricsplus
+    "MP3"->R.string.ui_mp3
+    "MQ"->R.string.ui_mq
+    "Manual"->R.string.ui_manual
+    "Match"->R.string.ui_match
+    "Medium"->R.string.ui_medium
+    "Music for concentration"->R.string.ui_music_for_concentration
+    "My status"->R.string.ui_my_status
+    "Name"->R.string.ui_name
+    "Night"->R.string.ui_night
+    "Not verified"->R.string.ui_not_verified
+    "OPUS"->R.string.ui_opus
+    "On repeat"->R.string.ui_on_repeat
+    "On-device audio"->R.string.ui_on_device_audio
+    "Paused"->R.string.ui_paused_bcc7daa0c
+    "Paxsenix"->R.string.ui_paxsenix
+    "Playback & queue"->R.string.ui_playback_queue
+    "Playback control"->R.string.ui_playback_control
+    "Playlist"->R.string.ui_playlist
+    "Playlist management"->R.string.ui_playlist_management
+    "Podcasts"->R.string.ui_podcasts
+    "QQ Music"->R.string.ui_qq_music
+    "Quality unknown"->R.string.ui_quality_unknown
+    "Queued"->R.string.ui_queued
+    "Quiet"->R.string.ui_quiet
+    "Quiet evening listening"->R.string.ui_quiet_evening_listening
+    "Read-only"->R.string.ui_read_only
+    "Recent"->R.string.ui_recent
+    "Rediscover"->R.string.ui_rediscover
+    "Reflective"->R.string.ui_reflective
+    "Sample rate unknown"->R.string.ui_sample_rate_unknown
+    "Share link"->R.string.ui_share_link
+    "Share music clip"->R.string.ui_share_music_clip
+    "SimpMusic"->R.string.ui_simpmusic
+    "Slow down"->R.string.ui_slow_down
+    "Smallest files, about 64 kbps"->R.string.ui_smallest_files_about_64_kbps
+    "Smart download"->R.string.ui_smart_download
+    "Smart shuffle"->R.string.ui_smart_shuffle
+    "Song"->R.string.ui_song_fea4b5cef
+    "Songs you used to listen to that haven't been played recently."->R.string.ui_songs_you_used_to_listen_to_that_haven_t_been_played_recently
+    "Sort by"->R.string.ui_sort_by
+    "Spotify"->R.string.ui_spotify
+    "TTML · public cached results"->R.string.ui_ttml_public_cached_results
+    "Thoughtful listening"->R.string.ui_thoughtful_listening
+    "Title"->R.string.ui_title
+    "Today"->R.string.ui_today
+    "Track"->R.string.ui_track
+    "Unison"->R.string.ui_unison
+    "Unknown"->R.string.ui_unknown
+    "Unreadable file"->R.string.ui_unreadable_file
+    "Upbeat listening"->R.string.ui_upbeat_listening
+    "Verified"->R.string.ui_verified
+    "Vocals"->R.string.ui_vocals
+    "Waiting for Wi-Fi"->R.string.ui_waiting_for_wi_fi
+    "Warm"->R.string.ui_warm
+    "Word timing via Better Lyrics"->R.string.ui_word_timing_via_better_lyrics
+    "Year"->R.string.ui_year
+    "Yesterday"->R.string.ui_yesterday
+    "YouTube Music"->R.string.ui_youtube_music_8f8af6c32
+    "Your most-listened tracks, weighted toward recent listening."->R.string.ui_your_most_listened_tracks_weighted_toward_recent_listening
     else->null
 }
 

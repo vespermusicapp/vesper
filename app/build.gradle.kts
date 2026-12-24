@@ -2,7 +2,9 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
 }
-val sdkHomeDirectory = providers.gradleProperty("vesperSdkHomeDir").orNull
+// Extensions remain experimental; only an explicitly opted-in debug build can run them.
+val extensionsEnabled = providers.gradleProperty("vesperExtensions").orNull == "true"
+val sdkHomeDirectory = if (extensionsEnabled) providers.gradleProperty("vesperSdkHomeDir").orNull else null
 android {
     sourceSets.getByName("main").kotlin.srcDir(sdkHomeDirectory ?: "src/stockSdkHome/kotlin")
     namespace = "in.nishantapps.vesper"
@@ -16,10 +18,13 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Authorized FLAC playback is enabled in every build; runtime checks still apply.
         buildConfigField("boolean", "AUTHORIZED_FLAC_ENABLED", "true")
-        buildConfigField("boolean", "VESPER_SDK_HOME", (sdkHomeDirectory != null).toString())
+        buildConfigField("boolean", "VESPER_EXTENSIONS_ENABLED", "false")
+        buildConfigField("boolean", "VESPER_SDK_HOME", "false")
     }
     buildTypes {
         debug {
+            buildConfigField("boolean", "VESPER_EXTENSIONS_ENABLED", extensionsEnabled.toString())
+            buildConfigField("boolean", "VESPER_SDK_HOME", (sdkHomeDirectory != null).toString())
             // Explicit test-only install: never replace the ordinary app.
             if (providers.gradleProperty("vesperCacheCheck").orNull == "true") {
                 applicationIdSuffix = ".cachecheck"

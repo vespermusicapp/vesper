@@ -1,4 +1,8 @@
 package `in`.nishantapps.vesper.ui.search
+
+import androidx.compose.ui.res.stringResource
+
+import `in`.nishantapps.vesper.R
 import `in`.nishantapps.vesper.ui.localization.uiText
 
 import `in`.nishantapps.vesper.ui.theme.LocalAppFont
@@ -125,7 +129,7 @@ internal fun SearchScreen(m:RoomModel,scroll:LazyListState,bottomClearance:Dp,to
         // Persistent search field, independent of the results viewport.
         Row(Modifier.fillMaxWidth().padding(start=20.dp,end=20.dp,top=12.dp,bottom=10.dp),
             verticalAlignment=Alignment.CenterVertically) {
-            Text(uiText("Search"),color=Ink,fontSize=24.sp,fontWeight=FontWeight.Medium)
+            Text(stringResource(R.string.ui_search),color=Ink,fontSize=24.sp,fontWeight=FontWeight.Medium)
         }
         Row(Modifier.padding(horizontal=16.dp).fillMaxWidth().height(54.dp)
             .glass(27,1.15f).padding(start=16.dp,end=4.dp),
@@ -140,12 +144,12 @@ internal fun SearchScreen(m:RoomModel,scroll:LazyListState,bottomClearance:Dp,to
                 keyboardActions=KeyboardActions(onSearch={submit(query)}),
                 decorationBox={ inner ->
                     Box {
-                        if(blank)Text(uiText("Songs, artists, albums…"),color=Muted,fontSize=16.sp,maxLines=1)
+                        if(blank)Text(stringResource(R.string.ui_songs_artists_albums),color=Muted,fontSize=16.sp,maxLines=1)
                         inner()
                     }
                 })
             if(!blank) IconButton(onClick={m.editSearch("");m.searchTab=5}) {
-                Icon(RecordIcons.Close,uiText("Clear search"),tint=Muted)
+                Icon(RecordIcons.Close,stringResource(R.string.ui_clear_search),tint=Muted)
             }
         }
         if(!blank && !suggesting) {
@@ -159,8 +163,8 @@ internal fun SearchScreen(m:RoomModel,scroll:LazyListState,bottomClearance:Dp,to
                 }
             }
             if(tab==2) Row(Modifier.padding(start=16.dp,end=16.dp,bottom=8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                SearchFilterChip("Featured",m.playlistSearchFilter==0){m.selectPlaylistSearchFilter(0);submit(query)}
-                SearchFilterChip("Community",m.playlistSearchFilter==1){m.selectPlaylistSearchFilter(1);submit(query)}
+                SearchFilterChip(stringResource(R.string.ui_featured),m.playlistSearchFilter==0){m.selectPlaylistSearchFilter(0);submit(query)}
+                SearchFilterChip(stringResource(R.string.ui_community),m.playlistSearchFilter==1){m.selectPlaylistSearchFilter(1);submit(query)}
             }
         } else Spacer(Modifier.height(14.dp))
         LazyColumn(Modifier.weight(1f).fillMaxWidth(),state=scroll,
@@ -169,9 +173,9 @@ internal fun SearchScreen(m:RoomModel,scroll:LazyListState,bottomClearance:Dp,to
             if(blank && m.recentSearches.isNotEmpty()) {
                 item("history-heading") {
                     Row(verticalAlignment=Alignment.CenterVertically) {
-                        SearchHeading("Recent searches")
+                        SearchHeading(stringResource(R.string.ui_recent_searches))
                         Spacer(Modifier.weight(1f))
-                        GlassActionButton(onClick=m::clearRecentSearches){Text(uiText("Clear all"))}
+                        GlassActionButton(onClick=m::clearRecentSearches){Text(stringResource(R.string.ui_clear_all))}
                     }
                 }
                 items(m.recentSearches,key={"history:"+it}) { recent ->
@@ -183,14 +187,14 @@ internal fun SearchScreen(m:RoomModel,scroll:LazyListState,bottomClearance:Dp,to
                             Text(recent,color=Ink,maxLines=1,overflow=TextOverflow.Ellipsis)
                         }
                         IconButton(onClick={m.removeRecentSearch(recent)}) {
-                            Icon(RecordIcons.Close,"Remove recent search",Modifier.size(17.dp),tint=Muted)
+                            Icon(RecordIcons.Close,stringResource(R.string.ui_remove_recent_search),Modifier.size(17.dp),tint=Muted)
                         }
                     }
                 }
                 item("history-space"){Spacer(Modifier.height(10.dp))}
             }
             if(suggestions!=null && (suggestions.queries.isNotEmpty() || suggestions.records.isNotEmpty())) {
-                item("suggestion-title"){SearchHeading("Suggestions")}
+                item("suggestion-title"){SearchHeading(stringResource(R.string.ui_suggestions))}
                 items(suggestions.queries.distinct(),key={"suggest:"+it}) { suggestion ->
                     Row(Modifier.fillMaxWidth().height(44.dp).clickable{submit(suggestion)}.padding(horizontal=8.dp),
                         verticalAlignment=Alignment.CenterVertically) {
@@ -210,20 +214,20 @@ internal fun SearchScreen(m:RoomModel,scroll:LazyListState,bottomClearance:Dp,to
                         .padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically) {
                         Icon(RecordIcons.Search,null,Modifier.size(20.dp),tint=Accent)
                         Spacer(Modifier.width(12.dp))
-                        Text("Search for “"+query.trim()+"”",Modifier.weight(1f),color=Ink,
+                        Text(stringResource(R.string.ui_search_for)+query.trim()+stringResource(R.string.ui_symbol_83844c201),Modifier.weight(1f),color=Ink,
                             maxLines=2,overflow=TextOverflow.Ellipsis)
                         Icon(RecordIcons.Chevron,null,Modifier.size(18.dp),tint=Muted)
                     }
                 }
             }
             if(!suggesting && local.isNotEmpty()) {
-                item("local-title"){SearchHeading("On your device")}
+                item("local-title"){SearchHeading(stringResource(R.string.ui_on_your_device))}
                 items(local,key={"local:"+it.id}){record->SearchResultRow(record,m=m){open(record)}}
             }
             if(blank) {
                 val moods=m.remoteExplore?.moodsAndGenres.orEmpty().distinctBy { it.endpoint }.take(24)
                 if(moods.isNotEmpty()) {
-                    item("moods-heading"){SearchHeading("Moods & genres")}
+                    item("moods-heading"){SearchHeading(stringResource(R.string.ui_moods_genres))}
                     item("moods-rail") {
                         LazyRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                             items(moods,key={it.endpoint.toString()}) { mood ->
@@ -241,15 +245,15 @@ internal fun SearchScreen(m:RoomModel,scroll:LazyListState,bottomClearance:Dp,to
                 }
             }
             if(!suggesting) {
-            item("results-heading"){SearchHeading(if(blank)"Explore music" else "Results")}
+            item("results-heading"){SearchHeading(if(blank)stringResource(R.string.ui_explore_music) else stringResource(R.string.ui_results))}
             if(loading && results.isEmpty()) {
                 items(6,key={"loading:"+it}) { SearchSkeletonRow() }
             } else if(error!=null && results.isEmpty()) {
                 item("search-error") {
                     Column(Modifier.fillMaxWidth().glass(22).padding(18.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                        Text(uiText("Couldn't load music"),color=Ink,fontWeight=FontWeight.Medium)
-                        Text(uiText("Check your connection and try again."),color=Muted,fontSize=13.sp)
-                        GlassActionButton(onClick={retry++}){Text(uiText("Retry"))}
+                        Text(stringResource(R.string.ui_couldn_t_load_music),color=Ink,fontWeight=FontWeight.Medium)
+                        Text(stringResource(R.string.ui_check_your_connection_and_try_again),color=Muted,fontSize=13.sp)
+                        GlassActionButton(onClick={retry++}){Text(stringResource(R.string.ui_retry))}
                     }
                 }
             } else if(results.isEmpty()) {
@@ -257,8 +261,8 @@ internal fun SearchScreen(m:RoomModel,scroll:LazyListState,bottomClearance:Dp,to
                     Column(Modifier.fillMaxWidth().padding(vertical=32.dp),
                         horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(8.dp)) {
                         Icon(RecordIcons.Search,null,Modifier.size(32.dp),tint=Muted)
-                        Text(if(blank)"Nothing to explore yet" else "No matching music",color=Ink,fontWeight=FontWeight.Medium)
-                        Text(if(blank)"Try searching for a song or artist." else "Try a different title, artist or filter.",color=Muted,fontSize=13.sp)
+                        Text(if(blank)stringResource(R.string.ui_nothing_to_explore_yet) else stringResource(R.string.ui_no_matching_music),color=Ink,fontWeight=FontWeight.Medium)
+                        Text(if(blank)stringResource(R.string.ui_try_searching_for_a_song_or_artist) else stringResource(R.string.ui_try_a_different_title_artist_or_filter),color=Muted,fontSize=13.sp)
                     }
                 }
             } else {
@@ -273,7 +277,7 @@ internal fun SearchScreen(m:RoomModel,scroll:LazyListState,bottomClearance:Dp,to
                     Row(Modifier.fillMaxWidth().padding(vertical=12.dp),horizontalArrangement=Arrangement.Center) {
                         if(loading)CircularProgressIndicator(Modifier.size(24.dp),strokeWidth=2.dp,color=Accent)
                         else GlassActionButton(onClick={if(m.searchContinuation!=null)m.loadMoreRemote() else retry++}) {
-                            Text(if(error!=null)"Retry" else "Load more results")
+                            Text(if(error!=null)stringResource(R.string.ui_retry) else stringResource(R.string.ui_load_more_results))
                         }
                     }
                 }
@@ -325,8 +329,8 @@ internal fun SearchResultRow(record:Record,video:Boolean=false,m:RoomModel?=null
                 }
             }
         }
-        if(song && m!=null) IconButton(onClick={m.openSongMenu(record)},modifier=Modifier.size(40.dp)) { Icon(RecordIcons.More,"Song options",tint=Muted) }
-        else if(song)GlassIcon(RecordIcons.Play,"Play "+record.title,size=36,onClick=onClick)
+        if(song && m!=null) IconButton(onClick={m.openSongMenu(record)},modifier=Modifier.size(40.dp)) { Icon(RecordIcons.More,stringResource(R.string.ui_song_options),tint=Muted) }
+        else if(song)GlassIcon(RecordIcons.Play,stringResource(R.string.ui_play_deec1e443)+record.title,size=36,onClick=onClick)
         else Icon(RecordIcons.Chevron,null,Modifier.size(21.dp),tint=Muted)
     }
 }

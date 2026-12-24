@@ -5,10 +5,10 @@ import org.json.JSONObject
 
 private const val MAX_LINKS = 500
 
-/** Keeps the matched YouTube ID for each song, so a video is searched for only once. */
+/** Keeps only fingerprint-verified IDs. Legacy playable-only links are deliberately not trusted. */
 internal class MusicVideoStore(context: Context) {
     private val prefs = context.getSharedPreferences("music_videos", Context.MODE_PRIVATE)
-    private val links by lazy { decodeMusicVideoLinks(prefs.getString("links", null)) }
+    private val links by lazy { decodeMusicVideoLinks(prefs.getString("verified_links_v1", null)) }
 
     @Synchronized fun videoId(trackId: String): String? = links[trackId]
     @Synchronized fun remember(trackId: String, videoId: String) {
@@ -16,7 +16,7 @@ internal class MusicVideoStore(context: Context) {
         links.remove(trackId)
         links[trackId] = videoId
         while (links.size > MAX_LINKS) links.remove(links.keys.first())
-        prefs.edit().putString("links", encodeMusicVideoLinks(links)).apply()
+        prefs.edit().putString("verified_links_v1", encodeMusicVideoLinks(links)).apply()
     }
 }
 

@@ -1,5 +1,9 @@
 package `in`.nishantapps.vesper.ui.player
 
+import androidx.compose.ui.res.stringResource
+
+import `in`.nishantapps.vesper.R
+
 import `in`.nishantapps.vesper.core.model.*
 import `in`.nishantapps.vesper.core.state.RoomModel
 import `in`.nishantapps.vesper.ui.components.*
@@ -44,11 +48,11 @@ internal fun PlayerOptionsMenu(m:RoomModel,record:Record?,onOpen:(String)->Unit,
             }
         }
         Column(Modifier.fillMaxWidth().glass(24,1.15f)) {
-            PlayerOptionRow(RecordIcons.Equalizer,"Playback settings","Audio quality & equalizer"){onOpen("Playback settings")}
+            PlayerOptionRow(RecordIcons.Equalizer,stringResource(R.string.ui_playback_settings),stringResource(R.string.ui_audio_quality_equalizer)){onOpen("Playback settings")}
             PlayerOptionDivider()
-            PlayerOptionRow(RecordIcons.Album,"Player layout",m.playerLayout.label){onOpen("Player layout")}
+            PlayerOptionRow(RecordIcons.Album,stringResource(R.string.ui_player_layout),m.playerLayout.label){onOpen("Player layout")}
             PlayerOptionDivider()
-            PlayerOptionRow(RecordIcons.Lyrics,"Lyrics appearance","Font, size & highlight"){onOpen("Lyrics appearance")}
+            PlayerOptionRow(RecordIcons.Lyrics,stringResource(R.string.ui_lyrics_appearance),stringResource(R.string.ui_font_size_highlight)){onOpen("Lyrics appearance")}
             if (BuildConfig.DEBUG) {
                 val imported by DebugHapticTracks.track.collectAsState()
                 val recording by DebugHapticRecording.active.collectAsState()
@@ -65,9 +69,9 @@ internal fun PlayerOptionsMenu(m:RoomModel,record:Record?,onOpen:(String)->Unit,
                 }
                 if (currentId != null) {
                     PlayerOptionDivider()
-                    PlayerOptionRow(RecordIcons.Equalizer,"Import haptic JSON",
-                        if (imported?.mediaId == currentId) "${imported?.eventCount} events loaded · replace"
-                        else "Debug · play haptics for this song") {
+                    PlayerOptionRow(RecordIcons.Equalizer,stringResource(R.string.ui_import_haptic_json),
+                        if (imported?.mediaId == currentId) stringResource(R.string.ui_value_events_loaded_replace , (imported?.eventCount).toString())
+                        else stringResource(R.string.ui_debug_play_haptics_for_this_song)) {
                         requestedId = currentId
                         picker.launch(arrayOf("application/json","text/plain","application/octet-stream"))
                     }
@@ -75,37 +79,37 @@ internal fun PlayerOptionsMenu(m:RoomModel,record:Record?,onOpen:(String)->Unit,
                 if(recording || (imported!=null && imported?.mediaId==currentId)) {
                     PlayerOptionDivider()
                     PlayerOptionRow(RecordIcons.Equalizer,
-                        if(recording)"Stop haptic recording" else "Start haptic recording",
-                        if(recording)"Recording vibrator commands · tap to stop" else "Capture a new playback trace") {
+                        if(recording)stringResource(R.string.ui_stop_haptic_recording) else stringResource(R.string.ui_start_haptic_recording),
+                        if(recording)stringResource(R.string.ui_recording_vibrator_commands_tap_to_stop) else stringResource(R.string.ui_capture_a_new_playback_trace)) {
                         if(recording)m.stopDebugHapticRecording() else m.startDebugHapticRecording()
                     }
                 }
                 if(recordingAvailable) {
                     PlayerOptionDivider()
-                    PlayerOptionRow(RecordIcons.Equalizer,"Export haptic recording","Save captured commands as JSON") {
+                    PlayerOptionRow(RecordIcons.Equalizer,stringResource(R.string.ui_export_haptic_recording),stringResource(R.string.ui_save_captured_commands_as_json)) {
                         exportRecording.launch("haptictune-playback-${System.currentTimeMillis()}.json")
                     }
                 }
                 if (imported != null) {
                     PlayerOptionDivider()
-                    PlayerOptionRow(RecordIcons.Equalizer,"Stop imported haptics","Clear temporary haptic track") {
+                    PlayerOptionRow(RecordIcons.Equalizer,stringResource(R.string.ui_stop_imported_haptics),stringResource(R.string.ui_clear_temporary_haptic_track)) {
                         m.clearDebugHaptics()
                     }
                 }
             }
             if(record?.remoteKind!=null) {
                 PlayerOptionDivider()
-                PlayerOptionRow(RecordIcons.YouTube,"YouTube Music account",if(m.youtubeAccountConnected)"Connected" else "Manage account"){
+                PlayerOptionRow(RecordIcons.YouTube,stringResource(R.string.ui_youtube_music_account),if(m.youtubeAccountConnected)stringResource(R.string.ui_connected) else stringResource(R.string.ui_manage_account)){
                     onOpen("YouTube Music account")
                 }
                 if(m.remoteRelatedRecords.isNotEmpty()) {
                     PlayerOptionDivider()
-                    PlayerOptionRow(RecordIcons.Radio,"Related music","Explore similar music"){onOpen("Related music")}
+                    PlayerOptionRow(RecordIcons.Radio,stringResource(R.string.ui_related_music),stringResource(R.string.ui_explore_similar_music)){onOpen("Related music")}
                 }
             }
             if(record?.isNativePlaylist==true) {
                 PlayerOptionDivider()
-                PlayerOptionRow(RecordIcons.Image,"Change cover artwork","Choose an image"){onCover(record)}
+                PlayerOptionRow(RecordIcons.Image,stringResource(R.string.ui_change_cover_artwork),stringResource(R.string.ui_choose_an_image)){onCover(record)}
             }
         }
     }

@@ -1,13 +1,19 @@
 package `in`.nishantapps.vesper.ui.home
 
+import `in`.nishantapps.vesper.ui.localization.appText
+
+import `in`.nishantapps.vesper.R
+
 import `in`.nishantapps.vesper.data.catalog.*
 
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
 
-enum class HomeLayout(val label: String) {
-    AUTO("Automatic"), CAROUSEL("Carousel"), GRID("Grid"), LIST("Song rows"), FEATURE("Featured"), VERTICAL("Vertical list"), WIDE("Wide cards")
+enum class HomeLayout(val labelRes: Int) {
+    AUTO(R.string.ui_automatic), CAROUSEL(R.string.ui_carousel), GRID(R.string.ui_grid), LIST(R.string.ui_song_rows), FEATURE(R.string.ui_featured), VERTICAL(R.string.ui_vertical_list), WIDE(R.string.ui_wide_cards)
+;
+    val label:String get()=appText(labelRes)
 }
 
 /** Automatic follows the shelf's supplied default, not a previous selection. */

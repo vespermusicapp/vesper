@@ -1,5 +1,9 @@
 package `in`.nishantapps.vesper.ui.player
 
+import `in`.nishantapps.vesper.ui.localization.appText
+
+import `in`.nishantapps.vesper.R
+
 import `in`.nishantapps.vesper.core.model.Record
 import `in`.nishantapps.vesper.ui.components.*
 import androidx.compose.animation.core.*
@@ -54,7 +58,7 @@ internal fun VinylSeekFace(record:Record,spinning:Boolean,fraction:Float,scrubbi
     val expanded=expansion.coerceIn(0f,1f)
     BoxWithConstraints(modifier.fillMaxSize().semantics {
         progressBarRangeInfo=ProgressBarRangeInfo(progress,0f..1f)
-        contentDescription="Playback position"
+        contentDescription=appText(R.string.ui_playback_position)
         if(enabled)setProgress{onSeek(it.coerceIn(0f,1f));true}
         else disabled()
     },contentAlignment=Alignment.Center) {

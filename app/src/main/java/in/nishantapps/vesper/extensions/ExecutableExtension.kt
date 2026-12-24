@@ -1,5 +1,6 @@
 package `in`.nishantapps.vesper.extensions
 
+import `in`.nishantapps.vesper.core.model.FeatureFlags
 import android.content.Context
 import android.net.Uri
 import android.util.AtomicFile
@@ -142,18 +143,25 @@ internal object ExecutableStore {
         }.getOrDefault(emptyList())
         loaded = true
     }
-    suspend fun initialize(context: Context) = withContext(Dispatchers.IO) { mutex.withLock { load(context) } }
+    suspend fun initialize(context: Context) = withContext(Dispatchers.IO) {
+        if (!FeatureFlags.EXTENSIONS) return@withContext
+        mutex.withLock { load(context) }
+    }
     suspend fun preview(context: Context, uri: Uri) = withContext(Dispatchers.IO) {
+        requireExtensionsEnabled()
         require(uri.scheme == "content")
         context.contentResolver.openInputStream(uri)?.use(ExecutableCodec::unpack) ?: error("Cannot open extension")
     }
     suspend fun example(context: Context) = withContext(Dispatchers.IO) {
+        requireExtensionsEnabled()
         context.assets.open("extensions/native-player.vext").use(ExecutableCodec::unpack)
     }
     suspend fun petal(context: Context) = withContext(Dispatchers.IO) {
+        requireExtensionsEnabled()
         context.assets.open("extensions/petal.vext").use(ExecutableCodec::unpack)
     }
     private suspend fun change(context: Context, transform: (List<ExecutableExtension>) -> List<ExecutableExtension>) = withContext(Dispatchers.IO) {
+        requireExtensionsEnabled()
         mutex.withLock {
             load(context)
             val next = transform(mutableItems.value)

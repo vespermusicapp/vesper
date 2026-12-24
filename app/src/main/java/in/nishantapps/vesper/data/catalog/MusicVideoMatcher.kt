@@ -9,17 +9,21 @@ import kotlin.math.log10
 
 /** The playing song, as far as it is needed to find its video. */
 internal data class MusicVideoQuery(
-    val trackId: String, val title: String, val artist: String, val durationMs: Long
+    val trackId: String, val title: String, val artist: String, val durationMs: Long,
+    val artworkUri: String? = null, val artistChannelIds: Set<String> = emptySet()
 ) {
     /** The YouTube upload behind a remote track; it is sometimes the official video itself. */
     val ownVideoId: String? = trackId.removePrefix("yt-track-").takeIf { it != trackId }
-    val searchText: String get() = listOf(title, artist.takeUnless(::isUnknownArtist).orEmpty(), "official video")
-        .filter { it.isNotBlank() }.joinToString(" ")
+    private val searchTerms: List<String> get() = listOf(title,artist.takeUnless(::isUnknownArtist).orEmpty())
+        .filter { it.isNotBlank() }
+    val searchText: String get() = (searchTerms + "official (music video)").joinToString(" ")
+    val alternateSearchText: String get() = (searchTerms + "(music video)").joinToString(" ")
 }
 
 internal data class VideoCandidate(
     val id: String, val title: String, val channel: String, val seconds: Int, val views: Long = 0L,
-    val verified: Boolean = false, val officialArtist: Boolean = false
+    val verified: Boolean = false, val officialArtist: Boolean = false,
+    val thumbnailUri: String? = null, val channelId: String? = null
 )
 
 private val videoId = Regex("[A-Za-z0-9_-]{11}")
@@ -52,9 +56,17 @@ private fun videoCandidate(row: JSONObject): VideoCandidate? {
     val seconds = clockSeconds(text("lengthText")) ?: return null
     val badges = row.optJSONArray("ownerBadges")?.toString().orEmpty()
     val official = "BADGE_STYLE_TYPE_VERIFIED_ARTIST" in badges
+    val thumbnails = row.optJSONObject("thumbnail")?.optJSONArray("thumbnails")
+    val images = (0 until (thumbnails?.length() ?: 0)).mapNotNull { thumbnails?.optJSONObject(it) }
+        .filter { it.optString("url").isNotBlank() }
+    val thumbnail = (images.filter { it.optInt("width") in 1..480 }.maxByOrNull { it.optInt("width") }
+        ?: images.minByOrNull { it.optInt("width") })?.optString("url")
+    val channelId = row.optJSONObject("ownerText")?.optJSONArray("runs")?.optJSONObject(0)
+        ?.optJSONObject("navigationEndpoint")?.optJSONObject("browseEndpoint")?.optString("browseId")
+        ?.takeIf { it.matches(Regex("UC[A-Za-z0-9_-]{22}")) }
     return VideoCandidate(id, text("title"), text("ownerText"), seconds,
         text("viewCountText").filter { it in '0'..'9' }.toLongOrNull() ?: 0L,
-        official || "BADGE_STYLE_TYPE_VERIFIED" in badges, official)
+        official || "BADGE_STYLE_TYPE_VERIFIED" in badges, official, thumbnail, channelId)
 }
 
 internal fun clockSeconds(text: String): Int? {
@@ -119,7 +131,8 @@ internal fun musicVideoScore(song: MusicVideoQuery, video: VideoCandidate): Doub
         else song.artist.split(artistSeparator).map(::words).filter { it.isNotEmpty() }
     val context = found + " " + words(video.channel)
     val joined = context.replace(" ", "")
-    val artistFound = artists.any { context.hasPhrase(it) || (it.length > 4 && it.replace(" ", "") in joined) }
+    val channelIdMatch = video.channelId != null && video.channelId in song.artistChannelIds
+    val artistFound = channelIdMatch || artists.any { context.hasPhrase(it) || (it.length > 4 && it.replace(" ", "") in joined) }
     // Film labels often name neither singer nor composer, so a verified channel may stand in for a distinctive title.
     if (!artistFound && !(video.verified && ' ' in title)) return null
 
@@ -133,20 +146,24 @@ internal fun musicVideoScore(song: MusicVideoQuery, video: VideoCandidate): Doub
 
     // An artist badge only counts for this song's artist; other musicians re-upload popular videos.
     val channel = words(video.channel)
-    val ownChannel = video.officialArtist && artists.any { it in channel || channel in it }
-    var score = 4 * log10(video.views.coerceAtLeast(1L).toDouble())
+    val ownChannel = channelIdMatch || (video.officialArtist && channel.isNotBlank() &&
+        artists.any { channel.hasPhrase(it) || it.hasPhrase(channel) })
+    // Popularity is only a tie breaker; it cannot outweigh a recording or artist match.
+    var score = (log10(video.views.coerceAtLeast(1L).toDouble()) * .7).coerceAtMost(7.0)
+    score += 20 // The normalized song title matched.
     if (artistFound) score += 30
-    score += if (ownChannel) 50 else if (video.verified) 20 else 0
+    score += if (channelIdMatch) 58 else if (ownChannel) 46 else if (video.verified) 16 else 0
     if (officialWords.any(found::hasPhrase)) score += 25
     if (bareTitle || stillPictureWords.any { found.hasPhrase(it) && !songWords.hasPhrase(it) }) score -= 35
     if (languageWords.any { found.hasPhrase(it) && !songWords.hasPhrase(it) }) score -= 40
     if (video.id == song.ownVideoId && !bareTitle) score += 30
     if (expected > 0) score += when {
-        abs(video.seconds - expected) <= 5 -> 10
-        ratio in .8..1.25 -> 6
-        ratio in .8..1.6 -> 0
-        ratio in .7..1.6 -> -10
-        else -> -20
+        abs(video.seconds - expected) <= 3 -> 18
+        abs(video.seconds - expected) <= 12 -> 15
+        ratio in .90..1.20 -> 11
+        ratio in .8..1.4 -> 6
+        ratio in .7..1.65 -> -3
+        else -> -17
     }
     return score
 }
@@ -154,7 +171,11 @@ internal fun musicVideoScore(song: MusicVideoQuery, video: VideoCandidate): Doub
 private const val MINIMUM_SCORE = 40.0
 
 /** Best match first. An empty list is better than playing an unrelated video. */
-internal fun rankMusicVideos(song: MusicVideoQuery, results: List<VideoCandidate>): List<VideoCandidate> =
-    results.mapIndexedNotNull { position, video ->
-        musicVideoScore(song, video)?.minus(position)?.takeIf { it >= MINIMUM_SCORE }?.let { video to it }
+internal fun rankMusicVideos(song: MusicVideoQuery, results: List<VideoCandidate>,
+    coverLikeIds: Set<String> = emptySet()): List<VideoCandidate> =
+    results.distinctBy { it.id }.mapIndexedNotNull { position, video ->
+        val score = musicVideoScore(song, video) ?: return@mapIndexedNotNull null
+        if (score < MINIMUM_SCORE) return@mapIndexedNotNull null
+        // A shared album image is a useful warning, never a reason to discard a genuine video.
+        video to (score - position.coerceAtMost(12)*.35 - if (video.id in coverLikeIds) 18.0 else 0.0)
     }.sortedByDescending { it.second }.map { it.first }

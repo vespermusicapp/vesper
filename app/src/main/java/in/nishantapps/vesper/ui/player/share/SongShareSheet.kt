@@ -1,5 +1,11 @@
 package `in`.nishantapps.vesper.ui.player.share
 
+import `in`.nishantapps.vesper.ui.localization.appText
+
+import androidx.compose.ui.res.stringResource
+
+import `in`.nishantapps.vesper.R
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ComponentName
@@ -123,12 +129,12 @@ internal fun SongShareSheet(song:Record,position:Long,onDismiss:()->Unit,onClip:
         try {
             val target=when {
                 component!=null->intent.setComponent(component)
-                packageName!=null->Intent.createChooser(intent.setPackage(packageName),"Share song")
-                else->Intent.createChooser(intent,"Share song")
+                packageName!=null->Intent.createChooser(intent.setPackage(packageName),appText(R.string.ui_share_song))
+                else->Intent.createChooser(intent,appText(R.string.ui_share_song))
             }
             context.startActivity(target)
             onDismiss()
-        } catch(_:Exception) { Toast.makeText(context,"Sharing app unavailable",Toast.LENGTH_SHORT).show() }
+        } catch(_:Exception) { Toast.makeText(context,appText(R.string.ui_sharing_app_unavailable),Toast.LENGTH_SHORT).show() }
     }
     val quick=destinations.firstOrNull { it.kind==ShareKind.LINK &&
         (it.activityLabel.equals("Quick Share",true)||it.activityLabel.equals("Nearby Share",true)) }
@@ -149,7 +155,7 @@ internal fun SongShareSheet(song:Record,position:Long,onDismiss:()->Unit,onClip:
             verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(14.dp)) {
             Cover(song,Modifier.size(56.dp).clip(RoundedCornerShape(14.dp)),description=null)
             Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(5.dp)) {
-                Text(uiText("Share"),fontSize=24.sp,fontWeight=FontWeight.SemiBold,color=Ink)
+                Text(stringResource(R.string.ui_share),fontSize=24.sp,fontWeight=FontWeight.SemiBold,color=Ink)
                 Text(song.title,color=Muted,fontSize=13.sp,maxLines=2,overflow=TextOverflow.Ellipsis)
             }
         }
@@ -158,9 +164,9 @@ internal fun SongShareSheet(song:Record,position:Long,onDismiss:()->Unit,onClip:
             Row(Modifier.fillMaxWidth().padding(start=24.dp,end=18.dp,top=2.dp,bottom=12.dp),
                 verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
                 Icon(RecordIcons.History,null,Modifier.size(21.dp),tint=Muted)
-                Text(uiText("Start at")+" "+ "%d:%02d".format(position/60000,position/1000%60),
+                Text(stringResource(R.string.ui_start_at)+" "+ stringResource(R.string.ui_d_02d).format(position/60000,position/1000%60),
                     Modifier.weight(1f),color=if(atTime)Accent else Muted,fontSize=13.sp)
-                LiquidGlassSwitch(atTime,{atTime=it},Modifier.semantics{contentDescription="Share at current playback time"})
+                LiquidGlassSwitch(atTime,{atTime=it},Modifier.semantics{contentDescription=appText(R.string.ui_share_at_current_playback_time)})
             }
         }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal=20.dp,vertical=12.dp),
@@ -181,7 +187,7 @@ internal fun SongShareSheet(song:Record,position:Long,onDismiss:()->Unit,onClip:
                     }
                 }
             }
-            ShareDestinationTile("Music clip",onClick={onClip(null)}) {
+            ShareDestinationTile(stringResource(R.string.ui_music_clip),onClick={onClip(null)}) {
                 Icon(SongMenuIcons.MusicClip,null,Modifier.size(32.dp),tint=Ink)
             }
         }
@@ -192,8 +198,8 @@ internal fun SongShareSheet(song:Record,position:Long,onDismiss:()->Unit,onClip:
                 HorizontalDivider(Modifier.padding(horizontal=24.dp,vertical=8.dp),color=Ink.copy(alpha=.075f))
                 Row(Modifier.fillMaxWidth().padding(start=26.dp,end=16.dp),
                     verticalAlignment=Alignment.CenterVertically) {
-                    Text(displayed.label,Modifier.weight(1f),fontSize=17.sp,color=Ink,fontWeight=FontWeight.SemiBold)
-                    IconButton(onClick={selectedPackage=null}){Icon(SongMenuIcons.Close,"Close app options",tint=Muted)}
+                    Text(uiText(displayed.label),Modifier.weight(1f),fontSize=17.sp,color=Ink,fontWeight=FontWeight.SemiBold)
+                    IconButton(onClick={selectedPackage=null}){Icon(SongMenuIcons.Close,stringResource(R.string.ui_close_app_options),tint=Muted)}
                 }
                 displayed.options.forEach { option ->
                     val icon=when(option.kind){
@@ -205,7 +211,7 @@ internal fun SongShareSheet(song:Record,position:Long,onDismiss:()->Unit,onClip:
                     // payload type where the same activity accepts both link and video.
                     val label=if(option.generic)option.label else option.label+
                         if(option.kind==ShareKind.LINK)" · Link" else " · Clip"
-                    ShareRow(label,icon,subtitle=if(option.generic)"Choose destination in ${displayed.label}" else null) {
+                    ShareRow(label,icon,subtitle=if(option.generic)stringResource(R.string.ui_choose_destination_in_value , (displayed.label).toString()) else null) {
                         openOption(option)
                     }
                 }
@@ -213,14 +219,14 @@ internal fun SongShareSheet(song:Record,position:Long,onDismiss:()->Unit,onClip:
         }
         HorizontalDivider(Modifier.padding(horizontal=24.dp,vertical=12.dp),color=Ink.copy(alpha=.075f))
         if(link!=null) {
-            ShareRow("Copy link",SongMenuIcons.Link) {
-                context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Song link",link))
-                Toast.makeText(context,"Link copied",Toast.LENGTH_SHORT).show();onDismiss()
+            ShareRow(stringResource(R.string.ui_copy_link),SongMenuIcons.Link) {
+                context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(appText(R.string.ui_song_link),link))
+                Toast.makeText(context,appText(R.string.ui_link_copied),Toast.LENGTH_SHORT).show();onDismiss()
             }
-            if(quick!=null)ShareRow("Quick Share",SongMenuIcons.QuickShare){send(ComponentName(quick.packageName,quick.activityName))}
-            ShareRow("Share with other apps",SongMenuIcons.ShareExternal){send()}
+            if(quick!=null)ShareRow(stringResource(R.string.ui_quick_share),SongMenuIcons.QuickShare){send(ComponentName(quick.packageName,quick.activityName))}
+            ShareRow(stringResource(R.string.ui_share_with_other_apps),SongMenuIcons.ShareExternal){send()}
         }
-        ShareRow("Create music clip",SongMenuIcons.MusicClip){onClip(null)}
+        ShareRow(stringResource(R.string.ui_create_music_clip),SongMenuIcons.MusicClip){onClip(null)}
         }
     }
 }

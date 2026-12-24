@@ -1,5 +1,11 @@
 package `in`.nishantapps.vesper.ui.player
 
+import `in`.nishantapps.vesper.ui.localization.appText
+
+import androidx.compose.ui.res.stringResource
+
+import `in`.nishantapps.vesper.R
+
 import `in`.nishantapps.vesper.core.state.RoomModel
 import `in`.nishantapps.vesper.playback.*
 import `in`.nishantapps.vesper.ui.components.*
@@ -45,7 +51,7 @@ internal fun PlaybackArtistRow(artist:String, size:TextUnit, audio:ActiveAudioFo
             // Keep the touch region separate from the compact visible pill.
             Box(Modifier.heightIn(min=28.dp)
                 .semantics{contentDescription=audio.badge}
-                .clickable(role=Role.Button,onClickLabel="Playback quality details",onClick=onQuality),
+                .clickable(role=Role.Button,onClickLabel=stringResource(R.string.ui_playback_quality_details),onClick=onQuality),
                 contentAlignment=Alignment.Center) {
                 Row(Modifier.clip(RoundedCornerShape(7.dp))
                     .background(Ink.copy(alpha=.065f))
@@ -82,18 +88,18 @@ internal fun PlaybackQualityContent(audio:ActiveAudioFormat,
         .padding(horizontal=20.dp).padding(bottom=20.dp),
         verticalArrangement=Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-            Text("Playback quality",Modifier.weight(1f),color=Ink,fontSize=22.sp,fontWeight=FontWeight.SemiBold)
+            Text(stringResource(R.string.ui_playback_quality),Modifier.weight(1f),color=Ink,fontSize=22.sp,fontWeight=FontWeight.SemiBold)
             if(busy || (audio.origin!=PlaybackOrigin.LOCAL && (listing==null || listing.loading))) {
                 CircularProgressIndicator(Modifier.padding(end=12.dp).size(16.dp)
-                    .semantics { contentDescription=if(busy)"Preparing audio" else "Checking available formats" },
+                    .semantics { contentDescription=if(busy)appText(R.string.ui_preparing_audio) else appText(R.string.ui_checking_available_formats) },
                     color=Accent,strokeWidth=2.dp)
             }
-            GlassIcon(RecordIcons.Close,"Close playback quality",size=36,onClick=onClose)
+            GlassIcon(RecordIcons.Close,stringResource(R.string.ui_close_playback_quality),size=36,onClick=onClose)
         }
         CurrentQualitySummary(audio)
         if(rows.isNotEmpty() || audio.origin!=PlaybackOrigin.LOCAL) {
             HorizontalDivider(color=Muted.copy(alpha=.16f))
-            Text("Available formats",color=Muted,fontSize=13.sp,fontWeight=FontWeight.Medium,
+            Text(stringResource(R.string.ui_available_formats),color=Muted,fontSize=13.sp,fontWeight=FontWeight.Medium,
                 modifier=Modifier.padding(horizontal=8.dp))
             Column(Modifier.fillMaxWidth().selectableGroup(),
                 verticalArrangement=Arrangement.spacedBy(2.dp)) {
@@ -133,13 +139,13 @@ private fun CurrentQualitySummary(audio:ActiveAudioFormat) {
                 null,Modifier.size(16.dp),tint=Muted)
             Text(source,color=Muted,fontSize=12.sp)
             Spacer(Modifier.weight(1f))
-            Text("Current format",color=Accent,fontSize=12.sp,fontWeight=FontWeight.Medium)
+            Text(stringResource(R.string.ui_current_format),color=Accent,fontSize=12.sp,fontWeight=FontWeight.Medium)
         }
         Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
             Text(audio.codec,color=Ink,fontSize=25.sp,fontWeight=FontWeight.SemiBold)
             Text(kind,color=Accent,fontSize=12.sp,fontWeight=FontWeight.Medium)
         }
-        Text(listOfNotNull(audio.sampleRateLabel ?: "Sample rate unknown",
+        Text(listOfNotNull(audio.sampleRateLabel ?: stringResource(R.string.ui_sample_rate_unknown),
             if(audio.codec=="FLAC")audio.bitDepth?.let{"$it-bit"} ?: "Bit depth not reported"
             else audio.bitrateKbps?.let{"$it kbps"} ?: "Bitrate not reported",
             channelLabel(audio.channels)).joinToString(" · "),color=Muted,fontSize=13.sp)
@@ -221,7 +227,8 @@ internal fun rememberSmoothProgress(trackId:String,m:RoomModel):State<Float> {
 }
 
 @Composable
-internal fun SmoothPlayerSeek(trackId:String,m:RoomModel,progress:State<Float>,onSeek:(Float)->Unit,compact:Boolean=false) {
+internal fun SmoothPlayerSeek(trackId:String,m:RoomModel,progress:State<Float>,onSeek:(Float)->Unit,compact:Boolean=false,
+    bottomActions:(@Composable RowScope.()->Unit)?=null) {
     var dragging by remember(trackId){mutableStateOf(false)}
     var draft by remember(trackId){mutableFloatStateOf(0f)}
     var pending by remember(trackId){mutableStateOf<Float?>(null)}
@@ -238,9 +245,11 @@ internal fun SmoothPlayerSeek(trackId:String,m:RoomModel,progress:State<Float>,o
         onValueChangeFinished={if(dragging){pending=draft;onSeek(draft)};dragging=false},
         enabled=m.duration>0,modifier=Modifier.fillMaxWidth(),compact=compact)
     val preview=if(dragging)draft else pending
-    Row(Modifier.fillMaxWidth().height(22.dp),verticalAlignment=Alignment.CenterVertically,
+    Row(Modifier.fillMaxWidth().height(if(bottomActions==null)22.dp else 44.dp),verticalAlignment=Alignment.CenterVertically,
         horizontalArrangement=Arrangement.SpaceBetween) {
         Text(time(preview?.let{(it*m.duration).toLong()} ?: m.position),fontSize=12.sp,color=Muted)
+        if(bottomActions!=null)Row(Modifier.weight(1f),horizontalArrangement=Arrangement.Center,
+            verticalAlignment=Alignment.CenterVertically,content=bottomActions)
         Text(time(m.duration),fontSize=12.sp,color=Muted)
     }
 }

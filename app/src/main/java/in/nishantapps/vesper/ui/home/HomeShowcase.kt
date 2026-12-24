@@ -1,4 +1,10 @@
 package `in`.nishantapps.vesper.ui.home
+
+import `in`.nishantapps.vesper.ui.localization.appText
+
+import androidx.compose.ui.res.stringResource
+
+import `in`.nishantapps.vesper.R
 import `in`.nishantapps.vesper.ui.localization.uiText
 
 
@@ -101,8 +107,8 @@ internal fun homeSections(m:RoomModel):List<YouTubeSection> {
         add(YouTubeSection("Recently played",m.recentlyPlayedSongs,YouTubeEndpoint("vesper-recent-history"),
             layout=HomeLayout.LIST))
         add(YouTubeSection("Made for you",m.dailyMixRecords,YouTubeEndpoint("vesper-daily-mixes"),
-            subtitle=m.dailyMixDate?.let{"Updated · "+it.format(java.time.format.DateTimeFormatter.ofPattern("d MMM"))} ?: "Daily rotation",layout=HomeLayout.CAROUSEL))
-        add(YouTubeSection("Mood sessions",emptyList(),subtitle="Choose your listening mood",layout=HomeLayout.GRID,
+            subtitle=m.dailyMixDate?.let{appText(R.string.ui_updated)+it.format(java.time.format.DateTimeFormatter.ofPattern("d MMM"))} ?: appText(R.string.ui_daily_rotation),layout=HomeLayout.CAROUSEL))
+        add(YouTubeSection("Mood sessions",emptyList(),subtitle=appText(R.string.ui_choose_your_listening_mood),layout=HomeLayout.GRID,
             destinations=SessionMood.entries.map{YouTubeMoodGenre(it.label,it.endpoint,null)}))
         if (m.includesYouTube) {
             addAll(m.remoteHomeSections)
@@ -112,9 +118,9 @@ internal fun homeSections(m:RoomModel):List<YouTubeSection> {
             m.remoteExplore?.let { page ->
                 if (page.newReleaseAlbums.isNotEmpty() && none { it.title.equals("New releases", true) })
                     add(YouTubeSection("New releases", page.newReleaseAlbums,
-                        YouTubeEndpoint("FEmusic_new_releases_albums"), "Fresh albums from YouTube Music", HomeLayout.CAROUSEL))
+                        YouTubeEndpoint("FEmusic_new_releases_albums"), appText(R.string.ui_fresh_albums_from_youtube_music), HomeLayout.CAROUSEL))
                 if (page.moodsAndGenres.isNotEmpty() && none { it.title.equals("Moods and genres", true) })
-                    add(YouTubeSection("Moods and genres", emptyList(), subtitle = "Browse by sound",
+                    add(YouTubeSection("Moods and genres", emptyList(), subtitle = appText(R.string.ui_browse_by_sound),
                         layout = HomeLayout.GRID, destinations = page.moodsAndGenres))
             }
         }
@@ -156,6 +162,11 @@ internal fun HomeScreen(m: RoomModel, state: LazyListState, bottomClearance: Dp,
     var dragDirection by remember { mutableIntStateOf(0) }
     var expectedIndex by remember { mutableIntStateOf(-1) }
     val density = LocalDensity.current
+    val motionBounds = remember { mutableStateOf<Rect?>(null) }
+    val motionViewport = if (!editing && android.animation.ValueAnimator.areAnimatorsEnabled())
+        HomeMotionViewport(motionBounds, with(density) { topClearance.toPx() },
+            with(density) { bottomClearance.toPx() })
+    else null
     val haptic = LocalHapticFeedback.current
     fun enterEdit() {
         if (!editing) {
@@ -366,6 +377,8 @@ internal fun HomeScreen(m: RoomModel, state: LazyListState, bottomClearance: Dp,
     }
     LazyColumn(Modifier.fillMaxSize().graphicsLayer { alpha=if(waitingForAnchor)0f else 1f }
         .onGloballyPositioned { coordinates ->
+            val origin = coordinates.positionInRoot()
+            motionBounds.value = Rect(origin.x, origin.y, origin.x + coordinates.size.width, origin.y + coordinates.size.height)
             if(!waitingForAnchor && coordinates.size.width>0 && coordinates.size.height>0)
                 m.markStartupHomeDrawn()
         }, state = state,
@@ -375,7 +388,7 @@ internal fun HomeScreen(m: RoomModel, state: LazyListState, bottomClearance: Dp,
             Row(Modifier.padding(horizontal = gutter).fillMaxWidth().glass(18).padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Text(m.remoteHomeError.orEmpty(), Modifier.weight(1f), color = Muted, fontSize = 12.sp)
-                Text("Pull down to retry", color = Muted, fontSize = 11.sp)
+                Text(stringResource(R.string.ui_pull_down_to_retry), color = Muted, fontSize = 11.sp)
             }
         }
         items(visible, key = { "shelf:" + it.homeKey() }) { section ->
@@ -399,9 +412,11 @@ internal fun HomeScreen(m: RoomModel, state: LazyListState, bottomClearance: Dp,
                 } }) {
                 Box(Modifier.fillMaxWidth().padding(horizontal=editHorizontal,vertical=editVertical).clipToBounds()) {
                     Box(Modifier.fillMaxWidth().animateContentSize(spring(stiffness = Spring.StiffnessMediumLow))) {
-                        HomeShelf(section, chosen, options.compact, m,
-                            options.showSubtitles, options.showPlayButtons,viewport,
-                            contentGutter=(gutter-editHorizontal).coerceAtLeast(0.dp))
+                        CompositionLocalProvider(LocalHomeMotionViewport provides motionViewport) {
+                            HomeShelf(section, chosen, options.compact, m,
+                                options.showSubtitles, options.showPlayButtons,viewport,
+                                contentGutter=(gutter-editHorizontal).coerceAtLeast(0.dp))
+                        }
                     }
                 }
                 if (outline > 0f) HomeEditFrame(Modifier.matchParentSize().padding(horizontal=HomeEditFrameInset),outline)
@@ -409,13 +424,13 @@ internal fun HomeScreen(m: RoomModel, state: LazyListState, bottomClearance: Dp,
         }
         if (visible.isEmpty() && !m.remoteHomeLoading) item(key = "home-empty") {
             Column(Modifier.padding(horizontal = gutter).fillMaxWidth().glass(22).padding(18.dp)) {
-                Text(if (sections.isEmpty()) "Nothing on the deck yet" else "All sections are hidden", color = Ink, fontSize = 19.sp)
-                if (!editing) Text(if (sections.isEmpty()) "Pull down to try again." else "Add the widgets you want to see.",
+                Text(if (sections.isEmpty()) stringResource(R.string.ui_nothing_on_the_deck_yet) else stringResource(R.string.ui_all_sections_are_hidden), color = Ink, fontSize = 19.sp)
+                if (!editing) Text(if (sections.isEmpty()) stringResource(R.string.ui_pull_down_to_try_again) else stringResource(R.string.ui_add_the_widgets_you_want_to_see),
                     color = Muted, fontSize = 13.sp)
                 if(keys.any { it in options.hidden }) {
                     Spacer(Modifier.height(10.dp))
                     GlassActionButton(onClick={enterEdit();onPickerChange(true)}) {
-                        Icon(RecordIcons.AddWidget,null,Modifier.size(18.dp));Spacer(Modifier.width(6.dp));Text(uiText("Add widgets"))
+                        Icon(RecordIcons.AddWidget,null,Modifier.size(18.dp));Spacer(Modifier.width(6.dp));Text(stringResource(R.string.ui_add_widgets))
                     }
                 }
             }
@@ -430,7 +445,7 @@ internal fun HomeScreen(m: RoomModel, state: LazyListState, bottomClearance: Dp,
         if (m.includesYouTube && m.homeContinuation != null) item(key = "home-more") {
             GlassActionButton(onClick = m::loadMoreHome, enabled = !m.homeMoreLoading,
                 modifier = Modifier.padding(horizontal = gutter).fillMaxWidth().glass(18)) {
-                Text(if (m.homeMoreLoading) "Loading more…" else "Load more recommendations", color = Ink)
+                Text(if (m.homeMoreLoading) stringResource(R.string.ui_loading_more) else stringResource(R.string.ui_load_more_recommendations), color = Ink)
             }
         }
     }
@@ -478,7 +493,7 @@ internal fun LayoutChoiceContent(
                 Text(uiText(description),color=Muted,fontSize=13.sp)
             }
             if(onDismiss!=null)IconButton(onClick=onDismiss) {
-                Icon(RecordIcons.Close,"Close layout picker",tint=Muted)
+                Icon(RecordIcons.Close,stringResource(R.string.ui_close_layout_picker),tint=Muted)
             }
         }
         BoxWithConstraints(Modifier.fillMaxWidth().selectableGroup()) {
@@ -501,7 +516,7 @@ internal fun LayoutChoiceContent(
                 .padding(horizontal=8.dp,vertical=10.dp),
                 verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                 Icon(RecordIcons.Close,null,tint=Color(0xffe7a49d),modifier=Modifier.size(23.dp))
-                Text(uiText("Remove widget"),color=Color(0xffe7a49d),fontSize=15.sp,fontWeight=FontWeight.Medium)
+                Text(stringResource(R.string.ui_remove_widget),color=Color(0xffe7a49d),fontSize=15.sp,fontWeight=FontWeight.Medium)
             }
         }
     }
@@ -542,23 +557,23 @@ internal fun HomeWidgetPickerContent(m:RoomModel,onDismiss:()->Unit) {
     Column(Modifier.fillMaxWidth().heightIn(max=420.dp).padding(14.dp),
         verticalArrangement=Arrangement.spacedBy(8.dp)) {
         var query by remember { mutableStateOf("") }
-        Text("Add widgets", color = Ink, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+        Text(stringResource(R.string.ui_add_widgets), color = Ink, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
         GlassTextField(query, { query = it }, modifier = Modifier.fillMaxWidth(), singleLine = true,
-            placeholder = { Text("Find a widget") })
+            placeholder = { Text(stringResource(R.string.ui_find_a_widget)) })
         val available = ordered.filter { it in options.hidden }.mapNotNull(byKey::get).filter { it.title.contains(query, true) }
         LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(available, key = { it.homeKey() }) { section ->
                 Column(Modifier.fillMaxWidth().glass(16).padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(section.title, color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(uiText(section.title), color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     WidgetArtworkPreview(section, options.layouts[section.homeKey()] ?: HomeLayout.AUTO)
                     GlassActionButton(onClick = { m.updateHomePreferences(options.addWidget(keys, section.homeKey(), options.layouts[section.homeKey()] ?: HomeLayout.AUTO)); onDismiss() }) {
-                        Icon(RecordIcons.AddWidget,"Add widget",tint=Accent)
+                        Icon(RecordIcons.AddWidget,stringResource(R.string.ui_add_widget),tint=Accent)
                     }
                 }
             }
-            if (available.isEmpty()) item { Text("No hidden widgets match. Hold a shelf and remove it to add it back later.", color = Muted, fontSize = 13.sp) }
+            if (available.isEmpty()) item { Text(stringResource(R.string.ui_no_hidden_widgets_match_hold_a_shelf_and_remove_it_to_add_it_b), color = Muted, fontSize = 13.sp) }
             if (m.includesYouTube && m.homeContinuation != null) item {
-                GlassActionButton(onClick = m::loadMoreHome, enabled = !m.homeMoreLoading) { Text("Load more recommendations") }
+                GlassActionButton(onClick = m::loadMoreHome, enabled = !m.homeMoreLoading) { Text(stringResource(R.string.ui_load_more_recommendations)) }
             }
         }
     }
@@ -733,7 +748,7 @@ private fun HomeLoadingSkeleton(topClearance:Dp,bottomClearance:Dp,compact:Boole
         .then(if(opaque) Modifier.background(Night.copy(alpha=.92f)) else Modifier)
         .padding(top=topClearance+8.dp,bottom=bottomClearance)
         .clip(RoundedCornerShape(1.dp))
-        .clearAndSetSemantics { contentDescription="Loading Home" },
+        .clearAndSetSemantics { contentDescription=appText(R.string.ui_loading_home) },
         verticalArrangement=Arrangement.spacedBy(if(compact)18.dp else 28.dp)) {
         repeat(3) { shelf ->
             Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
@@ -820,23 +835,23 @@ private fun HomeShelf(section: YouTubeSection, layout: HomeLayout, compact: Bool
                     maxLines = 1, minLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if(isSpeedDial && m.speedDialPins.isNotEmpty()) {
-                GlassActionButton(onClick={if(!editPins)m.pruneUnavailableSpeedDial();editPins=!editPins}){Text(uiText(if(editPins)"Done" else "Edit"))}
+                GlassActionButton(onClick={if(!editPins)m.pruneUnavailableSpeedDial();editPins=!editPins}){Text(uiText(if(editPins)stringResource(R.string.ui_done) else stringResource(R.string.ui_edit)))}
             } else if(isRecent) {
-                GlassActionButton(onClick=m::openListeningHistory){Text(uiText("View all"))}
+                GlassActionButton(onClick=m::openListeningHistory){Text(stringResource(R.string.ui_view_all))}
             } else if(isDailyMix) {
-                GlassActionButton(enabled=!m.dailyMixLoading,onClick={mixScope.launch{m.refreshDailyMixes(force=true)}}){Text(uiText("Refresh"))}
+                GlassActionButton(enabled=!m.dailyMixLoading,onClick={mixScope.launch{m.refreshDailyMixes(force=true)}}){Text(stringResource(R.string.ui_refresh))}
             } else if(!isSpeedDial)section.more?.let { endpoint ->
-                GlassActionButton(onClick = { m.openBrowse(endpoint, section.title) }) { Text(uiText("More"), color = Ink) }
+                GlassActionButton(onClick = { m.openBrowse(endpoint, section.title) }) { Text(stringResource(R.string.ui_more), color = Ink) }
             }
         }
         if(isSpeedDial && editPins) {
             SpeedDialEditor(m,records,contentGutter)
         } else if(isSpeedDial && records.isEmpty()) {
-            Text(uiText("Pin music from a song or album menu to keep it here."),color=Muted,fontSize=13.sp,modifier=Modifier.padding(horizontal=contentGutter))
+            Text(stringResource(R.string.ui_pin_music_from_a_song_or_album_menu_to_keep_it_here),color=Muted,fontSize=13.sp,modifier=Modifier.padding(horizontal=contentGutter))
         } else if(isRecent && records.isEmpty()) {
-            Text(uiText("Songs you play appear here."),color=Muted,fontSize=13.sp,modifier=Modifier.padding(horizontal=contentGutter))
+            Text(stringResource(R.string.ui_songs_you_play_appear_here),color=Muted,fontSize=13.sp,modifier=Modifier.padding(horizontal=contentGutter))
         } else if(isDailyMix && records.isEmpty()) {
-            Text(uiText(if(m.dailyMixLoading)"Creating your mixes…" else "Play or save some music to build your mixes."),
+            Text(uiText(if(m.dailyMixLoading)stringResource(R.string.ui_creating_your_mixes) else stringResource(R.string.ui_play_or_save_some_music_to_build_your_mixes)),
                 color=Muted,fontSize=13.sp,modifier=Modifier.padding(horizontal=contentGutter))
         } else if (records.isNotEmpty()) when (actual) {
             HomeLayout.LIST -> LazyRow(state=recordScroll,contentPadding = PaddingValues(horizontal = contentGutter), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -844,8 +859,12 @@ private fun HomeShelf(section: YouTubeSection, layout: HomeLayout, compact: Bool
                     // Keep even the final partial page as tall as the other pages.
                     val rows = minOf(records.size, if (compact) 5 else 4)
                     val pageHeight = (if (compact) 57.dp else 68.dp) * rows + 16.dp
-                    Column(Modifier.width(if (compact) 260.dp else 302.dp).height(pageHeight).glass(18).padding(8.dp)) {
-                        group.forEach { HomeShelfRow(it, compact, m, showSubtitles, showPlayButtons) }
+                    HomeScrollCard(Modifier.width(if (compact) 260.dp else 302.dp).height(pageHeight)) { motion ->
+                        Column(motion.glass(18).padding(8.dp)) {
+                            CompositionLocalProvider(LocalHomeMotionViewport provides null) {
+                                group.forEach { HomeShelfRow(it, compact, m, showSubtitles, showPlayButtons) }
+                            }
+                        }
                     }
                 }
             }
@@ -922,7 +941,7 @@ private fun HomeShelf(section: YouTubeSection, layout: HomeLayout, compact: Bool
             }
         }
         if(records.isEmpty() && destinations.isEmpty() && !isSpeedDial && !isRecent && !isDailyMix)
-            Text("No items yet",Modifier.padding(horizontal=contentGutter),color=Muted,fontSize=13.sp)
+            Text(stringResource(R.string.ui_no_items_yet),Modifier.padding(horizontal=contentGutter),color=Muted,fontSize=13.sp)
     }
 }
 
@@ -956,7 +975,7 @@ private fun SpeedDialEditor(m:RoomModel,records:List<Record>,gutter:Dp) {
                     val index=latest.indexOfFirst{it.id==record.id}
                     latest.getOrNull(index-1)?.let{m.moveSpeedDial(record.id,it.id)}
                 },enabled=latest.firstOrNull()?.id!=record.id) {
-                    Icon(RecordIcons.Down,"Move up",Modifier.graphicsLayer{rotationZ=180f},tint=Muted)
+                    Icon(RecordIcons.Down,stringResource(R.string.ui_move_up),Modifier.graphicsLayer{rotationZ=180f},tint=Muted)
                 }
                 Box(Modifier.size(40.dp).pointerInput(record.id,threshold) {
                     detectDragGesturesAfterLongPress(onDragStart={dragging=record.id;travel=0f},
@@ -969,17 +988,18 @@ private fun SpeedDialEditor(m:RoomModel,records:List<Record>,gutter:Dp) {
                             travel=0f
                         }
                     }
-                },contentAlignment=Alignment.Center){Text("≡",color=Muted,fontSize=24.sp)}
-                IconButton(onClick={m.unpinSpeedDial(record.id)}){Icon(RecordIcons.Close,"Unpin",tint=Muted)}
+                },contentAlignment=Alignment.Center){Text(stringResource(R.string.ui_symbol_b28029547),color=Muted,fontSize=24.sp)}
+                IconButton(onClick={m.unpinSpeedDial(record.id)}){Icon(RecordIcons.Close,stringResource(R.string.ui_unpin),tint=Muted)}
             }
         } }
-        Text("Hold the handle to reorder.",color=Muted,fontSize=11.sp,modifier=Modifier.padding(8.dp))
+        Text(stringResource(R.string.ui_hold_the_handle_to_reorder),color=Muted,fontSize=11.sp,modifier=Modifier.padding(8.dp))
     }
 }
 
 @Composable
 private fun HomeShelfCard(r: Record, m: RoomModel, modifier: Modifier, compact: Boolean, showSubtitles: Boolean, showPlayButtons: Boolean, wide: Boolean = false) {
-    Column(modifier.songClickable(m,r) { m.open(r) }) {
+    HomeScrollCard(modifier) { motion ->
+    Column(motion.songClickable(m,r) { m.open(r) }) {
         val artist = r.remoteKind == YouTubeKind.ARTIST
         // Use one artwork height for all cards in the current layout, even mixed artist/album shelves.
         Box(Modifier.fillMaxWidth().aspectRatio(if (wide) 1.65f else 1f), contentAlignment = Alignment.Center) {
@@ -987,7 +1007,7 @@ private fun HomeShelfCard(r: Record, m: RoomModel, modifier: Modifier, compact: 
                 Cover(r, Modifier.fillMaxHeight().aspectRatio(1f).clip(CircleShape), r.title)
             } else {
                 Cover(r, Modifier.matchParentSize().clip(RoundedCornerShape(16.dp)), r.title)
-                if (showPlayButtons) GlassIcon(RecordIcons.Play, "Play " + r.title,
+                if (showPlayButtons) GlassIcon(RecordIcons.Play, stringResource(R.string.ui_play_deec1e443) + r.title,
                     Modifier.align(Alignment.BottomEnd).padding(6.dp), size = if (compact) 34 else 40) { m.play(r) }
             }
         }
@@ -998,11 +1018,13 @@ private fun HomeShelfCard(r: Record, m: RoomModel, modifier: Modifier, compact: 
         if (showSubtitles) Text(r.artist, Modifier.fillMaxWidth(), color = Muted, fontSize = 11.sp,
             maxLines = 1, minLines = 1, overflow = TextOverflow.Ellipsis)
     }
+    }
 }
 
 @Composable
 private fun HomeShelfRow(r: Record, compact: Boolean, m: RoomModel, showSubtitles: Boolean, showPlayButtons: Boolean) {
-    Row(Modifier.fillMaxWidth().height(if (compact) 57.dp else 68.dp).songClickable(m,r) { m.open(r) }.padding(horizontal = 3.dp),
+    HomeScrollCard(Modifier.fillMaxWidth().height(if (compact) 57.dp else 68.dp)) { motion ->
+    Row(motion.songClickable(m,r) { m.open(r) }.padding(horizontal = 3.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Cover(r, Modifier.size(if (compact) 42.dp else 50.dp).clip(RoundedCornerShape(9.dp)))
         Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
@@ -1010,8 +1032,9 @@ private fun HomeShelfRow(r: Record, compact: Boolean, m: RoomModel, showSubtitle
             if (showSubtitles) Text(r.artist, color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         val artist = r.remoteKind == YouTubeKind.ARTIST
-        if (showPlayButtons || artist) GlassIcon(if (artist) RecordIcons.Chevron else RecordIcons.Play, if (artist) "Open artist" else "Play " + r.title,
+        if (showPlayButtons || artist) GlassIcon(if (artist) RecordIcons.Chevron else RecordIcons.Play, if (artist) stringResource(R.string.ui_open_artist) else stringResource(R.string.ui_play_deec1e443) + r.title,
             size = 38) { if (artist) m.open(r) else m.play(r) }
+    }
     }
 }
 
@@ -1020,7 +1043,8 @@ private fun HomeDestination(mood: YouTubeMoodGenre, m: RoomModel, modifier: Modi
     val session=SessionMood.fromEndpoint(mood.endpoint.browseId)
     if(session!=null) {
         var open by remember(mood.endpoint.browseId,m.youtubeAccountRevision){mutableStateOf(false)}
-        Row(modifier.height(height).glass(18).clickable{open=true}.padding(12.dp),
+        HomeScrollCard(modifier.height(height)) { motion ->
+        Row(motion.glass(18).clickable{open=true}.padding(12.dp),
             verticalAlignment=Alignment.CenterVertically) {
             Box(Modifier.size(28.dp).clip(CircleShape).background(Color(session.color).copy(alpha=.35f)),contentAlignment=Alignment.Center) {
                 Icon(RecordIcons.Equalizer,null,tint=Color(session.color),modifier=Modifier.size(18.dp))
@@ -1028,18 +1052,21 @@ private fun HomeDestination(mood: YouTubeMoodGenre, m: RoomModel, modifier: Modi
             Spacer(Modifier.width(9.dp))
             Column(Modifier.weight(1f)) {
                 Text(session.label,color=Ink,fontWeight=FontWeight.Medium,maxLines=1)
-                if(showSubtitles)Text(session.description,color=Muted,fontSize=11.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+                if(showSubtitles)Text(uiText(session.description),color=Muted,fontSize=11.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
             }
             Icon(RecordIcons.Chevron,null,tint=Muted,modifier=Modifier.size(16.dp))
+        }
         }
         if(open)MoodSessionDialog(m,session,onDismiss={open=false})
         return
     }
-    Row(modifier.height(height).glass(18).clickable { m.openBrowse(mood.endpoint, mood.title) }.padding(12.dp),
+    HomeScrollCard(modifier.height(height)) { motion ->
+    Row(motion.glass(18).clickable { m.openBrowse(mood.endpoint, mood.title) }.padding(12.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Text(mood.title, Modifier.weight(1f), color = Ink, fontWeight = FontWeight.Medium,
             maxLines = 2, overflow = TextOverflow.Ellipsis)
         Icon(RecordIcons.Chevron, null, tint = Muted, modifier = Modifier.size(18.dp))
+    }
     }
 }
 
@@ -1053,10 +1080,10 @@ internal fun BrowseScreen(m: RoomModel, state: LazyListState, bottomClearance: D
     ) {
         item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                GlassIcon(RecordIcons.Down, "Go back", onClick = m::back)
+                GlassIcon(RecordIcons.Down, stringResource(R.string.ui_go_back), onClick = m::back)
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
-                    Eyebrow("YOUTUBE MUSIC", Muted)
+                    Eyebrow(stringResource(R.string.ui_youtube_music), Muted)
                     Text(m.remoteBrowseTitle, color = Ink, fontSize = 25.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
@@ -1070,13 +1097,13 @@ internal fun BrowseScreen(m: RoomModel, state: LazyListState, bottomClearance: D
                     Text(record.title, color = Ink, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(record.artist, color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                if(record.playsDirectlyOnTap()) IconButton(onClick={m.openSongMenu(record)}) { Icon(RecordIcons.More,"Song options",tint=Muted) }
+                if(record.playsDirectlyOnTap()) IconButton(onClick={m.openSongMenu(record)}) { Icon(RecordIcons.More,stringResource(R.string.ui_song_options),tint=Muted) }
                 else Icon(RecordIcons.Chevron, null, tint = Muted)
             }
         }
         if (page?.continuation != null) item {
             GlassActionButton(onClick = m::loadMoreBrowse, enabled = !m.remoteBrowseLoading, modifier = Modifier.fillMaxWidth()) {
-                Text(if (m.remoteBrowseLoading) "Loading…" else "Load more")
+                Text(if (m.remoteBrowseLoading) stringResource(R.string.ui_loading) else stringResource(R.string.ui_load_more))
             }
         }
     }
@@ -1096,7 +1123,8 @@ private fun Spotlight(r:Record,m:RoomModel,contentGutter:Dp=gutter,compact:Boole
         if(maxWidth>=420.dp) {
             // Keep the artwork square instead of cropping it into an increasingly
             // wide banner as the tablet's browsing pane expands.
-            Row(Modifier.widthIn(max=560.dp).fillMaxWidth()
+            HomeScrollCard(Modifier.widthIn(max=560.dp).fillMaxWidth()) { motion ->
+            Row(motion
                 .clip(RoundedCornerShape(22.dp)).background(Ink.copy(alpha=.055f))
                 .border(1.dp,Ink.copy(alpha=.075f),RoundedCornerShape(22.dp))
                 .songClickable(m,r){m.open(r)}.padding(12.dp),
@@ -1113,17 +1141,19 @@ private fun Spotlight(r:Record,m:RoomModel,contentGutter:Dp=gutter,compact:Boole
                     if(showSubtitles)Text(r.artist,color=Muted,fontSize=13.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
                     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,
                         horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                        GlassIcon(RecordIcons.Heart,"Save",selected=r.id in m.liked,size=44){m.toggleLike(r)}
+                        GlassIcon(RecordIcons.Heart,stringResource(R.string.ui_save),selected=r.id in m.liked,size=44){m.toggleLike(r)}
                         val artist=r.remoteKind==YouTubeKind.ARTIST
                         if(showPlayButtons || artist)GlassIcon(if(artist)RecordIcons.Chevron else RecordIcons.Play,
-                            if(artist)"Open artist" else "Play",size=46,selected=true,themed=true){
+                            if(artist)stringResource(R.string.ui_open_artist) else stringResource(R.string.ui_play),size=46,selected=true,themed=true){
                             if(artist)m.open(r) else m.play(r)
                         }
                     }
                 }
             }
+            }
         } else {
-    Box(Modifier.fillMaxWidth().height(if(compact)210.dp else 265.dp).clip(RoundedCornerShape(24.dp)).songClickable(m,r) { m.open(r) }) {
+    HomeScrollCard(Modifier.fillMaxWidth().height(if(compact)210.dp else 265.dp)) { motion ->
+    Box(motion.clip(RoundedCornerShape(24.dp)).songClickable(m,r) { m.open(r) }) {
         Cover(r,Modifier.matchParentSize(),r.title)
         Box(Modifier.matchParentSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha=.2f),.32f to Color.Transparent,.65f to Color.Black.copy(alpha=.55f),1f to Color(0xf5100d13))))
         Row(Modifier.align(Alignment.TopStart).fillMaxWidth().padding(14.dp),verticalAlignment=Alignment.CenterVertically) {
@@ -1133,21 +1163,22 @@ private fun Spotlight(r:Record,m:RoomModel,contentGutter:Dp=gutter,compact:Boole
             }
         }
         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(18.dp)) {
-            Eyebrow("IN THE SPOTLIGHT",Ink)
+            Eyebrow(stringResource(R.string.ui_in_the_spotlight),Ink)
             Spacer(Modifier.height(4.dp))
             Text(r.title,color=Ink,fontSize=30.sp,lineHeight=32.sp,fontWeight=FontWeight.SemiBold,maxLines=1,minLines=1,overflow=TextOverflow.Ellipsis)
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment=Alignment.CenterVertically) {
                 if(showSubtitles)Text(r.artist,Modifier.weight(1f),color=Ink.copy(alpha=.85f),fontSize=14.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
                 else Spacer(Modifier.weight(1f))
-                GlassIcon(RecordIcons.Heart,"Save",selected=r.id in m.liked,size=44){m.toggleLike(r)}
+                GlassIcon(RecordIcons.Heart,stringResource(R.string.ui_save),selected=r.id in m.liked,size=44){m.toggleLike(r)}
                 Spacer(Modifier.width(8.dp))
                 val artist=r.remoteKind==YouTubeKind.ARTIST
                 if(showPlayButtons || artist)Box(Modifier.size(52.dp).clip(CircleShape).background(Ink).clickable { if(artist)m.open(r) else m.play(r) },contentAlignment=Alignment.Center) {
-                    Icon(if(artist)RecordIcons.Chevron else RecordIcons.Play,if(artist)"Open artist" else "Play",tint=Night,modifier=Modifier.size(25.dp))
+                    Icon(if(artist)RecordIcons.Chevron else RecordIcons.Play,if(artist)stringResource(R.string.ui_open_artist) else stringResource(R.string.ui_play),tint=Night,modifier=Modifier.size(25.dp))
                 }
             }
         }
+    }
     }
         }
     }
@@ -1164,7 +1195,7 @@ private fun ArtworkRail(title:String,subtitle:String,records:List<Record>,m:Room
                     Box(Modifier.size(150.dp).clip(RoundedCornerShape(18.dp))) {
                         Cover(r,Modifier.matchParentSize(),r.title)
                         Box(Modifier.align(Alignment.BottomEnd).padding(8.dp).size(44.dp).clip(CircleShape).background(Color(0xe6201820)).clickable { m.play(r) },contentAlignment=Alignment.Center) {
-                            Icon(RecordIcons.Play,"Play ${r.title}",tint=Ink,modifier=Modifier.size(20.dp))
+                            Icon(RecordIcons.Play,stringResource(R.string.ui_play_value , (r.title).toString()),tint=Ink,modifier=Modifier.size(20.dp))
                         }
                     }
                     Spacer(Modifier.height(8.dp))
@@ -1184,6 +1215,6 @@ private fun HomeSong(r:Record,title:String,m:RoomModel) {
             Text(title,color=Ink,fontSize=14.sp,fontWeight=FontWeight.Medium,maxLines=1,overflow=TextOverflow.Ellipsis)
             Text(r.artist,color=Muted,fontSize=12.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
         }
-        GlassIcon(RecordIcons.Play,"Play $title",size=44){m.play(r)}
+        GlassIcon(RecordIcons.Play,stringResource(R.string.ui_play_value , (title).toString()),size=44){m.play(r)}
     }
 }

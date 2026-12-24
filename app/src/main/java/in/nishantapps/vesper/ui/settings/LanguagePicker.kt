@@ -1,5 +1,9 @@
 package `in`.nishantapps.vesper.ui.settings
 
+import androidx.compose.ui.res.stringResource
+
+import `in`.nishantapps.vesper.R
+
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -32,8 +36,8 @@ internal fun LanguagePicker(onClose:()->Unit) {
     var choice by remember{mutableStateOf(current)}
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement=Arrangement.spacedBy(12.dp)) {
-        Text(uiText("App language"),color=Ink,fontSize=26.sp,fontWeight=FontWeight.SemiBold)
-        Text(uiText("Language changes apply to the interface, not song titles or lyrics."),color=Muted,fontSize=13.sp)
+        Text(stringResource(R.string.ui_app_language),color=Ink,fontSize=26.sp,fontWeight=FontWeight.SemiBold)
+        Text(stringResource(R.string.ui_language_changes_apply_to_the_interface_not_song_titles_or_lyrics),color=Muted,fontSize=13.sp)
         AppLanguage.entries.forEach { language ->
             Row(Modifier.fillMaxWidth().clickable{choice=language}.padding(vertical=10.dp),verticalAlignment=Alignment.CenterVertically) {
                 Text(if(language==AppLanguage.SYSTEM)uiText(language.nativeName) else language.nativeName,
@@ -42,15 +46,15 @@ internal fun LanguagePicker(onClose:()->Unit) {
             }
             HorizontalDivider(color=Ink.copy(alpha=.06f))
         }
-        Text(uiText("Some screens may still appear in English."),color=Muted,fontSize=12.sp)
+        Text(stringResource(R.string.ui_some_screens_may_still_appear_in_english),color=Muted,fontSize=12.sp)
         Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-            GlassActionButton(onClose,Modifier.weight(1f)){Text(uiText("Cancel"))}
+            GlassActionButton(onClose,Modifier.weight(1f)){Text(stringResource(R.string.ui_cancel))}
             GlassActionButton({
                 context.findActivity()?.let { activity ->
                     onClose()
                     AppLanguages.apply(activity,choice)
                 }
-            },Modifier.weight(1f),enabled=choice!=current && context.findActivity()!=null){Text(uiText("Apply"))}
+            },Modifier.weight(1f),enabled=choice!=current && context.findActivity()!=null){Text(stringResource(R.string.ui_apply))}
         }
     }
 }

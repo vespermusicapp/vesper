@@ -1,5 +1,9 @@
 package `in`.nishantapps.vesper.ui.player.share
 
+import `in`.nishantapps.vesper.ui.localization.appText
+
+import `in`.nishantapps.vesper.R
+
 import android.graphics.*
 import android.text.Layout
 import android.text.StaticLayout
@@ -12,9 +16,13 @@ import `in`.nishantapps.vesper.ui.player.*
 import `in`.nishantapps.vesper.ui.theme.*
 import kotlin.math.*
 
-internal enum class ClipMode(val label:String) { PLAYER("Minimal"), LYRICS("Lyrics only"), BOTH("Hybrid") }
-internal enum class ClipRatio(val label:String,val w:Int,val h:Int) {
-    STORY("9:16",720,1280), SQUARE("1:1",720,720), LANDSCAPE("16:9",1280,720)
+internal enum class ClipMode(val labelRes:Int) { PLAYER(R.string.ui_minimal), LYRICS(R.string.ui_lyrics_only), BOTH(R.string.ui_hybrid) ;
+    val label:String get()=appText(labelRes)
+}
+internal enum class ClipRatio(val labelRes:Int,val w:Int,val h:Int) {
+    STORY(R.string.ui_9_16,720,1280), SQUARE(R.string.ui_1_1,720,720), LANDSCAPE(R.string.ui_16_9,1280,720)
+;
+    val label:String get()=appText(labelRes)
 }
 internal data class ClipCue(val ms:Long,val text:String,val words:List<TimedWord> = emptyList())
 internal fun parseClipLrc(raw:String):List<ClipCue> {

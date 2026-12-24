@@ -1,5 +1,9 @@
 package `in`.nishantapps.vesper
 
+import `in`.nishantapps.vesper.ui.localization.appText
+
+import androidx.compose.ui.res.stringResource
+
 import `in`.nishantapps.vesper.core.diagnostics.StartupTiming
 import `in`.nishantapps.vesper.core.model.*
 import `in`.nishantapps.vesper.core.state.*
@@ -130,6 +134,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleWidgetIntent(intent)
+        room.mcp.handleBrowserPairingLink(intent.data)
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         setTheme(R.style.Theme_Vesper)
@@ -139,6 +144,7 @@ class MainActivity : ComponentActivity() {
         if(android.os.Build.VERSION.SDK_INT>=28)normalCutoutMode=window.attributes.layoutInDisplayCutoutMode
         updateVideoSystemBars(savedInstanceState!=null && room.musicVideo.isOpen && room.screen==Screen.PLAYER)
         handleWidgetIntent(intent)
+        if (savedInstanceState == null) room.mcp.handleBrowserPairingLink(intent.data)
         setContent {
             // Draw the lightweight logo first; compose Home behind it on the next frame.
             var showLogo by remember { mutableStateOf(savedInstanceState==null) }
@@ -197,6 +203,7 @@ class MainActivity : ComponentActivity() {
                     RecordRoom(room,updates)
                     SessionChallengeLayer()
                     `in`.nishantapps.vesper.integration.mcp.McpConsent(room.mcp)
+                    `in`.nishantapps.vesper.integration.mcp.BrowserPairingConsent(room.mcp)
                 }
                 if(showLogo)StartupLogo(reveal) {
                     showLogo=false
@@ -231,8 +238,8 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         renewalJob?.cancel();renewalJob=null
         // Rotation recreates the screen but keeps the video.
-        if(!isChangingConfigurations)room.leaveMusicVideoForBackground()
         room.setUiVisible(false)
+        if(!isChangingConfigurations)room.leaveMusicVideoForBackground()
         super.onStop()
     }
 
@@ -319,6 +326,9 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
     val cover=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){ uri -> val record=coverFor; if(uri!=null && record!=null)m.setCover(record,uri) }
     val chooseCover:(Record)->Unit={ coverFor=it;cover.launch(arrayOf("image/*")) }
     var sheet by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(sheet) {
+        if (!FeatureFlags.EXTENSIONS && sheet == "Extensions") sheet = null
+    }
     var lastPlaybackFormat by remember { mutableStateOf<ActiveAudioFormat?>(null) }
     fun openPlayerSheet(route:String) {
         if(route=="Playback quality") {
@@ -401,6 +411,9 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
     val searchScroll = rememberLazyListState()
     val libraryScroll = rememberLazyListState()
     var settingsCategory by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<SettingsCategory?>(null) }
+    LaunchedEffect(settingsCategory) {
+        if (!FeatureFlags.EXTENSIONS && settingsCategory == SettingsCategory.EXTENSIONS) settingsCategory = null
+    }
     val openMcpSettingsRequested = m.mcp.openSettingsRequested
     LaunchedEffect(openMcpSettingsRequested) {
         if (openMcpSettingsRequested) {
@@ -753,7 +766,7 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
                                     account={sheet="YouTube Music account"},
                                     customize={m.navigate(Screen.HOME);homeEditing=true},
                                     playback={sheet="Playback settings"},resetHome={confirmHomeReset=true},
-                                    background={sheet="Background"},openInsights={sheet="Insights"},playerAppearance={sheet="Player layout"},miniAppearance={sheet="Mini-player style"},lyricsAppearance={sheet="Lyrics appearance"},replayTour={tour.replay();m.navigate(Screen.HOME)},checkUpdates={sheet="Software update"},changelog={sheet="Changelog"},playerSettings={sheet="Player settings"},downloads={sheet="Downloads"},extensions={sheet="Extensions"},appFont={sheet="App font"},language={sheet="App language"},feedback={sheet="Feedback"})
+                                    background={sheet="Background"},openInsights={sheet="Insights"},playerAppearance={sheet="Player layout"},miniAppearance={sheet="Mini-player style"},lyricsAppearance={sheet="Lyrics appearance"},replayTour={tour.replay();m.navigate(Screen.HOME)},checkUpdates={sheet="Software update"},changelog={sheet="Changelog"},playerSettings={sheet="Player settings"},downloads={sheet="Downloads"},extensions={if (FeatureFlags.EXTENSIONS) sheet="Extensions"},appFont={sheet="App font"},language={sheet="App language"},feedback={sheet="Feedback"})
                             }
                             }
                             val extensionRoute = route.name.lowercase()
@@ -808,7 +821,7 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                     Box(Modifier.size(6.dp).background(tint, CircleShape))
-                    Icon(RecordIcons.Radio, if (live) "MCP connected" else "MCP reconnecting",
+                    Icon(RecordIcons.Radio, if (live) stringResource(R.string.ui_mcp_connected) else stringResource(R.string.ui_mcp_reconnecting),
                         Modifier.size(22.dp), tint = tint)
                 }
             }
@@ -816,10 +829,10 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
                 enter=slideInVertically(tween(300,easing=FastOutSlowInEasing)){-it}+fadeIn(tween(200)),
                 exit=slideOutVertically(tween(240,easing=FastOutSlowInEasing)){-it}+fadeOut(tween(170))) {
                 Row(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
-                    HomeEditControl(RecordIcons.AddWidget,"Add widgets",homePicker,
+                    HomeEditControl(RecordIcons.AddWidget,stringResource(R.string.ui_add_widgets),homePicker,
                         backdropBlurred=editLens && lensEffect!=null && addWidgetBounds!=null,
                         onBounds={ addWidgetBounds=it }) { homePicker=!homePicker }
-                    HomeEditControl(RecordIcons.Done,"Finish customizing",true,
+                    HomeEditControl(RecordIcons.Done,stringResource(R.string.ui_finish_customizing),true,
                         backdropBlurred=editLens && lensEffect!=null && doneBounds!=null,
                         onBounds={ doneBounds=it }) { homePicker=false;homeEditing=false }
                 }
@@ -880,9 +893,9 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
             } else VesperSheet(shownPopup ?: "sheet:Options",blurred,bounds,{dismissPopup()},bottomAnimation) { popup ->
             when(popup) {
                 "reset" -> GlassConfirmContent(
-                    title="Reset Home layout?",
-                    message="This restores default layouts and hidden shelves. Your saved music and account are unchanged.",
-                    confirmText="Reset",dismissText="Cancel",
+                    title=stringResource(R.string.ui_reset_home_layout_6d6e2b685),
+                    message=stringResource(R.string.ui_this_restores_default_layouts_and_hidden_shelves_your_saved_mu),
+                    confirmText=stringResource(R.string.ui_reset),dismissText=stringResource(R.string.ui_cancel),
                     onDismiss={confirmHomeReset=false},
                     onConfirm={m.updateHomePreferences(HomePreferences());confirmHomeReset=false})
                 "widgets" -> {
@@ -915,7 +928,7 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
                 }
                 "sheet:Download audio" -> if(FeatureFlags.DOWNLOADS)DownloadAudioContent(m) {sheet=null}
                 "sheet:Feedback" -> FeedbackSheet(feedbackPrompt) { sheet=null }
-                "sheet:Extensions" -> ExtensionManagerContent()
+                "sheet:Extensions" -> if (FeatureFlags.EXTENSIONS) ExtensionManagerContent()
                 "sheet:Downloads" -> if(FeatureFlags.DOWNLOADS)DownloadsManagerContent(m,
                     onDownloadAudio={m.clearDownloadError();sheet="Download audio"},
                     onClose={sheet=null})
@@ -946,7 +959,7 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
                 }
                 "sheet:Collection sort" -> m.selected?.let { r ->
                     val optionsRoute=if(r.isNativePlaylist)"Playlist options" else "Album options"
-                    SheetChoices("Sort collection",
+                    SheetChoices(stringResource(R.string.ui_sort_collection),
                         PlaylistSort.entries.map { it.collectionLabel(r.isNativePlaylist) },
                         playlistSort.collectionLabel(r.isNativePlaylist),onChoose={label ->
                             PlaylistSort.entries.firstOrNull { it.collectionLabel(r.isNativePlaylist)==label }
@@ -961,32 +974,32 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
                     Box(Modifier.fillMaxWidth()) {
                         Column(Modifier.fillMaxWidth().padding(horizontal=22.dp).padding(bottom=22.dp),
                             verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                            Headline("Export playlist",28)
-                            Text("Vesper JSON stores song references, not audio files or account credentials. Import local audio on the receiving device first.",color=Muted,fontSize=13.sp)
+                            Headline(stringResource(R.string.ui_export_playlist),28)
+                            Text(stringResource(R.string.ui_vesper_json_stores_song_references_not_audio_files_or_account),color=Muted,fontSize=13.sp)
                             GlassActionButton(onClick={sheet=null;exportPlaylist(r,false)},enabled=!m.playlistTransferBusy,
-                                modifier=Modifier.fillMaxWidth()) { Text("Vesper JSON · all songs") }
+                                modifier=Modifier.fillMaxWidth()) { Text(stringResource(R.string.ui_vesper_json_all_songs)) }
                             GlassActionButton(onClick={sheet=null;exportPlaylist(r,true)},enabled=r.hasRemoteTracks && !m.playlistTransferBusy,
-                                modifier=Modifier.fillMaxWidth()) { Text("M3U · online songs only") }
+                                modifier=Modifier.fillMaxWidth()) { Text(stringResource(R.string.ui_m3u_online_songs_only)) }
                         }
                     }
                 }
                 "sheet:Sync playlists" -> Box(Modifier.fillMaxWidth()) {
                     val scope=rememberCoroutineScope()
                     Column(Modifier.fillMaxWidth().heightIn(max=440.dp).padding(horizontal=22.dp).padding(bottom=22.dp)) {
-                        Headline("YouTube Music playlists",26)
-                        Text("Refresh your saved playlists. Sync a playlist to create or update a Vesper copy without changing YouTube Music.",color=Muted,fontSize=13.sp)
-                        if(!m.youtubeAccountConnected)GlassActionButton(onClick={sheet="YouTube Music account"}){Text("Connect account")}
+                        Headline(stringResource(R.string.ui_youtube_music_playlists),26)
+                        Text(stringResource(R.string.ui_refresh_your_saved_playlists_sync_a_playlist_to_create_or_upda),color=Muted,fontSize=13.sp)
+                        if(!m.youtubeAccountConnected)GlassActionButton(onClick={sheet="YouTube Music account"}){Text(stringResource(R.string.ui_connect_account))}
                         else {
-                            GlassActionButton(enabled=!m.remoteLikedPlaylistsLoading,onClick={scope.launch { m.loadLikedPlaylists() }}) { Text("Refresh library") }
+                            GlassActionButton(enabled=!m.remoteLikedPlaylistsLoading,onClick={scope.launch { m.loadLikedPlaylists() }}) { Text(stringResource(R.string.ui_refresh_library)) }
                             if(m.remoteLikedPlaylistsLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
-                            if(m.playlistSyncBusy)Text("Syncing playlist…",color=Muted,fontSize=12.sp)
-                            if(m.remoteLikedPlaylistsFailed)Text("Couldn't refresh playlists. Try again.",color=Muted,fontSize=12.sp)
+                            if(m.playlistSyncBusy)Text(stringResource(R.string.ui_syncing_playlist),color=Muted,fontSize=12.sp)
+                            if(m.remoteLikedPlaylistsFailed)Text(stringResource(R.string.ui_couldn_t_refresh_playlists_try_again),color=Muted,fontSize=12.sp)
                             LazyColumn(Modifier.heightIn(max=280.dp)) {
                                 items(m.remoteLikedPlaylists,key={it.id}) { r ->
                                     Row(Modifier.fillMaxWidth().padding(vertical=7.dp),verticalAlignment=Alignment.CenterVertically) {
                                         Cover(r,Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)))
                                         Text(r.title,Modifier.weight(1f).padding(horizontal=10.dp),color=Ink,maxLines=2)
-                                        GlassActionButton(onClick={m.syncYoutubePlaylist(r)},enabled=!m.playlistSyncBusy){Text("Sync")}
+                                        GlassActionButton(onClick={m.syncYoutubePlaylist(r)},enabled=!m.playlistSyncBusy){Text(stringResource(R.string.ui_sync))}
                                     }
                                 }
                             }
@@ -999,8 +1012,8 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
                     }
                 }
                 "sheet:Delete playlist" -> m.selected?.takeIf { it.isNativePlaylist }?.let { r ->
-                    GlassConfirmContent(title="Delete playlist?",message="Delete ${r.title}? Your songs and current queue will not be deleted.",
-                        confirmText="Delete",dismissText="Cancel",
+                    GlassConfirmContent(title=stringResource(R.string.ui_delete_playlist),message=stringResource(R.string.ui_delete_value_your_songs_and_current_queue_will_not_be_deleted , (r.title).toString()),
+                        confirmText=stringResource(R.string.ui_delete),dismissText=stringResource(R.string.ui_cancel),
                         onDismiss={sheet=null},onConfirm={sheet=null;m.deletePlaylist(r.id)})
                 }
                 "sheet:Queue" -> Box(Modifier.fillMaxWidth()) {
@@ -1013,22 +1026,22 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
                         onBack={sheet="Made for you"})
                 }
                 "sheet:Clear insights" -> GlassConfirmContent(
-                    title="Clear listening insights?",message="Remove the listening statistics for this account on this device? Your music and recent history are unchanged.",
-                    confirmText="Clear",dismissText="Cancel",onDismiss={sheet="Insights"},onConfirm={
+                    title=stringResource(R.string.ui_clear_listening_insights),message=stringResource(R.string.ui_remove_the_listening_statistics_for_this_account_on_this_devic),
+                    confirmText=stringResource(R.string.ui_clear),dismissText=stringResource(R.string.ui_cancel),onDismiss={sheet="Insights"},onConfirm={
                         val scope=playbackScope(context)
                         insightScope.launch {
                             val result=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                                 runCatching { InsightsStore.get(context).clear(scope) }
                             }
-                            m.message=if(result.isSuccess)"Insights cleared" else "Couldn't clear insights."
+                            m.message=if(result.isSuccess)appText(R.string.ui_insights_cleared) else appText(R.string.ui_couldn_t_clear_insights)
                             sheet="Insights"
                         }
                     })
                 "sheet:Clear listening history" -> GlassConfirmContent(
-                    title="Clear listening history?",message="Remove your recent listening history from Vesper on this device? Listening insights and saved music will remain.",
-                    confirmText="Clear",dismissText="Cancel",
+                    title=stringResource(R.string.ui_clear_listening_history),message=stringResource(R.string.ui_remove_your_recent_listening_history_from_vesper_on_this_devic),
+                    confirmText=stringResource(R.string.ui_clear),dismissText=stringResource(R.string.ui_cancel),
                     onDismiss={sheet=null},onConfirm={m.clearListeningHistory();sheet=null})
-                "sheet:Equalizer preset" -> SheetChoices("Equalizer preset",
+                "sheet:Equalizer preset" -> SheetChoices(stringResource(R.string.ui_equalizer_preset),
                     EqPreset.entries.filter { it!=EqPreset.CUSTOM }.map { it.label },
                     m.soundSettings.preset.label, onChoose={label ->
                         EqPreset.entries.firstOrNull { it.label==label }?.let { preset ->
@@ -1063,7 +1076,7 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
                         onChoose={choice->m.updateLibraryLayout(libraryLayoutTarget,choice);sheet=null},
                         onDismiss={sheet=null},
                         description=if(libraryLayoutTarget==LibraryLayoutTarget.ALL)
-                            "Choose a layout for all sections except dated History" else "Choose a layout for this section")
+                            stringResource(R.string.ui_choose_a_layout_for_all_sections_except_dated_history) else stringResource(R.string.ui_choose_a_layout_for_this_section))
                 }
                 else -> if(popup.startsWith("sheet:")) {
                     val name=popup.removePrefix("sheet:")
@@ -1071,25 +1084,25 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
                     Box(Modifier.fillMaxWidth()) {
                         key(name) {
                 Column(Modifier.fillMaxWidth().verticalScroll(if(name=="Playback settings")playbackOptionsScroll else rememberScrollState()).padding(horizontal=22.dp).padding(bottom=28.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-                    Headline(if(name=="Share music clip")"Create clip" else name,28)
+                    Headline(if(name=="Share music clip")stringResource(R.string.ui_create_clip) else name,28)
                     when(name) {
                         "YouTube Music account" -> {
-                            Text(if (m.youtubeAccountBusy) "Checking account…" else if (m.youtubeAccountConnected)
-                                m.youtubeAccountName ?: "Connected" else "Not connected", color=Ink, fontSize=17.sp)
+                            Text(if (m.youtubeAccountBusy) stringResource(R.string.ui_checking_account) else if (m.youtubeAccountConnected)
+                                m.youtubeAccountName ?: stringResource(R.string.ui_connected) else stringResource(R.string.ui_not_connected), color=Ink, fontSize=17.sp)
                             m.youtubeAccountInfo?.let { info ->
                                 listOfNotNull(info.email, info.channelHandle).takeIf { it.isNotEmpty() }?.let {
                                     Text(it.joinToString(" · "), color=Muted, fontSize=12.sp)
                                 }
                             }
-                            Text("Connect your account to personalize browsing and authenticate playback requests. Some tracks may still be unavailable.",
+                            Text(stringResource(R.string.ui_connect_your_account_to_personalize_browsing_and_authenticate),
                                 color=Muted, fontSize=13.sp)
                             m.youtubeAccountError?.let { Text(it, color=Accent, fontSize=13.sp) }
                             if (m.youtubeAccountSaved) {
-                                GlassActionButton(onClick=m::disconnectYoutubeAccount, enabled=!m.youtubeAccountBusy){Text("Disconnect account")}
+                                GlassActionButton(onClick=m::disconnectYoutubeAccount, enabled=!m.youtubeAccountBusy){Text(stringResource(R.string.ui_disconnect_account))}
                             }
                             if (!m.youtubeAccountConnected) {
                                 GlassActionButton(onClick={sheet=null;showAccountLogin=true}, enabled=!m.youtubeAccountBusy, modifier=Modifier.fillMaxWidth()){
-                                    Text(if(m.youtubeAccountSaved) "Reconnect account" else "Sign in with Google")
+                                    Text(if(m.youtubeAccountSaved) stringResource(R.string.ui_reconnect_account) else stringResource(R.string.ui_sign_in_with_google))
                                 }
                             }
                         }
@@ -1105,15 +1118,15 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
                         "Playback settings" -> PlaybackOptions(m,onChoosePreset={sheet="Equalizer preset"})
                         "Saved records" -> {
                             val saved=m.records.filter { it.id in m.liked }
-                            if(saved.isEmpty()) Text("No saved records yet.",color=Muted)
-                            saved.forEach { record -> RecordRow(record,"Saved record",{ sheet=null;m.open(record) }) }
+                            if(saved.isEmpty()) Text(stringResource(R.string.ui_no_saved_records_yet),color=Muted)
+                            saved.forEach { record -> RecordRow(record,stringResource(R.string.ui_saved_record),{ sheet=null;m.open(record) }) }
                         }
                         else -> if(r != null) {
-                            Text(r.title+" · "+r.artist,color=Muted)
-                            if(r.isGeneratedMix)GlassActionButton(onClick={m.saveMix(r);sheet=null}){Text("Save as playlist")}
+                            Text(r.title+stringResource(R.string.ui_symbol)+r.artist,color=Muted)
+                            if(r.isGeneratedMix)GlassActionButton(onClick={m.saveMix(r);sheet=null}){Text(stringResource(R.string.ui_save_as_playlist))}
                             if(!r.isGeneratedMix && (name=="Album options" || r.remoteKind==`in`.nishantapps.vesper.data.catalog.YouTubeKind.ARTIST))
-                                GlassActionButton(onClick={m.toggleSpeedDial(r);sheet=null}){Text(if(m.isPinned(r))"Remove from Speed Dial" else "Pin to Speed Dial")}
-                            if(!r.isGeneratedMix)GlassActionButton(onClick={m.toggleLike(r);sheet=null}){Text(if(r.id in m.liked)"Remove from your shelf" else "Save to your shelf")}
+                                GlassActionButton(onClick={m.toggleSpeedDial(r);sheet=null}){Text(if(m.isPinned(r))stringResource(R.string.ui_remove_from_speed_dial) else stringResource(R.string.ui_pin_to_speed_dial))}
+                            if(!r.isGeneratedMix)GlassActionButton(onClick={m.toggleLike(r);sheet=null}){Text(if(r.id in m.liked)stringResource(R.string.ui_remove_from_your_shelf) else stringResource(R.string.ui_save_to_your_shelf))}
                         }
                     }
                 }

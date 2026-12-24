@@ -1,4 +1,10 @@
 package `in`.nishantapps.vesper.ui.settings
+
+import `in`.nishantapps.vesper.ui.localization.uiText
+
+import `in`.nishantapps.vesper.ui.localization.appText
+
+import androidx.compose.ui.res.stringResource
 import `in`.nishantapps.vesper.ui.localization.*
 
 
@@ -89,15 +95,15 @@ internal fun SettingsScreen(
     var query by rememberSaveable { mutableStateOf("") }
     val detail:@Composable (SettingsCategory)->Unit = { category ->
             when(category) {
-        SettingsCategory.ACCOUNT -> SettingsGroup("Connected services") {
+        SettingsCategory.ACCOUNT -> SettingsGroup(stringResource(R.string.ui_connected_services)) {
             val info=m.youtubeAccountInfo
             Row(Modifier.fillMaxWidth().padding(14.dp),verticalAlignment=Alignment.CenterVertically) {
                 Box(Modifier.size(52.dp).glass(26),contentAlignment=Alignment.Center) {
                     ProviderIcon(Source.YOUTUBE,Modifier.size(27.dp))
                 }
                 Column(Modifier.weight(1f).padding(start=12.dp),verticalArrangement=Arrangement.spacedBy(3.dp)) {
-                    Text(if(m.youtubeAccountConnected) info?.name ?: m.youtubeAccountName ?: "YouTube Music"
-                        else "YouTube Music",color=Ink,fontSize=17.sp,fontWeight=FontWeight.Medium,
+                    Text(if(m.youtubeAccountConnected) info?.name ?: m.youtubeAccountName ?: stringResource(R.string.ui_youtube_music_8f8af6c32)
+                        else stringResource(R.string.ui_youtube_music_8f8af6c32),color=Ink,fontSize=17.sp,fontWeight=FontWeight.Medium,
                         maxLines=1,overflow=TextOverflow.Ellipsis)
                     if(m.youtubeAccountConnected) {
                         info?.email?.takeIf { it.isNotBlank() }?.let {
@@ -108,36 +114,36 @@ internal fun SettingsScreen(
                         }
                     }
                     Text(uiText(when {
-                        m.youtubeAccountBusy -> "Checking account…"
-                        m.youtubeAccountConnected -> "Connected"
-                        m.youtubeAccountSaved -> "Saved account · reconnect if needed"
-                        else -> "Not connected"
+                        m.youtubeAccountBusy -> stringResource(R.string.ui_checking_account)
+                        m.youtubeAccountConnected -> stringResource(R.string.ui_connected)
+                        m.youtubeAccountSaved -> stringResource(R.string.ui_saved_account_reconnect_if_needed)
+                        else -> stringResource(R.string.ui_not_connected)
                     }),color=if(m.youtubeAccountConnected)Accent else Muted,fontSize=12.sp)
                 }
             }
             SettingsDivider()
-            SettingsLink(if(m.youtubeAccountSaved || m.youtubeAccountConnected)"Manage account" else "Sign in",
-                "YouTube Music",account)
+            SettingsLink(if(m.youtubeAccountSaved || m.youtubeAccountConnected)stringResource(R.string.ui_manage_account) else stringResource(R.string.ui_sign_in),
+                stringResource(R.string.ui_youtube_music_8f8af6c32),account)
         }
         SettingsCategory.CUSTOMIZATION -> {
-        SettingsGroup("Home") {
-            SettingsLink("Customize Home","Reorder shelves, change layouts and manage widgets",customize)
+        SettingsGroup(stringResource(R.string.ui_home)) {
+            SettingsLink(stringResource(R.string.ui_customize_home),stringResource(R.string.ui_reorder_shelves_change_layouts_and_manage_widgets),customize)
             SettingsDivider()
-            SettingsToggle("Compact cards","Fit more artwork on screen",options.compact) {
+            SettingsToggle(stringResource(R.string.ui_compact_cards),stringResource(R.string.ui_fit_more_artwork_on_screen),options.compact) {
                 m.updateHomePreferences(m.homePreferences.copy(compact=it))
             }
             SettingsDivider()
-            SettingsToggle("Artist names and subtitles","Show secondary text on Home",options.showSubtitles) {
+            SettingsToggle(stringResource(R.string.ui_artist_names_and_subtitles),stringResource(R.string.ui_show_secondary_text_on_home),options.showSubtitles) {
                 m.updateHomePreferences(m.homePreferences.copy(showSubtitles=it))
             }
             SettingsDivider()
-            SettingsToggle("Play buttons","Show quick playback controls on cards",options.showPlayButtons) {
+            SettingsToggle(stringResource(R.string.ui_play_buttons),stringResource(R.string.ui_show_quick_playback_controls_on_cards),options.showPlayButtons) {
                 m.updateHomePreferences(m.homePreferences.copy(showPlayButtons=it))
             }
             SettingsDivider()
-            SettingsLink("Reset Home layout","Restore the default shelf order and visibility",resetHome)
+            SettingsLink(stringResource(R.string.ui_reset_home_layout),stringResource(R.string.ui_restore_the_default_shelf_order_and_visibility),resetHome)
         }
-        SettingsGroup("Player gestures") {
+        SettingsGroup(stringResource(R.string.ui_player_gestures)) {
             PlayerGesture.entries.forEachIndexed { i,gesture ->
                 if(i>0)SettingsDivider()
                 SettingsToggle(gesture.label,gesture.detail,m.playerGestures.enabled(gesture)) {
@@ -147,63 +153,63 @@ internal fun SettingsScreen(
         }
         }
         SettingsCategory.APPEARANCE -> {
-        SettingsGroup("Language") {
+        SettingsGroup(stringResource(R.string.ui_language)) {
             val context=LocalContext.current
             val selected=AppLanguages.selected(context)
-            SettingsLink("App language",selected.nativeName,language)
+            SettingsLink(stringResource(R.string.ui_app_language),selected.nativeName,language)
         }
-        SettingsGroup("Typography") {
+        SettingsGroup(stringResource(R.string.ui_typography)) {
             val font by `in`.nishantapps.vesper.data.fonts.GoogleFontStore.active.collectAsState()
-            SettingsLink("App font",font?.name ?: "System default",appFont)
+            SettingsLink(stringResource(R.string.ui_app_font),font?.name ?: stringResource(R.string.ui_system_default),appFont)
         }
-        SettingsGroup("Player & background") {
-            SettingsLink("Player settings","Player appearance and additional controls",playerSettings)
+        SettingsGroup(stringResource(R.string.ui_player_background)) {
+            SettingsLink(stringResource(R.string.ui_player_settings),stringResource(R.string.ui_player_appearance_and_additional_controls),playerSettings)
             SettingsDivider()
-            SettingsLink("Player layout",m.playerLayout.label,playerAppearance)
+            SettingsLink(stringResource(R.string.ui_player_layout),m.playerLayout.label,playerAppearance)
             SettingsDivider()
-            SettingsLink("Mini-player style",m.miniPlayerStyle.label,miniAppearance)
+            SettingsLink(stringResource(R.string.ui_mini_player_style),m.miniPlayerStyle.label,miniAppearance)
             SettingsDivider()
-            SettingsLink("Lyrics appearance","Font, size, alignment, blur and highlight",lyricsAppearance)
+            SettingsLink(stringResource(R.string.ui_lyrics_appearance),stringResource(R.string.ui_font_size_alignment_blur_and_highlight),lyricsAppearance)
             SettingsDivider()
-            SettingsLink("Background",m.backgroundPreferences.mode.label,background)
+            SettingsLink(stringResource(R.string.ui_background),m.backgroundPreferences.mode.label,background)
             SettingsDivider()
-            SettingsToggle("Motion-reactive fluid","Respond to the movement of your phone",m.motionBackground,m::updateMotionBackground)
+            SettingsToggle(stringResource(R.string.ui_motion_reactive_fluid),stringResource(R.string.ui_respond_to_the_movement_of_your_phone),m.motionBackground,m::updateMotionBackground)
             SettingsDivider()
-            SettingsToggle("Auto-hide navigation","Hide the navigation after 5 seconds of inactivity while playing",
+            SettingsToggle(stringResource(R.string.ui_auto_hide_navigation),stringResource(R.string.ui_hide_the_navigation_after_5_seconds_of_inactivity_while_playing),
                 m.hideIdleNavigation,m::updateHideIdleNavigation)
         }
         }
         SettingsCategory.PLAYBACK -> {
-        SettingsGroup("Audio") {
-            SettingsLink("Playback settings","Quality, equalizer, stereo balance and playback controls",playback)
+        SettingsGroup(stringResource(R.string.ui_audio)) {
+            SettingsLink(stringResource(R.string.ui_playback_settings),stringResource(R.string.ui_quality_equalizer_stereo_balance_and_playback_controls),playback)
             SettingsDivider()
             val context=LocalContext.current.applicationContext
             val prefs=remember(context){bufferingPreferences(context)}
             var adaptive by remember{mutableStateOf(prefs.getBoolean(ADAPTIVE_BUFFERING_KEY,true))}
-            SettingsToggle("Adaptive buffering","Adjust buffering and preload to connection quality",adaptive){value->
+            SettingsToggle(stringResource(R.string.ui_adaptive_buffering),stringResource(R.string.ui_adjust_buffering_and_preload_to_connection_quality),adaptive){value->
                 adaptive=value
                 prefs.edit().putBoolean(ADAPTIVE_BUFFERING_KEY,value).apply()
             }
             SettingsDivider()
             var recovery by remember{mutableStateOf(prefs.getBoolean(NETWORK_RECOVERY_KEY,true))}
-            SettingsToggle("Automatic network recovery","Retry interrupted streams when the connection returns",recovery){value->
+            SettingsToggle(stringResource(R.string.ui_automatic_network_recovery),stringResource(R.string.ui_retry_interrupted_streams_when_the_connection_returns),recovery){value->
                 recovery=value
                 prefs.edit().putBoolean(NETWORK_RECOVERY_KEY,value).apply()
             }
         }
-        SettingsGroup("Mobile data") {
+        SettingsGroup(stringResource(R.string.ui_mobile_data)) {
             val context=LocalContext.current.applicationContext
             val prefs=remember(context){bufferingPreferences(context)}
             var saver by remember{mutableStateOf(prefs.getBoolean(DATA_SAVER_KEY,false))}
             var low by remember{mutableStateOf(prefs.getBoolean(DATA_SAVER_LOW_KEY,true))}
-            SettingsToggle("Data Saver","On metered networks: defer new automatic downloads and lossless upgrades; turn off remote preloading",saver){value->
+            SettingsToggle(stringResource(R.string.ui_data_saver),stringResource(R.string.ui_on_metered_networks_defer_new_automatic_downloads_and_lossless),saver){value->
                 saver=value
                 prefs.edit().putBoolean(DATA_SAVER_KEY,value).apply()
                 `in`.nishantapps.vesper.data.downloads.DownloadQueue.start(context)
             }
             if(saver) {
                 SettingsDivider()
-                SettingsToggle("Lower streaming quality","Use lower quality for newly prepared tracks; manual choices still apply",low){value->
+                SettingsToggle(stringResource(R.string.ui_lower_streaming_quality),stringResource(R.string.ui_use_lower_quality_for_newly_prepared_tracks_manual_choices_sti),low){value->
                     low=value
                     prefs.edit().putBoolean(DATA_SAVER_LOW_KEY,value).apply()
                 }
@@ -211,49 +217,49 @@ internal fun SettingsScreen(
         }
         }
         SettingsCategory.STORAGE -> {
-        SettingsGroup("Backup & restore") {
+        SettingsGroup(stringResource(R.string.ui_backup_restore)) {
             BackupSettingsPanel(m)
         }
         AudioCacheSettings()
-        SettingsGroup("Downloads") {
-            SettingsLink("Manage downloads",
-                m.downloadedRecords.size.toString()+" saved · "+formatBytes(m.downloadStorage.total),downloads)
+        SettingsGroup(stringResource(R.string.ui_downloads)) {
+            SettingsLink(stringResource(R.string.ui_manage_downloads),
+                m.downloadedRecords.size.toString()+stringResource(R.string.ui_saved_3494a2be6)+formatBytes(m.downloadStorage.total),downloads)
             SettingsDivider()
             Row(Modifier.fillMaxWidth().padding(horizontal=15.dp,vertical=12.dp),
                 verticalAlignment=Alignment.CenterVertically) {
                 Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-                    Text(uiText("Download quality"),color=Ink,fontSize=16.sp,fontWeight=FontWeight.Medium)
-                    Text(m.downloadQuality.detail,color=Muted,fontSize=12.sp)
+                    Text(stringResource(R.string.ui_download_quality),color=Ink,fontSize=16.sp,fontWeight=FontWeight.Medium)
+                    Text(uiText(m.downloadQuality.detail),color=Muted,fontSize=12.sp)
                 }
                 Text(m.downloadQuality.label,color=Accent,fontSize=13.sp)
             }
             SettingsDivider()
-            SettingsToggle("Download liked songs","Keep a copy of every song you like",m.autoDownloadLiked,m::setAutoDownloadLiked)
+            SettingsToggle(stringResource(R.string.ui_download_liked_songs),stringResource(R.string.ui_keep_a_copy_of_every_song_you_like),m.autoDownloadLiked,m::setAutoDownloadLiked)
             SettingsDivider()
-            SettingsToggle("Smart downloads","Save the songs you replay most",m.smartDownloadsEnabled,m::setSmartDownloadsEnabled)
+            SettingsToggle(stringResource(R.string.ui_smart_downloads),stringResource(R.string.ui_save_the_songs_you_replay_most),m.smartDownloadsEnabled,m::setSmartDownloadsEnabled)
             SettingsDivider()
-            SettingsToggle("Wi-Fi only","Avoid mobile data for downloads",m.downloadWifiOnly,m::setDownloadWifiOnly)
+            SettingsToggle(stringResource(R.string.ui_wi_fi_only),stringResource(R.string.ui_avoid_mobile_data_for_downloads),m.downloadWifiOnly,m::setDownloadWifiOnly)
         }
         }
         SettingsCategory.MCP ->
             `in`.nishantapps.vesper.integration.mcp.McpSettings(m.mcp)
-        SettingsCategory.EXTENSIONS -> SettingsGroup("Native UI extensions") {
-            SettingsLink("Manage extensions","Install and arrange native UI extensions",extensions)
+        SettingsCategory.EXTENSIONS -> if (FeatureFlags.EXTENSIONS) SettingsGroup(stringResource(R.string.ui_native_ui_extensions)) {
+            SettingsLink(stringResource(R.string.ui_manage_extensions),stringResource(R.string.ui_install_and_arrange_native_ui_extensions),extensions)
         }
         SettingsCategory.LIBRARY -> {
-        SettingsGroup("Device music") {
+        SettingsGroup(stringResource(R.string.ui_device_music)) {
             `in`.nishantapps.vesper.ui.library.DeviceMusicControls(m)
         }
-        SettingsGroup("Listening insights") {
-            SettingsLink("Vesper Insights","Listening time, top songs, artists and albums",openInsights)
+        SettingsGroup(stringResource(R.string.ui_listening_insights)) {
+            SettingsLink(stringResource(R.string.ui_vesper_insights),stringResource(R.string.ui_listening_time_top_songs_artists_and_albums),openInsights)
         }
-        SettingsGroup("Library") {
+        SettingsGroup(stringResource(R.string.ui_library)) {
             Row(Modifier.fillMaxWidth().padding(16.dp),horizontalArrangement=Arrangement.SpaceBetween) {
-                Text(uiText("Saved records"),color=Ink);Text(m.liked.size.toString(),color=Muted)
+                Text(stringResource(R.string.ui_saved_records),color=Ink);Text(m.liked.size.toString(),color=Muted)
             }
             SettingsDivider()
             Row(Modifier.fillMaxWidth().padding(16.dp),horizontalArrangement=Arrangement.SpaceBetween) {
-                Text(uiText("Music on device"),color=Ink);Text(m.deviceRecords.sumOf { it.tracks.size }.toString(),color=Muted)
+                Text(stringResource(R.string.ui_music_on_device),color=Ink);Text(m.deviceRecords.sumOf { it.tracks.size }.toString(),color=Muted)
             }
         }
         }
@@ -261,39 +267,39 @@ internal fun SettingsScreen(
             val uri=LocalUriHandler.current
             val repo="https://github.com/vespermusicapp/vesper"
             fun openProjectLink(path:String="") {
-                runCatching{uri.openUri(repo+path)}.onFailure{m.message="Couldn't open link."}
+                runCatching{uri.openUri(repo+path)}.onFailure{m.message=appText(R.string.ui_couldn_t_open_link)}
             }
             Column(Modifier.fillMaxWidth().padding(vertical=12.dp),
                 horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                Image(painterResource(R.drawable.ic_vesper),"Vesper",Modifier.size(92.dp))
-                Text("Vesper",color=Ink,fontSize=32.sp,fontWeight=FontWeight.SemiBold,letterSpacing=(-.8).sp)
-                Text("Music, in your hands.",color=Muted,fontSize=15.sp)
-                Text(uiText("Version")+" "+BuildConfig.VERSION_NAME+(if(BuildConfig.DEBUG)" · Debug" else ""),
+                Image(painterResource(R.drawable.ic_vesper),stringResource(R.string.app_name),Modifier.size(92.dp))
+                Text(stringResource(R.string.app_name),color=Ink,fontSize=32.sp,fontWeight=FontWeight.SemiBold,letterSpacing=(-.8).sp)
+                Text(stringResource(R.string.ui_music_in_your_hands),color=Muted,fontSize=15.sp)
+                Text(stringResource(R.string.ui_version)+" "+BuildConfig.VERSION_NAME+(if(BuildConfig.DEBUG)stringResource(R.string.ui_debug) else ""),
                     color=Muted,fontSize=12.sp)
                 Spacer(Modifier.height(6.dp))
-                Text("An open-source Android music player with customizable Liquid Glass, immersive lyrics and artwork-reactive backgrounds.",
+                Text(stringResource(R.string.ui_an_open_source_android_music_player_with_customizable_liquid_g),
                     Modifier.fillMaxWidth().padding(horizontal=12.dp),color=Muted,fontSize=14.sp,
                     lineHeight=21.sp,textAlign=TextAlign.Center)
             }
-            SettingsGroup("Project") {
-                SettingsLink("Send feedback","Share your experience",feedback)
+            SettingsGroup(stringResource(R.string.ui_project)) {
+                SettingsLink(stringResource(R.string.ui_send_feedback),stringResource(R.string.ui_share_your_experience),feedback)
                 SettingsDivider()
-                SettingsLink("Source code","Explore Vesper on GitHub"){openProjectLink()}
+                SettingsLink(stringResource(R.string.ui_source_code),stringResource(R.string.ui_explore_vesper_on_github)){openProjectLink()}
                 SettingsDivider()
-                SettingsLink("Report a bug or suggest a feature","Help improve Vesper"){openProjectLink("/issues")}
+                SettingsLink(stringResource(R.string.ui_report_a_bug_or_suggest_a_feature),stringResource(R.string.ui_help_improve_vesper)){openProjectLink("/issues")}
                 SettingsDivider()
-                SettingsLink("Privacy policy","How Vesper handles your data"){openProjectLink("/blob/main/PRIVACY.md")}
+                SettingsLink(stringResource(R.string.ui_privacy_policy),stringResource(R.string.ui_how_vesper_handles_your_data)){openProjectLink("/blob/main/PRIVACY.md")}
                 SettingsDivider()
-                SettingsLink("License","GNU General Public License v3.0 only"){openProjectLink("/blob/main/LICENSE")}
+                SettingsLink(stringResource(R.string.ui_license),stringResource(R.string.ui_gnu_general_public_license_v3_0_only)){openProjectLink("/blob/main/LICENSE")}
                 SettingsDivider()
-                SettingsLink("Acknowledgements","Open-source libraries and contributors"){openProjectLink("/blob/main/ACKNOWLEDGEMENTS.md")}
+                SettingsLink(stringResource(R.string.ui_acknowledgements),stringResource(R.string.ui_open_source_libraries_and_contributors)){openProjectLink("/blob/main/ACKNOWLEDGEMENTS.md")}
             }
-            SettingsGroup("Updates") {
-                SettingsLink("Check for updates","Find the latest stable Vesper release",checkUpdates)
+            SettingsGroup(stringResource(R.string.ui_updates)) {
+                SettingsLink(stringResource(R.string.ui_check_for_updates),stringResource(R.string.ui_find_the_latest_stable_vesper_release),checkUpdates)
                 SettingsDivider()
-                SettingsLink("Changelog",if(BuildConfig.DEBUG)"Preview the previous release" else "See what is new in Vesper",changelog)
+                SettingsLink(stringResource(R.string.ui_changelog),if(BuildConfig.DEBUG)stringResource(R.string.ui_preview_the_previous_release) else stringResource(R.string.ui_see_what_is_new_in_vesper),changelog)
                 SettingsDivider()
-                SettingsLink("Replay introduction","See the Vesper spotlight tour again",replayTour)
+                SettingsLink(stringResource(R.string.ui_replay_introduction),stringResource(R.string.ui_see_the_vesper_spotlight_tour_again),replayTour)
             }
         }
             }
@@ -376,7 +382,7 @@ internal fun SettingsScreen(
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,
                 horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 IconButton(onClick={if(current)onCategory(null)},enabled=current) {
-                    Icon(SettingsIcons.Back,uiText("Back to Settings"),Modifier.size(24.dp),tint=Ink)
+                    Icon(SettingsIcons.Back,stringResource(R.string.ui_back_to_settings),Modifier.size(24.dp),tint=Ink)
                 }
                 Text(uiText(category.title),Modifier.weight(1f),color=Ink,fontSize=30.sp,fontWeight=FontWeight.SemiBold,letterSpacing=(-.8).sp,lineHeight=34.sp)
                 if (category == SettingsCategory.MCP && current && m.mcp.active)
@@ -413,13 +419,13 @@ private fun SettingsCategory.section():Int=when(this) {
 private fun ColumnScope.SettingsDirectory(query:String,onQuery:(String)->Unit,onCategory:(SettingsCategory)->Unit,
     compact:Boolean=false,selected:SettingsCategory?=null,listScroll:ScrollState?=null,listBottom:Dp=0.dp) {
     val focus=LocalFocusManager.current
-    Text(uiText("Settings"),color=Ink,fontSize=if(compact)24.sp else 36.sp,fontWeight=FontWeight.SemiBold,
+    Text(stringResource(R.string.ui_settings),color=Ink,fontSize=if(compact)24.sp else 36.sp,fontWeight=FontWeight.SemiBold,
         letterSpacing=if(compact)(-.6).sp else (-1.4).sp,lineHeight=if(compact)30.sp else 42.sp)
     SettingsSearchField(query,{onQuery(it.take(120))})
     val localizedLabels=SettingsCategory.entries.associateWith { entry ->
         uiText(entry.title)+" "+uiText(entry.subtitle)
     }.toMutableMap()
-    localizedLabels[SettingsCategory.APPEARANCE]=localizedLabels.getValue(SettingsCategory.APPEARANCE)+" "+uiText("App language")+" "+uiText("Language")+" "+uiText("App font")
+    localizedLabels[SettingsCategory.APPEARANCE]=localizedLabels.getValue(SettingsCategory.APPEARANCE)+" "+stringResource(R.string.ui_app_language)+" "+stringResource(R.string.ui_language)+" "+stringResource(R.string.ui_app_font)
     val categories=matchingSettingsCategories(query,localizedLabels)
     Column(Modifier.fillMaxWidth().then(if(compact && listScroll!=null)
         Modifier.weight(1f).verticalScroll(listScroll).selectableGroup().padding(bottom=listBottom) else Modifier)) {
@@ -436,11 +442,11 @@ private fun ColumnScope.SettingsDirectory(query:String,onQuery:(String)->Unit,on
                 onCategory(entry)
             }
         }
-        if(categories.isEmpty())Text(uiText("No matching settings"),Modifier.padding(vertical=24.dp),
+        if(categories.isEmpty())Text(stringResource(R.string.ui_no_matching_settings),Modifier.padding(vertical=24.dp),
             color=Muted,fontSize=14.sp)
-        if(compact)Text("Vesper · "+BuildConfig.VERSION_NAME,Modifier.padding(start=4.dp,top=14.dp),color=Muted,fontSize=12.sp)
+        if(compact)Text(stringResource(R.string.ui_vesper_004aed986)+BuildConfig.VERSION_NAME,Modifier.padding(start=4.dp,top=14.dp),color=Muted,fontSize=12.sp)
     }
-    if(!compact)Text("Vesper · "+BuildConfig.VERSION_NAME,Modifier.padding(start=4.dp),color=Muted,fontSize=12.sp)
+    if(!compact)Text(stringResource(R.string.ui_vesper_004aed986)+BuildConfig.VERSION_NAME,Modifier.padding(start=4.dp),color=Muted,fontSize=12.sp)
 }
 
 /** Fixed geometry in both empty and populated states. Only the clear glyph
@@ -457,13 +463,13 @@ private fun SettingsSearchField(query:String,onQuery:(String)->Unit) {
                 verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(7.dp)) {
                 Icon(SettingsIcons.Search,null,Modifier.size(20.dp),tint=Muted)
                 Box(Modifier.weight(1f).clipToBounds(),contentAlignment=Alignment.CenterStart) {
-                    if(query.isEmpty())Text(uiText("Search settings"),style=style.copy(color=Muted),
+                    if(query.isEmpty())Text(stringResource(R.string.ui_search_settings),style=style.copy(color=Muted),
                         maxLines=1,overflow=TextOverflow.Ellipsis)
                     field()
                 }
                 Box(Modifier.width(40.dp).fillMaxHeight(),contentAlignment=Alignment.Center) {
                     if(query.isNotEmpty())IconButton(onClick={onQuery("")},modifier=Modifier.size(40.dp)) {
-                        Icon(SettingsIcons.Close,uiText("Clear settings search"),Modifier.size(20.dp),tint=Muted)
+                        Icon(SettingsIcons.Close,stringResource(R.string.ui_clear_settings_search),Modifier.size(20.dp),tint=Muted)
                     }
                 }
             }
@@ -511,23 +517,23 @@ private fun AudioCacheSettings() {
     LaunchedEffect(cache) {
         while(true){stats=withContext(Dispatchers.IO){cache.stats()};delay(1500)}
     }
-    SettingsGroup("Streaming cache") {
+    SettingsGroup(stringResource(R.string.ui_streaming_cache)) {
         val current=stats
-        Text("Experimental cache for eligible streams. Off by default. Downloads are separate.",
+        Text(stringResource(R.string.ui_experimental_cache_for_eligible_streams_off_by_default_downloa),
             Modifier.padding(horizontal=12.dp),color=Muted,fontSize=13.sp,lineHeight=18.sp)
         if(current==null)LinearProgressIndicator(Modifier.fillMaxWidth(),color=Accent)
         else {
             Row(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=8.dp),
                 horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
-                Text(formatBytes(current.bytes)+" cached",color=Ink,fontSize=16.sp,fontWeight=FontWeight.SemiBold)
-                Text(if(current.limitMb==0)"Off" else "${current.limitMb} MB",color=Muted,fontSize=12.sp)
+                Text(formatBytes(current.bytes)+stringResource(R.string.ui_cached),color=Ink,fontSize=16.sp,fontWeight=FontWeight.SemiBold)
+                Text(if(current.limitMb==0)stringResource(R.string.ui_off) else stringResource(R.string.ui_value_mb , (current.limitMb).toString()),color=Muted,fontSize=12.sp)
             }
             if(current.limitMb>0) {
-                Text(formatBytes(current.hitBytes)+" read from cache · "+formatBytes(current.upstreamBytes)+" from source",
+                Text(formatBytes(current.hitBytes)+stringResource(R.string.ui_read_from_cache)+formatBytes(current.upstreamBytes)+stringResource(R.string.ui_from_source),
                     Modifier.padding(horizontal=12.dp),color=Muted,fontSize=12.sp)
-                if(current.fallbackCount>0)Text("Cache fallback: "+current.fallbackCount,
+                if(current.fallbackCount>0)Text(stringResource(R.string.ui_cache_fallback)+current.fallbackCount,
                     Modifier.padding(horizontal=12.dp),color=Muted,fontSize=12.sp)
-                if(!current.available)Text("Cache storage unavailable. Playback uses the source.",
+                if(!current.available)Text(stringResource(R.string.ui_cache_storage_unavailable_playback_uses_the_source),
                     Modifier.padding(horizontal=12.dp),color=Muted,fontSize=12.sp)
             }
             if(current.limitMb>0)LinearProgressIndicator(progress={(current.bytes/(current.limitMb*1048576f)).coerceIn(0f,1f)},
@@ -536,10 +542,10 @@ private fun AudioCacheSettings() {
                 AUDIO_CACHE_LIMITS.forEach{limit->
                     GlassChoiceChip(selected=current.limitMb==limit,
                         onClick={if(!busy){busy=true;scope.launch{try{stats=withContext(Dispatchers.IO){cache.setLimit(limit);cache.stats()}}finally{busy=false}}}},
-                        label={Text(if(limit==0)"Off" else if(limit==1024)"1 GB" else "${limit} MB",fontSize=11.sp)})
+                        label={Text(if(limit==0)stringResource(R.string.ui_off) else if(limit==1024)stringResource(R.string.ui_1_gb) else stringResource(R.string.ui_value_mb , (limit).toString()),fontSize=11.sp)})
                 }
             }
-            SettingsLink("Clear streaming cache",if(current.clearing)"Finishes when active readers close" else "Remove temporary audio; keep downloads") {
+            SettingsLink(stringResource(R.string.ui_clear_streaming_cache),if(current.clearing)stringResource(R.string.ui_finishes_when_active_readers_close) else stringResource(R.string.ui_remove_temporary_audio_keep_downloads)) {
                 if(!busy){busy=true;scope.launch{try{stats=withContext(Dispatchers.IO){cache.clear();cache.stats()}}finally{busy=false}}}
             }
         }

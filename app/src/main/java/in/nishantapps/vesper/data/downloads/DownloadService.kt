@@ -1,5 +1,9 @@
 package `in`.nishantapps.vesper.data.downloads
 
+import `in`.nishantapps.vesper.ui.localization.appText
+
+import `in`.nishantapps.vesper.R
+
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -102,12 +106,12 @@ class DownloadService:Service() {
         super.onCreate()
         DownloadQueue.init(this)
         DownloadLog.info("service_created","queued="+DownloadQueue.tasks.value.size)
-        manager.createNotificationChannel(NotificationChannel(CHANNEL,"Downloads",NotificationManager.IMPORTANCE_LOW).apply {
-            description="Progress of audio downloads"
+        manager.createNotificationChannel(NotificationChannel(CHANNEL,appText(R.string.ui_downloads),NotificationManager.IMPORTANCE_LOW).apply {
+            description=appText(R.string.ui_progress_of_audio_downloads)
             setShowBadge(false)
         })
-        manager.createNotificationChannel(NotificationChannel(DONE_CHANNEL,"Download results",NotificationManager.IMPORTANCE_MIN).apply {
-            description="Completed and failed downloads"
+        manager.createNotificationChannel(NotificationChannel(DONE_CHANNEL,appText(R.string.ui_download_results),NotificationManager.IMPORTANCE_MIN).apply {
+            description=appText(R.string.ui_completed_and_failed_downloads)
             setShowBadge(false)
         })
         bufferingPreferences(this).registerOnSharedPreferenceChangeListener(policyListener)
@@ -487,15 +491,15 @@ class DownloadService:Service() {
                 PendingIntent.getService(this,code,intent,PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)).build()
         }
         if(task!=null) {
-            if(task.paused)action(1,android.R.drawable.ic_media_play,"Resume",
+            if(task.paused)action(1,android.R.drawable.ic_media_play,appText(R.string.ui_resume),
                 Intent().setAction("resume").putExtra("id",task.id))
-            else action(2,android.R.drawable.ic_media_pause,"Pause",Intent().setAction("pause").putExtra("id",task.id))
-            action(3,android.R.drawable.ic_menu_close_clear_cancel,"Cancel",Intent().setAction("cancel").putExtra("id",task.id))
+            else action(2,android.R.drawable.ic_media_pause,appText(R.string.ui_pause),Intent().setAction("pause").putExtra("id",task.id))
+            action(3,android.R.drawable.ic_menu_close_clear_cancel,appText(R.string.ui_cancel),Intent().setAction("cancel").putExtra("id",task.id))
         }
         val waiting=DownloadQueue.tasks.value.count{it.ready}
         if(waiting>1) {
-            if(DownloadQueue.pausedAll.value)action(4,android.R.drawable.ic_media_play,"Resume all",Intent().setAction("resume"))
-            else action(5,android.R.drawable.ic_media_pause,"Pause all",Intent().setAction("pause_all"))
+            if(DownloadQueue.pausedAll.value)action(4,android.R.drawable.ic_media_play,appText(R.string.ui_resume_all),Intent().setAction("resume"))
+            else action(5,android.R.drawable.ic_media_pause,appText(R.string.ui_pause_all),Intent().setAction("pause_all"))
         }
         return list.toTypedArray()
     }
@@ -519,19 +523,19 @@ class DownloadService:Service() {
             if(finalizingLyrics.isNotEmpty())parts+="Saving lyrics"
             if(speed>0)parts+=formatBytes(speed)+"/s"
             if(bytes>0)parts+=formatBytes(bytes)+(total?.let{" / "+formatBytes(it)} ?: "")
-            builder.setContentTitle("Downloading "+running.size+" tracks")
+            builder.setContentTitle(appText(R.string.ui_downloading_0989b19f0)+running.size+appText(R.string.ui_tracks))
                 .setContentText(parts.joinToString(" · "))
                 .setProgress(100,percent ?: 0,percent==null)
             actions(task).forEach{builder.addAction(it)}
             return builder.build()
         }
         if(task==null) {
-            builder.setContentTitle(if(queued>0)"Preparing downloads" else "Downloads paused")
-                .setContentText(if(queued>0)queued.toString()+" waiting" else "Open Vesper to resume")
+            builder.setContentTitle(if(queued>0)appText(R.string.ui_preparing_downloads) else appText(R.string.ui_downloads_paused))
+                .setContentText(if(queued>0)queued.toString()+appText(R.string.ui_waiting) else appText(R.string.ui_open_vesper_to_resume))
                 .setProgress(0,0,queued>0)
         } else {
             val percent=progress?.fraction?.let{(it*100).toInt()}
-            builder.setContentTitle(if(task.paused)task.title+" · Paused" else task.title)
+            builder.setContentTitle(if(task.paused)task.title+appText(R.string.ui_paused) else task.title)
             val parts=mutableListOf<String>()
             if(task.id in finalizingLyrics)parts+="Saving lyrics"
             task.collectionTitle?.takeIf{it.isNotBlank()}?.let{parts+=it}
@@ -562,8 +566,8 @@ class DownloadService:Service() {
     private fun showWaiting() {
         val notification=Notification.Builder(this,CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
-            .setContentTitle("Waiting for Wi-Fi")
-            .setContentText("Waiting for an unmetered connection or a settings change")
+            .setContentTitle(appText(R.string.ui_waiting_for_wi_fi))
+            .setContentText(appText(R.string.ui_waiting_for_an_unmetered_connection_or_a_settings_change))
             .setOnlyAlertOnce(true).setOngoing(true)
             .setContentIntent(PendingIntent.getActivity(this,1,Intent(this,MainActivity::class.java),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
@@ -577,8 +581,8 @@ class DownloadService:Service() {
     private fun postCompletion() {
         val notification=Notification.Builder(this,DONE_CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
-            .setContentTitle(if(completedCount==1)"Download complete" else completedCount.toString()+" downloads complete")
-            .setContentText("Saved for offline listening")
+            .setContentTitle(if(completedCount==1)appText(R.string.ui_download_complete) else completedCount.toString()+appText(R.string.ui_downloads_complete))
+            .setContentText(appText(R.string.ui_saved_for_offline_listening))
             .setAutoCancel(true)
             .setContentIntent(PendingIntent.getActivity(this,2,Intent(this,MainActivity::class.java),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))

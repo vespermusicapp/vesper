@@ -21,6 +21,7 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.dash.DashMediaSource
 import androidx.media3.exoplayer.dash.manifest.DashManifestParser
 import androidx.media3.exoplayer.hls.HlsMediaSource
@@ -32,8 +33,12 @@ import kotlinx.coroutines.delay
 import `in`.nishantapps.vesper.core.diagnostics.ErrorReporter
 import `in`.nishantapps.vesper.data.catalog.InnerTubeClient
 import `in`.nishantapps.vesper.data.catalog.MusicVideoQuery
+import `in`.nishantapps.vesper.data.catalog.VideoCandidate
 import `in`.nishantapps.vesper.data.catalog.MusicVideoStore
 import `in`.nishantapps.vesper.data.catalog.rankMusicVideos
+import `in`.nishantapps.vesper.data.catalog.coverLikeVideoIds
+import `in`.nishantapps.vesper.ui.localization.appText
+import `in`.nishantapps.vesper.R
 import `in`.nishantapps.vesper.playback.ValidatedHttpSource
 import `in`.nishantapps.vesper.playback.dataSaverActive
 import `in`.nishantapps.vesper.playback.meteredConnection
@@ -45,6 +50,9 @@ import `in`.nishantapps.vesper.playback.debugPlayback
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -72,8 +80,12 @@ internal class MusicVideoSession(
     private val listener: Listener
 ) {
     interface Listener {
-        /** Streams are ready: silence the song and return where the video should start. */
-        fun onMusicVideoReady(durationMs: Long, alignment:AudioVideoAlignment?): Long
+        /** Read the current mapped position without pausing the real audio player. */
+        fun previewMusicVideoHandoff(durationMs: Long, alignment:AudioVideoAlignment?): VideoPlaybackHandoff
+        /** A full-screen texture can render while the original audio is still playing. */
+        fun shouldAwaitVideoFrame():Boolean
+        /** Video is buffered: silence the song and return the latest playback position. */
+        fun onMusicVideoReady(durationMs: Long, alignment:AudioVideoAlignment?): VideoPlaybackHandoff
         fun onMusicVideoChanged()
         fun onMusicVideoEnded()
         fun onMusicVideoFailed(message: String)
@@ -84,6 +96,14 @@ internal class MusicVideoSession(
     var aspectRatio by mutableFloatStateOf(16f / 9f); private set
     var videoResolution by mutableStateOf<String?>(null); private set
     var player by mutableStateOf<ExoPlayer?>(null); private set
+    var firstFrameRendered by mutableStateOf(false); private set
+    private var retiringPlayer by mutableStateOf<ExoPlayer?>(null)
+    private var retiringTrackId by mutableStateOf<String?>(null)
+    private var retirement:Job?=null
+    private var gainRamp:Job?=null
+    // The retiring player is paused and used only to keep its existing texture alive.
+    val visualPlayer get()=player ?: retiringPlayer
+    val visualTrackId get()=trackId ?: retiringTrackId
 
     val isOpen get() = phase == MusicVideoPhase.OPEN
     val playing get() = player?.isPlaying == true
@@ -95,6 +115,7 @@ internal class MusicVideoSession(
     private val store by lazy { MusicVideoStore(app) }
     private var job: Job? = null
     private var qualityWatch: Job? = null
+    private var qualityUpgrade: Job? = null
     private var streams: MusicVideoStreams? = null
     var alignment by mutableStateOf<AudioVideoAlignment?>(null); private set
     var aligning by mutableStateOf(false); private set
@@ -105,16 +126,41 @@ internal class MusicVideoSession(
         val streams=CompletableDeferred<MusicVideoStreams>()
         val promoted=CompletableDeferred<Unit>()
         val firstMatch=CompletableDeferred<Unit>()
+        val videoReady=CompletableDeferred<Unit>()
+        var requestedAt=0L
         var task:Job?=null
         var alignment:AudioVideoAlignment?=null
         var analyzing=false
         var failed=false
     }
-    private data class ResolvedVideo(val key:PreparationKey,val streams:MusicVideoStreams,val at:Long)
+    private data class ResolvedVideo(val key:PreparationKey,val streams:MusicVideoStreams,val alignment:AudioVideoAlignment,val at:Long)
     private var resolvedVideo:ResolvedVideo?=null
     private var preparation:Preparation?=null
     private var lastWarmKey:PreparationKey?=null
     private var lastWarmAt=0L
+    // At most three silent decoders (plus the real player); avoid four concurrent probes.
+    private val fingerprintSlots=Semaphore(3)
+    private var captureKey:PreparationKey?=null
+    private var referenceFingerprints=linkedMapOf<Pair<Long,Long>,AudioFingerprint>()
+    private fun fingerprintsFor(key:PreparationKey): MutableMap<Pair<Long,Long>,AudioFingerprint> {
+        if(captureKey!=key){captureKey=key;referenceFingerprints=linkedMapOf()}
+        return referenceFingerprints
+    }
+    private data class LookupKey(val account:String,val track:String,val query:String)
+    private data class WarmLookup(val ranked:List<VideoCandidate>?,val streams:MusicVideoStreams?,val verified:ResolvedVideo?=null)
+    private data class UpcomingLookup(val key:LookupKey,val at:Long,val task:Deferred<WarmLookup?>)
+    private var upcomingLookup:UpcomingLookup?=null
+    private var upcomingPreparation:Preparation?=null
+    private var upcomingVerified:ResolvedVideo?=null
+    private var upcomingBuffer:BufferedUpcoming?=null
+    private var upcomingBufferJob:Job?=null
+    private var upcomingBufferExpiry:Job?=null
+    private var upcomingBufferAttemptAt=0L
+    private var upcomingBufferAttempted=false
+    private data class VideoDeck(val exo:ExoPlayer,val selector:DefaultTrackSelector,
+        val quality:MusicVideoQuality,val bandwidth:DefaultBandwidthMeter,val loadControl:VideoLookaheadLoadControl,
+        val primary:MediaSource,var fallback:MediaSource?,var usingDash:Boolean)
+    private data class BufferedUpcoming(val verified:ResolvedVideo,val deck:VideoDeck,val at:Long)
     val videoId:String? get()=streams?.videoId
     fun audioPositionMs():Long?=alignment?.videoToAudio(positionMs)
 
@@ -129,6 +175,197 @@ internal class MusicVideoSession(
     }
     fun cancelPrewarm() {
         if(phase==MusicVideoPhase.CLOSED)cancelPreparation()
+    }
+    fun pauseUpcomingLoading() {
+        upcomingBufferJob?.cancel()
+        upcomingBufferJob=null
+    }
+    fun discardUpcomingForOtherTrack(id:String?) {
+        if(upcomingLookup?.key?.track!=id)cancelUpcoming()
+    }
+    private fun releaseUpcomingBuffer() {
+        pauseUpcomingLoading()
+        upcomingBufferExpiry?.cancel()
+        upcomingBufferExpiry=null
+        val buffered=upcomingBuffer
+        upcomingBuffer=null
+        buffered?.deck?.exo?.release()
+    }
+    fun cancelUpcoming() {
+        upcomingLookup?.task?.cancel()
+        upcomingLookup=null
+        upcomingPreparation=null
+        upcomingVerified=null
+        releaseUpcomingBuffer()
+        upcomingBufferAttemptAt=0L
+        upcomingBufferAttempted=false
+    }
+    private fun freshLookup(lookup:UpcomingLookup,now:Long):Boolean =
+        now-lookup.at<90_000L || upcomingBuffer?.let{
+            it.verified.key.track==lookup.key.track && it.verified.key.account==lookup.key.account &&
+                now-it.at<VIDEO_LOOKAHEAD_TTL_MS
+        }==true
+    private fun compatibleReference(verified:PreparationKey,requested:PreparationKey):Boolean =
+        verified.copy(length=requested.length)==requested && abs(verified.length-requested.length)<=1_500L
+
+    private fun lookupKey(song:MusicVideoQuery)=LookupKey(playbackScope(app),song.trackId,song.searchText)
+    private suspend fun searchCandidates(song:MusicVideoQuery):List<VideoCandidate> {
+        val started=SystemClock.elapsedRealtime()
+        val results=withContext(Dispatchers.IO){client.searchVideos(song.searchText)}
+        var ranked=rankMusicVideos(song,results)
+        if(ranked.isEmpty()) {
+            ranked=rankMusicVideos(song,withContext(Dispatchers.IO){client.searchVideos(song.alternateSearchText)})
+        }
+        debugPlayback("music_video_search_ms="+(SystemClock.elapsedRealtime()-started)+" candidates="+ranked.size)
+        return ranked
+    }
+    private suspend fun resolveStreams(id:String):MusicVideoStreams? {
+        val started=SystemClock.elapsedRealtime()
+        return try {withContext(Dispatchers.IO){client.musicVideoStreams(id)}}
+        catch(cancel:CancellationException){throw cancel}
+        catch(_:Exception){null}
+        finally {debugPlayback("music_video_stream_lookup_ms="+(SystemClock.elapsedRealtime()-started))}
+    }
+    /** Look ahead by one remote song on unmetered networks. Only an independently
+     * verified match can enter the bounded in-memory video preload. */
+    fun prewarmUpcoming(song:MusicVideoQuery,reference:MediaItem?=null) {
+        if(song.durationMs<10_000L || meteredConnection(app) || dataSaverActive(app)) {
+            cancelUpcoming();return
+        }
+        if(preparation?.key?.track==song.trackId)return
+        val key=lookupKey(song)
+        val now=SystemClock.elapsedRealtime()
+        if(upcomingLookup?.let{it.key==key && freshLookup(it,now)}==true)return
+        cancelUpcoming()
+        val speculative=reference?.let{Preparation(this.key(song,it),now)}
+        upcomingPreparation=speculative
+        val task=scope.async {
+            try {
+                val remembered=withContext(Dispatchers.IO){store.videoId(song.trackId)}
+                val ranked=searchCandidates(song)
+                val streams=(remembered ?: ranked.firstOrNull()?.id)?.let{resolveStreams(it)}
+                val warm=WarmLookup(ranked,streams)
+                debugPlayback("music_video_lookahead_ready candidates="+ranked.size+" streams="+(streams!=null))
+                if(speculative==null || reference==null)return@async warm
+                // Give the active video its first buffer; the three-decoder cap applies across both songs.
+                delay(2_000L)
+                if(!current(speculative))return@async warm
+                val started=SystemClock.elapsedRealtime()
+                val verified=try {
+                    withTimeoutOrNull(15_000L){
+                        findVerified(speculative,song,reference,0L,warmOverride=warm,quickOnly=true)
+                    }
+                } catch(cancel:CancellationException){throw cancel}
+                catch(_:Exception){null}
+                debugPlayback("music_video_lookahead_verification_ms="+(SystemClock.elapsedRealtime()-started)+
+                    " verified="+(verified!=null))
+                if(verified!=null && current(speculative))upcomingVerified=verified
+                warm.copy(verified=verified)
+            } catch(cancel:CancellationException){throw cancel}
+            catch(_:Exception){null}
+        }
+        upcomingLookup=UpcomingLookup(key,now,task)
+    }
+    /** Buffer a little of the next verified recording, with no surface or audio focus.
+     * Try once promptly for manual skips; refresh only close to the current track's end. */
+    fun maybeBufferUpcoming(remainingMs:Long) {
+        if(meteredConnection(app) || dataSaverActive(app)){cancelUpcoming();return}
+        val warm=upcomingLookup ?: return
+        val verified=upcomingVerified?.takeIf{it.key.track==warm.key.track && it.key.account==warm.key.account} ?: return
+        val now=SystemClock.elapsedRealtime()
+        upcomingBuffer?.let{buffered->
+            if(now-buffered.at<VIDEO_LOOKAHEAD_TTL_MS && buffered.deck.exo.playerError==null)return
+            releaseUpcomingBuffer()
+        }
+        if(!isOpen || !playing || buffering || aligning || upcomingBufferJob?.isActive==true)return
+        if(!shouldBufferNextVideo(remainingMs,upcomingBufferAttempted,now-upcomingBufferAttemptAt))return
+        upcomingBufferAttempted=true
+        upcomingBufferAttemptAt=now
+        upcomingBufferJob=scope.launch {
+            var deck:VideoDeck?=null
+            var saved=false
+            try {
+                if(upcomingLookup!==warm || !isOpen || !playing || buffering)return@launch
+                val started=SystemClock.elapsedRealtime()
+                val at=verified.alignment.audioToVideo(0L).coerceIn(0L,(verified.streams.durationMs-1L).coerceAtLeast(0L))
+                val prepared=createVideoDeck(verified.streams,lookahead=true)
+                deck=prepared
+                val exo=prepared.exo
+                debugPlayback("music_video_next_buffer_start video_id="+verified.streams.videoId+" position_ms="+at)
+                prepareVideoDeck(prepared,at,{at},initialTimeoutMs=6_000L,fallbackTimeoutMs=4_000L)
+                val goal=minOf(VIDEO_LOOKAHEAD_BUFFER_MS,(verified.streams.durationMs-at).coerceAtLeast(0L))
+                // READY alone can mean just 500ms; wait for a small useful opening buffer.
+                val ready=withTimeoutOrNull(7_000L) {
+                    while(true) {
+                        if(upcomingLookup!==warm || !isOpen || !playing || buffering ||
+                            meteredConnection(app) || dataSaverActive(app))return@withTimeoutOrNull false
+                        exo.playerError?.let{throw it}
+                        if(exo.totalBufferedDuration>=goal || exo.bufferedPosition>=verified.streams.durationMs-150L)
+                            return@withTimeoutOrNull true
+                        delay(100L)
+                    }
+                    @Suppress("UNREACHABLE_CODE")
+                    false
+                } ?: false
+                if(!ready || upcomingLookup!==warm || playbackScope(app)!=verified.key.account)return@launch
+                val buffered=BufferedUpcoming(verified,prepared,SystemClock.elapsedRealtime())
+                upcomingBuffer=buffered
+                saved=true
+                upcomingBufferExpiry?.cancel()
+                upcomingBufferExpiry=scope.launch {
+                    delay(VIDEO_LOOKAHEAD_TTL_MS)
+                    if(upcomingBuffer===buffered) {
+                        upcomingBuffer=null
+                        upcomingBufferExpiry=null
+                        buffered.deck.exo.release()
+                        debugPlayback("music_video_next_buffer_expired video_id="+verified.streams.videoId)
+                    }
+                }
+                debugPlayback("music_video_next_buffer_ready_ms="+(SystemClock.elapsedRealtime()-started)+
+                    " video_id="+verified.streams.videoId+" buffered_ms="+exo.totalBufferedDuration)
+            } catch(cancel:CancellationException){throw cancel}
+            catch(_:Exception){debugPlayback("music_video_next_buffer_failed video_id="+verified.streams.videoId)}
+            finally {if(!saved)deck?.exo?.release()}
+        }
+    }
+    private suspend fun takeWarmLookup(song:MusicVideoQuery):WarmLookup? {
+        val warm=upcomingLookup?.takeIf{it.key==lookupKey(song) && freshLookup(it,SystemClock.elapsedRealtime())}
+        if(warm==null) {
+            cancelUpcoming()
+            return null
+        }
+        upcomingLookup=null
+        // Retain a completed deck for promotion, but don't wait behind an unfinished preload.
+        upcomingBufferJob?.cancel()
+        upcomingBufferJob=null
+        try {
+            return withTimeoutOrNull(5_000L){warm.task.await()}.also{
+                if(it!=null)debugPlayback("music_video_lookahead_hit verified="+(it.verified!=null))
+            }
+        } finally {
+            warm.task.cancel()
+            upcomingVerified=null
+            if(upcomingPreparation?.key?.track==song.trackId)upcomingPreparation=null
+        }
+    }
+    private fun takeBufferedUpcoming(p:Preparation,found:MusicVideoStreams,positionMs:Long):VideoDeck? {
+        val buffered=upcomingBuffer ?: return null
+        upcomingBuffer=null
+        upcomingBufferExpiry?.cancel()
+        upcomingBufferExpiry=null
+        val exo=buffered.deck.exo
+        val usable=compatibleReference(buffered.verified.key,p.key) &&
+            buffered.verified.streams===found && !meteredConnection(app) && !dataSaverActive(app) &&
+            exo.playerError==null && canPromoteNextVideo(SystemClock.elapsedRealtime()-buffered.at,
+                exo.playbackState==Player.STATE_READY,positionMs,exo.currentPosition,exo.bufferedPosition)
+        if(!usable) {
+            exo.release()
+            debugPlayback("music_video_next_buffer_discard video_id="+buffered.verified.streams.videoId)
+            return null
+        }
+        buffered.deck.loadControl.promote()
+        debugPlayback("music_video_next_buffer_hit video_id="+found.videoId+" buffered_ms="+exo.totalBufferedDuration)
+        return buffered.deck
     }
     fun discardPrewarmForOtherTrack(id:String?) {
         if(phase!=MusicVideoPhase.CLOSED)return
@@ -148,7 +385,8 @@ internal class MusicVideoSession(
         lastWarmAt=now
         prepare(song,reference,key,warm=true,audioPositionMs=audioPositionMs)
     }
-    private fun current(p:Preparation)=preparation===p && playbackScope(app)==p.key.account
+    private fun current(p:Preparation)=playbackScope(app)==p.key.account &&
+        (preparation===p || (upcomingPreparation===p && !meteredConnection(app) && !dataSaverActive(app)))
     private fun analyzingAllowed(p:Preparation)=current(p) && !dataSaverActive(app) &&
         (p.promoted.isCompleted || !meteredConnection(app))
 
@@ -163,6 +401,7 @@ internal class MusicVideoSession(
         if(!current(p) || points.isEmpty())return
         val value=p.alignment?.refined(points) ?: AudioVideoAlignment(points)
         p.alignment=value
+        resolvedVideo?.takeIf { it.key==p.key }?.let { resolvedVideo=it.copy(alignment=value) }
         debugPlayback("music_video_fingerprint_aligned anchors="+value.anchors.size)
         publish(p)
         // Publish immediately; persistence must not hold the UI or first-match gate.
@@ -172,30 +411,29 @@ internal class MusicVideoSession(
 
     fun open(song: MusicVideoQuery, speed: Float, reference:MediaItem?,audioPositionMs:Long=0L) {
         if(phase!=MusicVideoPhase.CLOSED)close()
+        releaseRetiring()
+        firstFrameRendered=false
         trackId=song.trackId
         phase=MusicVideoPhase.LOADING
         val request=key(song,reference)
         val p=preparation?.takeIf{
             it.key==request && !it.failed && SystemClock.elapsedRealtime()-it.createdAt<120_000L
         } ?: prepare(song,reference,request,warm=false,audioPositionMs=audioPositionMs)
+        p.requestedAt=SystemClock.elapsedRealtime()
         p.promoted.complete(Unit)
         job=scope.launch {
             try {
-                val found=p.streams.await()
+                val found=withTimeoutOrNull(35_000L){p.streams.await()} ?: throw unverifiedVideo()
                 if(!current(p) || trackId!=song.trackId)return@launch
-                // A verified cached/prefetched mapping is immediately usable. For a
-                // cold song, allow only a very short grace period, then start the video
-                // and update its word timing when real landmarks arrive.
-                if(p.alignment==null && p.analyzing)
-                    withTimeoutOrNull(1_200L){p.firstMatch.await()}
+                // Streams are published only after independent audio landmarks agree.
                 currentCoroutineContext().ensureActive()
                 if(!current(p) || trackId!=song.trackId)return@launch
                 alignment=p.alignment
                 aligning=p.analyzing
-                start(found,speed)
+                start(p,found,speed)
             } catch(cancel:CancellationException){throw cancel}
             catch(error:Exception){
-                fail(error,(error as? MusicVideoUnavailable)?.message ?: "Could not load the music video. Check your connection.")
+                fail(error,(error as? MusicVideoUnavailable)?.message ?: appText(R.string.ui_music_video_load_failed))
             }
         }
     }
@@ -212,72 +450,42 @@ internal class MusicVideoSession(
                 if(warm)withTimeoutOrNull(250L){p.promoted.await()}
                 if(!current(p) || (warm && !p.promoted.isCompleted && meteredConnection(app))) {
                     p.failed=true
-                    p.streams.completeExceptionally(MusicVideoUnavailable("Video preparation canceled."))
+                    p.streams.completeExceptionally(MusicVideoUnavailable(appText(R.string.ui_video_preparation_canceled)))
                     return@launch
                 }
-                // Signed URLs live only in RAM and have a short freshness window;
-                // the permanently saved data are just hashed identities + timestamps.
-                val found=resolvedVideo?.takeIf{it.key==key && SystemClock.elapsedRealtime()-it.at<120_000L}?.streams
-                    ?: withContext(Dispatchers.IO){find(song)}.also{
-                        if(current(p))resolvedVideo=ResolvedVideo(key,it,SystemClock.elapsedRealtime())
-                    }
+                // Never silence the current song or publish streams before verifying the recording.
+                p.analyzing=true
+                publish(p)
+                val verified=resolvedVideo?.takeIf{it.key==key && SystemClock.elapsedRealtime()-it.at<120_000L}
+                    ?: findVerified(p,song,reference,audioPositionMs)
                 currentCoroutineContext().ensureActive()
                 if(!current(p))return@launch
-                debugPlayback("music_video_resolved video_id="+found.videoId+
-                    " background="+(warm && !p.promoted.isCompleted)+" duration_ms="+found.durationMs+
-                    " available_resolutions="+found.formats.filter{it.isVideo}.map{minOf(it.width,it.height)}.filter{it>0}.distinct().sorted().joinToString(","))
-                val cacheKey=fingerprintCacheKey(key.account,key.track,key.audioUri.orEmpty(),
-                    key.choice.orEmpty(),key.length.toString(),found.videoId,found.durationMs.toString())
-                p.alignment=withContext(Dispatchers.IO){alignmentCache.read(cacheKey)}
+                val found=verified.streams
+                resolvedVideo=verified
+                p.alignment=verified.alignment
+                val cacheKey=verifiedCacheKey(key,found)
                 val canAnalyze=reference!=null && song.durationMs>=8_000L && found.durationMs>=8_000L && analyzingAllowed(p)
                 p.analyzing=canAnalyze
+                debugPlayback("music_video_resolved video_id="+found.videoId+
+                    " background="+(warm && !p.promoted.isCompleted)+" duration_ms="+found.durationMs+
+                    " verified_anchors="+verified.alignment.anchors.size+
+                    " available_resolutions="+found.formats.filter{it.isVideo}.map{minOf(it.width,it.height)}.filter{it>0}.distinct().sorted().joinToString(","))
+                p.firstMatch.complete(Unit)
                 p.streams.complete(found)
-                if(p.alignment!=null) {
-                    debugPlayback("music_video_fingerprint_cache_hit")
-                    p.firstMatch.complete(Unit)
-                    publish(p)
-                }
+                publish(p)
                 if(!canAnalyze){LivePlaybackFingerprints.stop(key.liveKey());return@launch}
                 val source=checkNotNull(reference)
-                if(p.alignment==null) {
-                    // Reuse decoded PCM features when the normal audio player has a contiguous window.
-                    // Otherwise decode only 7 seconds around the current listening position and match
-                    // against the video incrementally, without waiting for its whole search range.
-                    val reused=LivePlaybackFingerprints.recent(key.liveKey())
-                    val at=reused?.startMs ?: ((audioPositionMs-2_000L).coerceIn(0L,(song.durationMs-7_000L).coerceAtLeast(0L))/100*100)
-                    val length=reused?.let{it.frames.size*FINGERPRINT_FRAME_MS} ?: minOf(song.durationMs-at,7_000L)
-                    val margin=(3_500L+abs(found.durationMs-song.durationMs)).coerceIn(3_500L,25_000L)
-                    val videoStart=((at-margin).coerceIn(0L,(found.durationMs-5_000L).coerceAtLeast(0L))/100*100)
-                    val videoEnd=(at+length+margin).coerceIn(videoStart,found.durationMs)
-                    debugPlayback("music_video_fast_probe live_reused="+(reused!=null)+" audio_ms="+length+" video_ms="+(videoEnd-videoStart))
-                    val matches=probeSafely(9_000L) {
-                        if(length<5_000L || videoEnd-videoStart<5_000L)emptyList()
-                        else probe(source,found,at,length,videoStart,videoEnd-videoStart,fast=true,live=reused)
-                    }
-                    if(!current(p))return@launch
-                    rememberAlignment(p,cacheKey,matches)
-                    p.firstMatch.complete(Unit)
-                }
                 LivePlaybackFingerprints.stop(key.liveKey())
-                // At most one silent decoder pair before a video is requested.
-                // Do not consume several large windows of bandwidth speculatively.
-                if(!p.promoted.isCompleted) {
-                    p.analyzing=false
-                    p.promoted.await()
-                    if(!analyzingAllowed(p))return@launch
-                    p.analyzing=true
-                    publish(p)
-                }
+                // The two bounded verification windows are complete. Further refinement
+                // waits for a real video request; do not keep decoding speculatively.
+                p.analyzing=false
+                p.promoted.await()
+                // Do not let expensive lyric refinements compete with first-frame buffering.
+                p.videoReady.await()
+                delay(1_500L)
                 if(!analyzingAllowed(p))return@launch
-                // Recover unusual video intros if the short initial search missed.
-                if(p.alignment==null) {
-                    val wider=probeSafely(18_000L){
-                        probe(source,found,0L,minOf(song.durationMs,24_000L),0L,
-                            minOf(found.durationMs,(44_000L+abs(found.durationMs-song.durationMs)).coerceAtMost(85_000L)))
-                    }
-                    if(!current(p))return@launch
-                    rememberAlignment(p,cacheKey,wider)
-                }
+                p.analyzing=true
+                publish(p)
                 val length=minOf(song.durationMs,18_000L)
                 val starts=listOf((song.durationMs*.42).toLong(),(song.durationMs*.76).toLong())
                     .map{it.coerceIn(0L,(song.durationMs-length).coerceAtLeast(0L))/100*100}
@@ -327,7 +535,7 @@ internal class MusicVideoSession(
                 if(!p.streams.isCompleted)p.streams.completeExceptionally(error)
                 else debugPlayback("music_video_fingerprint_unavailable")
             } finally {
-                if(!p.streams.isCompleted)p.streams.completeExceptionally(MusicVideoUnavailable("Video preparation canceled."))
+                if(!p.streams.isCompleted)p.streams.completeExceptionally(MusicVideoUnavailable(appText(R.string.ui_video_preparation_canceled)))
                 p.analyzing=false
                 p.firstMatch.complete(Unit)
                 if(current(p))LivePlaybackFingerprints.stop(key.liveKey())
@@ -337,51 +545,257 @@ internal class MusicVideoSession(
         return p
     }
 
-    /** Reuse the kept YouTube ID when there is one; otherwise search, and keep the first match that plays. */
-    private suspend fun find(song: MusicVideoQuery): MusicVideoStreams {
-        store.videoId(song.trackId)?.let { known ->
-            debugPlayback("music_video_candidate video_id="+known+" source=remembered")
-            try { return client.musicVideoStreams(known) }
-            catch (_: MusicVideoUnavailable) {
-                debugPlayback("music_video_candidate_unavailable video_id="+known+" source=remembered")
+    private fun verifiedCacheKey(key:PreparationKey,found:MusicVideoStreams)=fingerprintCacheKey(
+        "verified-video-v1",key.account,key.track,key.audioUri.orEmpty(),key.choice.orEmpty(),
+        key.length.toString(),found.videoId,found.durationMs.toString())
+
+    private fun unverifiedVideo()=MusicVideoUnavailable(appText(R.string.ui_music_video_recording_not_verified))
+
+    /** Verify the actual recording, not merely that a result has playable streams.
+     * The reference fingerprints are reused across candidate attempts and never persisted. */
+    private suspend fun findVerified(p:Preparation,song:MusicVideoQuery,reference:MediaItem?,
+        audioPositionMs:Long,warmOverride:WarmLookup?=null,quickOnly:Boolean=false):ResolvedVideo = coroutineScope {
+        val captured=if(quickOnly)linkedMapOf<Pair<Long,Long>,AudioFingerprint>() else fingerprintsFor(p.key)
+        val started=SystemClock.elapsedRealtime()
+        val warmed=warmOverride ?: takeWarmLookup(song)
+        warmed?.verified?.let{verified->
+            val previous=verified.key
+            if(compatibleReference(previous,p.key) &&
+                verifiedVideoAlignment(verified.alignment.anchors,song.durationMs,verified.streams.durationMs)!=null) {
+                if(!current(p))throw CancellationException()
+                if(!quickOnly)withContext(Dispatchers.IO) {
+                    alignmentCache.remember(verifiedCacheKey(p.key,verified.streams),verified.alignment)
+                    store.remember(song.trackId,verified.streams.videoId)
+                }
+                debugPlayback("music_video_preverified_hit video_id="+verified.streams.videoId)
+                return@coroutineScope verified.copy(key=p.key,at=SystemClock.elapsedRealtime())
             }
         }
-        currentCoroutineContext().ensureActive()
-        var failure = MusicVideoUnavailable("No matching music video found.")
-        for ((rank,match) in rankMusicVideos(song, client.searchVideos(song.searchText)).take(3).withIndex()) {
+        val knownStreams=mutableMapOf<String,MusicVideoStreams>()
+        val requestedStreams=mutableMapOf<String,Deferred<MusicVideoStreams?>>()
+        warmed?.streams?.let{knownStreams[it.videoId]=it}
+        val referenceTasks=mutableMapOf<Pair<Long,Long>,Deferred<AudioFingerprint?>>()
+        // Freeze the live reference before racing so both candidates request identical windows.
+        val raceLive=if(quickOnly)null else LivePlaybackFingerprints.recent(p.key.liveKey())
+        val lookupScope=this
+        fun sharedReference(at:Long,length:Long):Deferred<AudioFingerprint?> {
+            val k=at to length
+            val cached=captured[k]?.takeIf{it.frames.size>=FAST_MATCH_FRAMES}
+            if(cached!=null)return CompletableDeferred(cached)
+            return referenceTasks.getOrPut(k) {
+                lookupScope.async {
+                    try {
+                        withTimeoutOrNull(6_500L){
+                            captureReference(checkNotNull(reference),at,length)
+                        }?.also{if(captured.size<4 && it.frames.size>=FAST_MATCH_FRAMES)captured[k]=it}
+                    } catch(cancel:CancellationException){throw cancel}
+                    catch(_:Exception){null}
+                }
+            }
+        }
+        fun streamTask(id:String)=requestedStreams.getOrPut(id){lookupScope.async{resolveStreams(id)}}
+        suspend fun stream(id:String):MusicVideoStreams? {
+            return knownStreams[id] ?: streamTask(id).await()?.also{knownStreams[id]=it}
+        }
+        suspend fun cachedVideo(found:MusicVideoStreams):ResolvedVideo? {
+            val cached=withContext(Dispatchers.IO){alignmentCache.read(verifiedCacheKey(p.key,found))}
+            if(cached!=null && verifiedVideoAlignment(cached.anchors,song.durationMs,found.durationMs)!=null) {
+                debugPlayback("music_video_verified_cache_hit video_id="+found.videoId+" lookup_ms="+(SystemClock.elapsedRealtime()-started))
+                return ResolvedVideo(p.key,found,cached,SystemClock.elapsedRealtime())
+            }
+            return null
+        }
+        suspend fun tryVideo(id:String,rank:Int,quick:Boolean):ResolvedVideo? {
             currentCoroutineContext().ensureActive()
-            debugPlayback("music_video_candidate video_id="+match.id+" source=search rank="+(rank+1))
-            try {
-                return client.musicVideoStreams(match.id).also { store.remember(song.trackId, match.id) }
-            } catch (unavailable: MusicVideoUnavailable) {
-                debugPlayback("music_video_candidate_unavailable video_id="+match.id+" source=search")
-                failure = unavailable
+            if(!current(p))throw CancellationException()
+            debugPlayback("music_video_candidate video_id="+id+" source="+(if(quick)"race" else "search")+" rank="+rank)
+            val found=stream(id)
+            if(found==null) {
+                debugPlayback("music_video_candidate_unavailable video_id="+id)
+                return null
+            }
+            cachedVideo(found)?.let{return it}
+            if(reference==null || song.durationMs<10_000L || found.durationMs<10_000L)return null
+            if(!quickOnly && !p.promoted.isCompleted && (meteredConnection(app) || dataSaverActive(app)))p.promoted.await()
+            if(!current(p))throw CancellationException()
+            val map=if(quick)withTimeoutOrNull(12_000L){
+                verifyCandidate(p,song,reference,found,audioPositionMs,captured,false,true,::sharedReference,raceLive)
+            } else verifyCandidate(p,song,reference,found,audioPositionMs,captured,rank<=2)
+            if(map==null) {
+                debugPlayback("music_video_candidate_rejected video_id="+id+" reason="+
+                    (if(quick)"quick_pass_no_match" else "no_independent_audio_match"))
+                return null
+            }
+            if(!current(p))throw CancellationException()
+            return ResolvedVideo(p.key,found,map,SystemClock.elapsedRealtime())
+        }
+        suspend fun choose(winner:ResolvedVideo):ResolvedVideo {
+            if(!current(p))throw CancellationException()
+            // Only the winning candidate is persisted, never a losing concurrent probe.
+            if(!quickOnly)withContext(Dispatchers.IO) {
+                alignmentCache.remember(verifiedCacheKey(p.key,winner.streams),winner.alignment)
+                store.remember(song.trackId,winner.streams.videoId)
+            }
+            debugPlayback("music_video_candidate_verified video_id="+winner.streams.videoId+" anchors="+winner.alignment.anchors.size+
+                " confidence="+winner.alignment.anchors.minOf{it.confidence}+" lookup_ms="+(SystemClock.elapsedRealtime()-started))
+            return winner
+        }
+        try {
+            val kept=withContext(Dispatchers.IO){store.videoId(song.trackId)}
+            if(kept!=null)stream(kept)?.let{cachedVideo(it)}?.let{return@coroutineScope it}
+            if(reference==null || song.durationMs<10_000L)throw unverifiedVideo()
+            var ranked=warmed?.ranked?.let{rankMusicVideos(song,it)} ?: searchCandidates(song)
+            if(ranked.isEmpty() && kept==null)throw MusicVideoUnavailable(appText(R.string.ui_no_matching_music_video_found))
+            val canOverlap=!meteredConnection(app) && !dataSaverActive(app)
+            val shortlist=ranked.take(4)
+            if(canOverlap)shortlist.take(2).forEach{if(it.id !in knownStreams)streamTask(it.id)}
+            val coverLike=if(canOverlap)coverLikeVideoIds(song,shortlist) else emptySet()
+            ranked=rankMusicVideos(song,ranked,coverLike)
+            debugPlayback("music_video_ranked candidates="+ranked.size+" possible_static_covers="+coverLike.size)
+            val candidates=(listOfNotNull(kept)+ranked.map{it.id}).distinct().take(3)
+            if(canOverlap && candidates.isNotEmpty()) {
+                val raceStarted=SystemClock.elapsedRealtime()
+                val racers=candidates.take(2).mapIndexed{i,id->i+1 to id}
+                val winner=firstVerifiedCandidate(racers){(rank,id)->
+                    try {tryVideo(id,rank,true)}
+                    catch(cancel:CancellationException){throw cancel}
+                    catch(_:Exception){null}
+                }
+                debugPlayback("music_video_candidate_race_ms="+(SystemClock.elapsedRealtime()-raceStarted)+
+                    " matched="+(winner!=null)+" candidates="+racers.size)
+                if(winner!=null)return@coroutineScope choose(winner)
+                // Stop any untouched shared audio loads before the rescue stage.
+                referenceTasks.values.forEach{it.cancel()}
+            }
+            if(quickOnly)throw unverifiedVideo()
+            // No fast result: preserve the deeper matcher for edits, intros and weak windows.
+            for((index,id) in candidates.withIndex()) {
+                if(index>0 && !p.promoted.isCompleted)p.promoted.await()
+                if(!current(p))throw CancellationException()
+                tryVideo(id,index+1,false)?.let{return@coroutineScope choose(it)}
+            }
+            throw unverifiedVideo()
+        } finally {
+            referenceTasks.values.forEach{it.cancel()}
+            requestedStreams.values.forEach{it.cancel()}
+        }
+    }
+
+    private suspend fun verifyCandidate(p:Preparation,song:MusicVideoQuery,reference:MediaItem,
+        found:MusicVideoStreams,audioPositionMs:Long,captured:MutableMap<Pair<Long,Long>,AudioFingerprint>,
+        firstRank:Boolean,quick:Boolean=false,
+        sharedReference:((Long,Long)->Deferred<AudioFingerprint?>)?=null,
+        raceLive:AudioFingerprint?=null):AudioVideoAlignment? {
+        val points=mutableListOf<FingerprintAnchor>()
+        val duration=song.durationMs
+        val delta=abs(found.durationMs-duration)
+        suspend fun check(at:Long,length:Long,margin:Long,mapped:Long=at,fast:Boolean=true,
+            live:AudioFingerprint?=null,timeout:Long=8_000L):List<FingerprintAnchor> {
+            if(!current(p))throw CancellationException()
+            val start=((mapped-margin).coerceIn(0L,(found.durationMs-5_000L).coerceAtLeast(0L))/100)*100
+            val end=(mapped+length+margin).coerceIn(start,found.durationMs)
+            if(length<5_000L || end-start<5_000L)return emptyList()
+            val key=at to length
+            val reused=live ?: captured[key]?.takeIf{it.frames.size>=FAST_MATCH_FRAMES}
+            val shared=if(reused==null)sharedReference?.invoke(at,length) else null
+            return probeSafely(if(quick)minOf(timeout,6_500L) else timeout){
+                probe(reference,found,at,length,start,end-start,fast,reused,shared) { decoded ->
+                    // Keep at most four tiny spectral windows for retries; no extra audio copies.
+                    if(captured.size<4 && decoded.frames.size>=FAST_MATCH_FRAMES)captured[key]=decoded
+                }
             }
         }
-        throw failure
+        val live=(if(quick)raceLive else LivePlaybackFingerprints.recent(p.key.liveKey()))?.takeIf{
+            duration>=30_000L && it.startMs>=0 && it.startMs+it.frames.size*FINGERPRINT_FRAME_MS<=duration
+        }
+        val initialLength=6_000L
+        val requestedAt=if(duration<30_000L) {
+            if(audioPositionMs<duration/2)0L else duration-initialLength
+        } else if(quick && live==null && audioPositionMs<10_000L)
+            (duration*.20).toLong()-initialLength/2 else audioPositionMs-2_000L
+        val firstAt=live?.startMs ?: (requestedAt.coerceIn(0L,(duration-initialLength).coerceAtLeast(0L))/100)*100
+        val firstLength=live?.let{it.frames.size*FINGERPRINT_FRAME_MS} ?: minOf(initialLength,duration-firstAt)
+        val initialMargin=if(quick)(4_000L+delta).coerceIn(4_000L,16_000L)
+            else (4_000L+delta).coerceIn(4_000L,35_000L)
+        val nextLength=minOf(6_000L,duration)
+        val plannedNext=verificationWindowStart(duration,firstAt+firstLength/2,nextLength)
+        val parallel=!quick && !meteredConnection(app) && !dataSaverActive(app) &&
+            duration>=30_000L && found.durationMs>=30_000L
+        val verificationStarted=SystemClock.elapsedRealtime()
+        if(parallel) {
+            // Both locations are independently searched using the duration difference. The first
+            // precise offset is not needed to launch the second video/audio capture.
+            coroutineScope {
+                val first=async{check(firstAt,firstLength,initialMargin,live=live)}
+                val second=async{check(plannedNext,nextLength,initialMargin)}
+                points+=first.await()
+                points+=second.await()
+            }
+        } else points+=check(firstAt,firstLength,initialMargin,live=live)
+        fun verified():AudioVideoAlignment? =
+            verifiedVideoAlignment(points,duration,found.durationMs)?.also {
+                debugPlayback("music_video_verification_ms="+(SystemClock.elapsedRealtime()-verificationStarted)+
+                    " parallel="+parallel+" anchors="+it.anchors.size)
+            }
+        verified()?.let{return it}
+        if(points.isEmpty()) {
+            if(quick)return null
+            if(!p.promoted.isCompleted)p.promoted.await()
+            if(!firstRank)return null
+            val length=minOf(duration,12_000L)
+            val at=verificationWindowStart(duration,firstAt+firstLength/2,length)
+            points+=check(at,length,(12_000L+delta).coerceAtMost(42_000L),fast=false,timeout=12_000L)
+        }
+        val first=points.maxByOrNull{it.confidence} ?: return null
+        val nextAt=verificationWindowStart(duration,first.audioMs,nextLength)
+        val offset=first.videoMs-first.audioMs
+        if(!quick && !p.promoted.isCompleted && (meteredConnection(app) || dataSaverActive(app)))p.promoted.await()
+        // Only a missed/ambiguous landmark takes the slower offset-guided fallback.
+        points+=check(nextAt,nextLength,if(quick)5_000L else (5_000L+delta/2).coerceIn(5_000L,25_000L),
+            mapped=(nextAt+offset).coerceAtLeast(0L))
+        verified()?.let{return it}
+        if(firstRank && p.promoted.isCompleted && duration>=30_000L) {
+            val length=minOf(duration,12_000L)
+            val at=(duration*.50-length/2).toLong().coerceIn(0L,duration-length)/100*100
+            if(abs(at+length/2-first.audioMs)>=12_000L && abs(at-nextAt)>=8_000L)
+                points+=check(at,length,(10_000L+delta/2).coerceAtMost(30_000L),
+                    mapped=(at+offset).coerceAtLeast(0L),fast=false,timeout=12_000L)
+        }
+        return verified()
     }
 
     private suspend fun probeSafely(timeoutMs:Long,block:suspend ()->List<FingerprintAnchor>):List<FingerprintAnchor> =
-        try { withTimeoutOrNull(timeoutMs){block()} ?: emptyList() }
+        try { withTimeoutOrNull(timeoutMs){block()} ?: emptyList<FingerprintAnchor>().also{
+            debugPlayback("music_video_probe_timeout_ms="+timeoutMs)
+        } }
         catch(cancel:CancellationException){throw cancel}
         catch(_:Exception){debugPlayback("music_video_fingerprint_unavailable");emptyList()}
 
-    private suspend fun probe(reference:MediaItem,found:MusicVideoStreams,audioStart:Long,audioLength:Long,
-        videoStart:Long,videoLength:Long,fast:Boolean=false,live:AudioFingerprint?=null):List<FingerprintAnchor> {
-        val provider=if(live==null)InnerTubeXAudioProvider(client) else null
+    private suspend fun captureReference(reference:MediaItem,start:Long,length:Long):AudioFingerprint {
+        val provider=InnerTubeXAudioProvider(client)
         try {
+            val http=DefaultHttpDataSource.Factory().setUserAgent(client.agent)
+                .setConnectTimeoutMs(10_000).setReadTimeoutMs(12_000)
+            val factory=RemoteMediaSourceFactory(app,provider,
+                DefaultMediaSourceFactory(DefaultDataSource.Factory(app,http)),http)
+            return fingerprintSlots.withPermit{captureFingerprint(app,factory.createMediaSource(reference),start,length)}
+        } finally {provider.close()}
+    }
+
+    private suspend fun probe(reference:MediaItem,found:MusicVideoStreams,audioStart:Long,audioLength:Long,
+        videoStart:Long,videoLength:Long,fast:Boolean=false,live:AudioFingerprint?=null,
+        shared:Deferred<AudioFingerprint?>?=null,onReference:((AudioFingerprint)->Unit)?=null):List<FingerprintAnchor> {
+        run {
             val started=SystemClock.elapsedRealtime()
             val audioReady=AtomicReference(live)
             val early=AtomicReference<List<FingerprintAnchor>>(emptyList())
             return coroutineScope {
                 val audio=async {
-                    if(live!=null)live else {
-                        val http=DefaultHttpDataSource.Factory().setUserAgent(client.agent)
-                            .setConnectTimeoutMs(10_000).setReadTimeoutMs(12_000)
-                        val factory=RemoteMediaSourceFactory(app,checkNotNull(provider),
-                            DefaultMediaSourceFactory(DefaultDataSource.Factory(app,http)),http)
-                        captureFingerprint(app,factory.createMediaSource(reference),audioStart,audioLength).also{audioReady.set(it)}
-                    }
+                    val decoded=live ?: if(shared!=null)shared.await() ?: throw unverifiedVideo()
+                        else captureReference(reference,audioStart,audioLength)
+                    audioReady.set(decoded)
+                    if(live==null)onReference?.invoke(decoded)
+                    decoded
                 }
                 val progress:(suspend (AudioFingerprint)->Boolean)?=if(fast) { partial ->
                     val ready=audioReady.get()
@@ -391,10 +805,10 @@ internal class MusicVideoSession(
                 } else null
                 val video=async {
                     val (dash,hls)=videoSources(found)
-                    try {captureFingerprint(app,checkNotNull(dash ?: hls),videoStart,videoLength,progress)}
+                    try {fingerprintSlots.withPermit{captureFingerprint(app,checkNotNull(dash ?: hls),videoStart,videoLength,progress)}}
                     catch(cancel:CancellationException){throw cancel}
                     catch(error:Exception){if(dash==null || hls==null)throw error
-                        captureFingerprint(app,hls,videoStart,videoLength,progress)}
+                        fingerprintSlots.withPermit{captureFingerprint(app,hls,videoStart,videoLength,progress)}}
                 }
                 val a=audio.await()
                 val b=video.await()
@@ -405,7 +819,7 @@ internal class MusicVideoSession(
                         " fast="+fast+" live_reused="+(live!=null)+" progressive="+early.get().isNotEmpty())
                 }
             }
-        } finally {provider?.close()}
+        }
     }
 
     private fun videoSources(found:MusicVideoStreams):Pair<MediaSource?,MediaSource?> {
@@ -421,47 +835,157 @@ internal class MusicVideoSession(
         }
         return dash to hls
     }
-    private fun start(found: MusicVideoStreams, speed: Float) {
+    /** Wait for enough media to start while the real song continues untouched. */
+    private suspend fun awaitBuffered(exo:ExoPlayer,timeoutMs:Long):Boolean {
+        exo.playerError?.let{throw it}
+        if(exo.playbackState==Player.STATE_READY)return true
+        val ready=CompletableDeferred<Unit>()
+        val observer=object:Player.Listener {
+            override fun onPlaybackStateChanged(state:Int) {
+                if(state==Player.STATE_READY)ready.complete(Unit)
+                else if(state==Player.STATE_ENDED)ready.completeExceptionally(MusicVideoUnavailable(appText(R.string.ui_music_video_load_failed)))
+            }
+            override fun onPlayerError(error:PlaybackException){ready.completeExceptionally(error)}
+        }
+        exo.addListener(observer)
+        return try {withTimeoutOrNull(timeoutMs){ready.await();true} ?: false}
+        finally {exo.removeListener(observer)}
+    }
+
+    private fun createVideoDeck(found:MusicVideoStreams,lookahead:Boolean):VideoDeck {
         val (dash,hls)=videoSources(found)
-        val selector = DefaultTrackSelector(app)
-        val saver = dataSaverActive(app)
-        val quality = MusicVideoQuality.forPlayback(saver)
-        // The player's default viewport is derived from the display/window at construction,
-        // which can still be portrait during the fullscreen transition. Do not down-rank HD.
+        val primary=checkNotNull(dash ?: hls)
+        val selector=DefaultTrackSelector(app)
+        val quality=MusicVideoQuality.forPlayback(dataSaverActive(app))
         selector.setParameters(selector.buildUponParameters()
             .setViewportSize(Int.MAX_VALUE,Int.MAX_VALUE,true)
-            .setMaxVideoSize(quality.maxDimension,quality.maxDimension)
-            .setForceHighestSupportedBitrate(quality.preferHighest))
-        val bandwidth = DefaultBandwidthMeter.Builder(app)
+            .setMaxVideoSize(quality.startupMaxDimension,quality.startupMaxDimension)
+            .setForceHighestSupportedBitrate(false))
+        val bandwidth=DefaultBandwidthMeter.Builder(app)
             .setInitialBitrateEstimate(quality.initialBandwidth).build()
-        val attributes = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
+        val attributes=AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build()
-        val exo = ExoPlayer.Builder(app).setTrackSelector(selector).setBandwidthMeter(bandwidth).setAudioAttributes(attributes, true)
+        val loadControl=VideoLookaheadLoadControl(lookahead)
+        val exo=ExoPlayer.Builder(app).setTrackSelector(selector).setBandwidthMeter(bandwidth)
+            .setLoadControl(loadControl).setAudioAttributes(attributes,true)
             .setHandleAudioBecomingNoisy(true).build()
-        exo.addListener(events(exo, hls.takeIf { dash != null },found.videoId,selector,quality))
-        exo.playbackParameters = PlaybackParameters(speed)
-        exo.setMediaSource(checkNotNull(dash ?: hls))
-        streams = found
-        val from = listener.onMusicVideoReady(found.durationMs,alignment)
-        // The canonical public watch link identifies the exact selected video.
-        // Never log the signed DASH/HLS URL or authorization information.
-        debugPlayback("music_video_play_request video_id="+found.videoId+
-            " watch_url=https://www.youtube.com/watch?v="+found.videoId+
-            " stream="+(if(dash!=null)"dash" else "hls")+" position_ms="+from+
-            " matched_anchors="+(alignment?.anchors?.size ?: 0)+" quality="+quality.name.lowercase())
-        player = exo
-        phase = MusicVideoPhase.OPEN
-        exo.seekTo(from)
+        exo.playWhenReady=false
+        return VideoDeck(exo,selector,quality,bandwidth,loadControl,primary,hls.takeIf{dash!=null},dash!=null)
+    }
+
+    private suspend fun prepareVideoDeck(deck:VideoDeck,at:Long,fallbackPosition:()->Long,
+        initialTimeoutMs:Long=8_000L,fallbackTimeoutMs:Long=7_000L) {
+        val exo=deck.exo
+        exo.setMediaSource(deck.primary,at)
         exo.prepare()
-        exo.play()
-        listener.onMusicVideoChanged()
+        val prepared=try {awaitBuffered(exo,initialTimeoutMs)}
+            catch(cancel:CancellationException){throw cancel}
+            catch(error:Exception){if(deck.fallback==null)throw error;false}
+        if(!prepared) {
+            val alternate=deck.fallback ?: throw MusicVideoUnavailable(appText(R.string.ui_music_video_load_failed))
+            deck.fallback=null
+            deck.usingDash=false
+            exo.setMediaSource(alternate,fallbackPosition())
+            exo.prepare()
+            if(!awaitBuffered(exo,fallbackTimeoutMs))throw MusicVideoUnavailable(appText(R.string.ui_music_video_load_failed))
+        }
+    }
+
+    private suspend fun start(p:Preparation,found: MusicVideoStreams, speed: Float) {
+        val started=SystemClock.elapsedRealtime()
+        fun preview()=listener.previewMusicVideoHandoff(found.durationMs,p.alignment)
+        val initial=preview()
+        val warm=takeBufferedUpcoming(p,found,initial.positionMs)
+        val deck=warm ?: createVideoDeck(found,lookahead=false)
+        val exo=deck.exo
+        val selector=deck.selector
+        val quality=deck.quality
+        val bandwidth=deck.bandwidth
+        var transferred=false
+        var published=false
+        try {
+            // The prefetched player retains both the verified stream and its buffered media.
+            // No source reset or second prepare is needed on a valid lookahead hit.
+            val at=videoStartupPosition(initial,found.durationMs,speed)
+            exo.playbackParameters=PlaybackParameters(speed)
+            exo.playWhenReady=false
+            if(warm==null)prepareVideoDeck(deck,at,{preview().positionMs})
+            else if(abs(exo.currentPosition-initial.positionMs)>750L) {
+                exo.seekTo(initial.positionMs)
+                if(!awaitBuffered(exo,5_000L))throw MusicVideoUnavailable(appText(R.string.ui_music_video_load_failed))
+            }
+            currentCoroutineContext().ensureActive()
+            if(!current(p) || trackId!=p.key.track || phase!=MusicVideoPhase.LOADING)throw CancellationException()
+            alignment=p.alignment
+            aligning=p.analyzing
+            streams=found
+            val size=exo.videoSize
+            if(size.width>0 && size.height>0) {
+                aspectRatio=(size.width*size.pixelWidthHeightRatio/size.height).coerceIn(.4f,2.6f)
+                videoResolution=minOf(size.width,size.height).toString()+"p"
+            }
+            // Publish the paused provisional player, not the video mode. The audio UI
+            // remains visible; its hidden texture can render before audio is interrupted.
+            val firstFrame=CompletableDeferred<Unit>()
+            firstFrameRendered=false
+            exo.addListener(events(exo,deck.fallback,found.videoId,selector,quality,bandwidth,p.requestedAt,firstFrame))
+            player=exo
+            published=true
+            if(listener.shouldAwaitVideoFrame()) {
+                val waitStarted=SystemClock.elapsedRealtime()
+                val rendered=withTimeoutOrNull(VIDEO_FIRST_FRAME_WAIT_MS){firstFrame.await();true} ?: false
+                debugPlayback("music_video_prerender_wait_ms="+(SystemClock.elapsedRealtime()-waitStarted)+
+                    " rendered="+rendered)
+            }
+            exo.playerError?.let{throw it}
+            // The source clock has advanced while the texture prepared. Catch up without
+            // pausing audio; a fresh seek is avoided when the buffered position is close enough.
+            val latest=preview()
+            if(abs(latest.positionMs-exo.currentPosition)>250L) {
+                exo.seekTo(latest.positionMs)
+                if(!awaitBuffered(exo,5_000L))throw MusicVideoUnavailable(appText(R.string.ui_music_video_load_failed))
+            }
+            currentCoroutineContext().ensureActive()
+            if(!current(p) || trackId!=p.key.track || phase!=MusicVideoPhase.LOADING || player!==exo)throw CancellationException()
+            val handoff=listener.onMusicVideoReady(found.durationMs,alignment)
+            val from=handoff.positionMs
+            phase=MusicVideoPhase.OPEN
+            transferred=true
+            if(abs(exo.currentPosition-from)>150L)exo.seekTo(from)
+            // Only one audible player owns audio focus. A brief incoming gain ramp
+            // avoids an abrupt attack without mixing differently edited recordings.
+            exo.volume=if(handoff.playWhenReady)0f else 1f
+            exo.playWhenReady=handoff.playWhenReady
+            if(handoff.playWhenReady)fadeInVideoAudio(exo)
+            debugPlayback("music_video_buffer_ready_ms="+(SystemClock.elapsedRealtime()-started)+
+                " total_open_ms="+(SystemClock.elapsedRealtime()-p.requestedAt)+
+                " video_id="+found.videoId+" watch_url=https://www.youtube.com/watch?v="+found.videoId+
+                " stream="+(if(deck.usingDash)"dash" else "hls")+
+                " position_ms="+from+" matched_anchors="+(alignment?.anchors?.size ?: 0))
+            p.videoReady.complete(Unit)
+            listener.onMusicVideoChanged()
+        } finally {
+            // Cancellation, navigating to another song, and failed preparation all release the
+            // provisional player. In those cases the original audio was never paused.
+            if(!transferred) {
+                if(!published)exo.release()
+                else if(player===exo) {
+                    player=null
+                    firstFrameRendered=false
+                    exo.release()
+                }
+                // If close() already removed a published player it also released it.
+            }
+        }
     }
 
     private fun events(exo: ExoPlayer, fallback: MediaSource?,videoId:String,selector:DefaultTrackSelector,
-        quality:MusicVideoQuality) = object : Player.Listener {
+        quality:MusicVideoQuality,bandwidth:DefaultBandwidthMeter,requestedAt:Long,
+        firstFrame:CompletableDeferred<Unit>) = object : Player.Listener {
         private var next = fallback
         private var reportedFrame=false
-        private var adaptive = !quality.preferHighest
+        private var adaptive=true
+        private var upgraded=quality.startupMaxDimension==quality.maxDimension
         private var selectedSummary = ""
         private fun allowAdaptive(reason:String) {
             if(adaptive || player!==exo)return
@@ -484,9 +1008,13 @@ internal class MusicVideoSession(
             }
         }
         override fun onRenderedFirstFrame() {
-            if(player!==exo || reportedFrame)return
+            if(player!==exo)return
+            firstFrameRendered=true
+            firstFrame.complete(Unit)
+            if(reportedFrame)return
             reportedFrame=true
-            debugPlayback("music_video_first_frame video_id="+videoId)
+            debugPlayback("music_video_first_frame video_id="+videoId+
+                " first_frame_ms="+(SystemClock.elapsedRealtime()-requestedAt))
         }
         override fun onVideoSizeChanged(size: VideoSize) {
             if (player === exo && size.width > 0 && size.height > 0) {
@@ -496,7 +1024,7 @@ internal class MusicVideoSession(
             }
         }
         override fun onPlayerError(error: PlaybackException) {
-            if (player !== exo) return
+            if (player !== exo || phase!=MusicVideoPhase.OPEN) return
             if(!adaptive) {
                 allowAdaptive("playback_error")
                 exo.prepare()
@@ -516,7 +1044,21 @@ internal class MusicVideoSession(
             exo.prepare()
         }
         override fun onEvents(player: Player, events: Player.Events) {
-            if (this@MusicVideoSession.player !== exo) return
+            if (this@MusicVideoSession.player !== exo || phase!=MusicVideoPhase.OPEN) return
+            if(!upgraded && exo.isPlaying && qualityUpgrade?.isActive!=true) {
+                qualityUpgrade=scope.launch {
+                    delay(1_200L)
+                    if(this@MusicVideoSession.player===exo && exo.isPlaying && exo.playbackState==Player.STATE_READY) {
+                        upgraded=true
+                        val force=quality.forceHighestAfterStartup(bandwidth.bitrateEstimate)
+                        adaptive=!force
+                        selector.setParameters(selector.buildUponParameters().setMaxVideoSize(quality.maxDimension,quality.maxDimension)
+                            .setForceHighestSupportedBitrate(force))
+                        debugPlayback("music_video_quality_upgrade video_id="+videoId+
+                            " max_dimension="+quality.maxDimension+" force_highest="+force)
+                    }
+                }
+            }
             if(!adaptive && exo.playWhenReady && exo.playbackState==Player.STATE_BUFFERING) {
                 if(qualityWatch?.isActive!=true) qualityWatch=scope.launch {
                     delay(quality.bufferingGraceMs)
@@ -534,6 +1076,7 @@ internal class MusicVideoSession(
     }
 
     private fun fail(error: Exception, message: String) {
+        if(upcomingLookup==null)releaseUpcomingBuffer()
         resolvedVideo=null
         ErrorReporter.report("playback", "music_video", error)
         // The listener reads position and play state before it closes this session.
@@ -548,21 +1091,82 @@ internal class MusicVideoSession(
     fun seekTo(positionMs: Long) { player?.seekTo(positionMs) }
     fun setSpeed(speed: Float) { player?.playbackParameters = PlaybackParameters(speed) }
 
-    fun close() {
+    private fun fadeInVideoAudio(exo:ExoPlayer) {
+        gainRamp?.cancel()
+        gainRamp=scope.launch {
+            try {
+                withTimeoutOrNull(1_200L){while(player===exo && exo.playWhenReady && !exo.isPlaying)delay(15L)}
+                if(player===exo && exo.isPlaying) {
+                    repeat(6){step->
+                        if(player!==exo || !exo.playWhenReady)return@launch
+                        exo.volume=(step+1)/6f
+                        delay(15L)
+                    }
+                }
+            } finally {
+                if(player===exo)exo.volume=1f
+            }
+        }
+    }
+
+    private fun releaseRetiring() {
+        retirement?.cancel()
+        retirement=null
+        val previous=retiringPlayer
+        retiringPlayer=null
+        retiringTrackId=null
+        previous?.release()
+    }
+
+    fun close(animateToAudio:Boolean=false) {
+        // A consumed but unpromoted deck must not survive a cancelled mode switch.
+        // Preserve the still-queued lookahead when advancing out of the previous video.
+        if(upcomingLookup==null)releaseUpcomingBuffer()
         job?.cancel()
         job = null
+        gainRamp?.cancel()
+        gainRamp=null
         qualityWatch?.cancel()
         qualityWatch=null
+        qualityUpgrade?.cancel()
+        qualityUpgrade=null
         cancelPreparation()
+        releaseRetiring()
         val exo = player
+        val oldTrack=trackId
+        val retain=animateToAudio && isOpen && firstFrameRendered && exo!=null && oldTrack!=null
+        // Move the texture to the retiring slot before clearing the real player, so
+        // AndroidView sees the same ExoPlayer throughout the reverse animation.
+        if(retain) {
+            retiringTrackId=oldTrack
+            retiringPlayer=exo
+        }
         player = null
+        firstFrameRendered=false
         streams = null
         alignment=null
         aligning=false
         trackId = null
         phase = MusicVideoPhase.CLOSED
-        aspectRatio = 16f / 9f
-        videoResolution=null
-        exo?.release()
+        if(retain) {
+            checkNotNull(exo).pause()
+            retirement=scope.launch {
+                delay(VIDEO_RETIRE_MS)
+                if(retiringPlayer===exo) {
+                    retiringPlayer=null
+                    retiringTrackId=null
+                    exo.release()
+                    if(player==null && phase==MusicVideoPhase.CLOSED) {
+                        aspectRatio=16f/9f
+                        videoResolution=null
+                    }
+                }
+            }
+            debugPlayback("music_video_reverse_transition_ms="+VIDEO_REVEAL_MS)
+        } else {
+            aspectRatio = 16f / 9f
+            videoResolution=null
+            exo?.release()
+        }
     }
 }

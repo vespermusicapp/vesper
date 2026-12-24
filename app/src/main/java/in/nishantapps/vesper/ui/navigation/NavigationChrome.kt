@@ -1,4 +1,8 @@
 package `in`.nishantapps.vesper.ui.navigation
+
+import `in`.nishantapps.vesper.ui.localization.appText
+
+import androidx.compose.ui.res.stringResource
 import `in`.nishantapps.vesper.ui.localization.uiText
 
 
@@ -118,7 +122,7 @@ internal fun Header(modifier:Modifier=Modifier,glass:Boolean,
             Row(Modifier.height(52.dp).padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically) {
                 VesperWordmarkEmblem(Modifier.size(36.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("vesper.",color=Ink,fontSize=19.sp,fontWeight=FontWeight.SemiBold,maxLines=1)
+                Text(stringResource(R.string.ui_vesper),color=Ink,fontSize=19.sp,fontWeight=FontWeight.SemiBold,maxLines=1)
             }
         }
     }
@@ -207,7 +211,7 @@ internal fun MiniPlayerSurface(style:MiniPlayerStyle,record:Record?,title:String
         .then(if(style!=MiniPlayerStyle.CAPSULE)Modifier.background(Brush.horizontalGradient(
             listOf(accent.copy(alpha=.10f),accent.copy(alpha=.025f)))) else Modifier)
         .then(if(onOpen!=null)Modifier.clickable(role=Role.Button,onClick=onOpen)
-            .semantics{contentDescription="Open now playing"} else Modifier)
+            .semantics{contentDescription=appText(R.string.ui_open_now_playing)} else Modifier)
         .padding(horizontal=if(expanded)14.dp else 10.dp),verticalAlignment=Alignment.CenterVertically) {
         val artworkModifier=Modifier.size(artworkSize.dp).then(artHandoff).clip(RoundedCornerShape(if(expanded)16.dp else if(compact)10.dp else 12.dp))
         if(record!=null)Cover(record,artworkModifier)
@@ -216,7 +220,7 @@ internal fun MiniPlayerSurface(style:MiniPlayerStyle,record:Record?,title:String
             Icon(RecordIcons.Note,null,Modifier.size(22.dp),tint=Ink)
         }
         val playIcon=if(playing)RecordIcons.Pause else RecordIcons.Play
-        val playLabel=uiText(if(playing)"Pause" else "Play")
+        val playLabel=uiText(if(playing)stringResource(R.string.ui_pause) else stringResource(R.string.ui_play))
         if(expanded) {
             // Reserve space for the glass lens to expand without overlapping the transport buttons.
             Column(Modifier.weight(1f).fillMaxHeight().padding(start=16.dp,top=12.dp,bottom=12.dp),
@@ -243,9 +247,9 @@ internal fun MiniPlayerSurface(style:MiniPlayerStyle,record:Record?,title:String
                 }
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly,
                     verticalAlignment=Alignment.CenterVertically) {
-                    MiniTransport(RecordIcons.Previous,"Previous",40,true,onPrevious)
+                    MiniTransport(RecordIcons.Previous,stringResource(R.string.ui_previous),40,true,onPrevious)
                     MiniTransport(playIcon,playLabel,44,true,onToggle,selected=playing)
-                    MiniTransport(RecordIcons.Next,"Next",40,true,onNext)
+                    MiniTransport(RecordIcons.Next,stringResource(R.string.ui_next),40,true,onNext)
                 }
             }
         } else {
@@ -256,7 +260,7 @@ internal fun MiniPlayerSurface(style:MiniPlayerStyle,record:Record?,title:String
             MiniTransport(playIcon,playLabel,if(compact)40 else 42,compact,onToggle,selected=compact && playing)
             if(!compact) {
                 Spacer(Modifier.width(6.dp))
-                MiniTransport(RecordIcons.Next,"Next",42,false,onNext)
+                MiniTransport(RecordIcons.Next,stringResource(R.string.ui_next),42,false,onNext)
             }
         }
     }

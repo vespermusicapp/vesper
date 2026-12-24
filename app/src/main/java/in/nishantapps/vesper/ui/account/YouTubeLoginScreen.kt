@@ -1,5 +1,9 @@
 package `in`.nishantapps.vesper.ui.account
 
+import `in`.nishantapps.vesper.ui.localization.appText
+
+import androidx.compose.ui.res.stringResource
+
 import `in`.nishantapps.vesper.core.diagnostics.*
 import `in`.nishantapps.vesper.core.state.*
 import `in`.nishantapps.vesper.data.account.*
@@ -99,7 +103,7 @@ internal fun YouTubeLoginScreen(model: RoomModel,onClose: () -> Unit) {
     Box(Modifier.fillMaxSize().background(Night)
         .pointerInput(Unit) { awaitPointerEventScope { while(true)awaitPointerEvent() } }
         .windowInsetsPadding(WindowInsets.safeDrawing)
-        .semantics { paneTitle="Connect YouTube Music" }) {
+        .semantics { paneTitle=appText(R.string.ui_connect_youtube_music) }) {
         Column(Modifier.align(Alignment.TopCenter).widthIn(max=720.dp).fillMaxWidth().fillMaxHeight(),
             horizontalAlignment=Alignment.CenterHorizontally) {
             Row(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=8.dp),
@@ -107,12 +111,12 @@ internal fun YouTubeLoginScreen(model: RoomModel,onClose: () -> Unit) {
                 horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                 Image(painterResource(R.drawable.ic_vesper),null,Modifier.size(36.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("Connect YouTube Music",color=Ink,fontSize=19.sp,fontWeight=FontWeight.SemiBold,
+                    Text(stringResource(R.string.ui_connect_youtube_music),color=Ink,fontSize=19.sp,fontWeight=FontWeight.SemiBold,
                         maxLines=2,overflow=TextOverflow.Ellipsis)
                     Text("https://$host",color=Muted,fontSize=11.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
                 }
                 IconButton(onClick=onClose,enabled=!busy) {
-                    Icon(RecordIcons.Close,"Close sign-in",tint=Ink)
+                    Icon(RecordIcons.Close,stringResource(R.string.ui_close_sign_in),tint=Ink)
                 }
             }
             Box(Modifier.fillMaxWidth().height(2.dp)) {
@@ -223,8 +227,8 @@ internal fun YouTubeLoginScreen(model: RoomModel,onClose: () -> Unit) {
                     Text(it,color=Accent,fontSize=12.sp)
                 }
                 if(onMusicPage) {
-                    Text("Connect this account",color=Ink,fontSize=17.sp,fontWeight=FontWeight.SemiBold)
-                    Text("Use this device-only YouTube Music session in Vesper.",color=Muted,fontSize=12.sp)
+                    Text(stringResource(R.string.ui_connect_this_account),color=Ink,fontSize=17.sp,fontWeight=FontWeight.SemiBold)
+                    Text(stringResource(R.string.ui_use_this_device_only_youtube_music_session_in_vesper),color=Muted,fontSize=12.sp)
             GlassActionButton(
                 onClick = {
                     val view = webView
@@ -245,21 +249,21 @@ internal fun YouTubeLoginScreen(model: RoomModel,onClose: () -> Unit) {
                 modifier = Modifier.fillMaxWidth().height(50.dp)
             ) {
                 if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                else Text("Use this account")
+                else Text(stringResource(R.string.ui_use_this_account))
             }
 
                 } else if(musicHandoff) {
                     GlassActionButton(onClick={webView?.loadUrl(MUSIC_ORIGIN)},
                         enabled=!busy,modifier=Modifier.fillMaxWidth().height(48.dp)) {
-                        Text("Continue to YouTube Music")
+                        Text(stringResource(R.string.ui_continue_to_youtube_music))
                         Icon(RecordIcons.Chevron,null,Modifier.size(20.dp))
                     }
                 } else {
-                    Text("Sign in on Google's page to continue.",color=Muted,fontSize=12.sp)
+                    Text(stringResource(R.string.ui_sign_in_on_google_s_page_to_continue),color=Muted,fontSize=12.sp)
                 }
                 if(navigationError!=null || model.youtubeAccountError!=null) {
                     GlassActionButton(onClick={navigationError=null;if(rendererFailed){rendererFailed=false;progress=0}else webView?.reload()},enabled=!busy) {
-                        Text("Reload page")
+                        Text(stringResource(R.string.ui_reload_page))
                     }
                 }
             }

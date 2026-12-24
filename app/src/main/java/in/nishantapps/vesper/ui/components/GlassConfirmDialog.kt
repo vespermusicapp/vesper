@@ -1,5 +1,9 @@
 package `in`.nishantapps.vesper.ui.components
 
+import androidx.compose.ui.res.stringResource
+
+import `in`.nishantapps.vesper.R
+
 import `in`.nishantapps.vesper.ui.adaptive.LocalAdaptiveLayout
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
@@ -121,7 +125,7 @@ internal fun VesperSheet(
                 .background(Brush.verticalGradient(listOf(Color.White.copy(alpha=.065f),Color.White.copy(alpha=.025f))))
                 .border(1.dp,Color.White.copy(alpha=.10f),shape)
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal+WindowInsetsSides.Bottom))
-                .semantics { paneTitle=route.removePrefix("sheet:").replace('-',' ') }) {
+                .semantics { paneTitle=`in`.nishantapps.vesper.ui.localization.uiStringId(route.removePrefix("sheet:").replace('-',' '))?.let{`in`.nishantapps.vesper.ui.localization.appText(it)} ?: route.removePrefix("sheet:").replace('-',' ') }) {
                 val threshold=with(density){72.dp.toPx()}
                 Box(Modifier.fillMaxWidth().height(16.dp).pointerInput(threshold) {
                     detectVerticalDragGestures(
@@ -189,8 +193,8 @@ internal fun SheetChoices(title:String,choices:List<String>,selected:String,onCh
         choices.forEach { choice ->
             Row(Modifier.fillMaxWidth().clickable { onChoose(choice) }.heightIn(min=48.dp)
                 .padding(vertical=10.dp),verticalAlignment=Alignment.CenterVertically) {
-                Text(choice,Modifier.weight(1f),color=if(choice==selected)Accent else Ink,fontSize=15.sp)
-                if(choice==selected)Icon(RecordIcons.Done,"Selected",Modifier.size(22.dp),tint=Accent)
+                Text(`in`.nishantapps.vesper.ui.localization.uiText(choice),Modifier.weight(1f),color=if(choice==selected)Accent else Ink,fontSize=15.sp)
+                if(choice==selected)Icon(RecordIcons.Done,stringResource(R.string.ui_selected),Modifier.size(22.dp),tint=Accent)
             }
         }
     }

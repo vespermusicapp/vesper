@@ -1,4 +1,8 @@
 package `in`.nishantapps.vesper.ui.settings
+
+import androidx.compose.ui.res.stringResource
+
+import `in`.nishantapps.vesper.R
 import `in`.nishantapps.vesper.ui.localization.uiText
 
 
@@ -29,8 +33,8 @@ internal fun MiniPlayerStyleOptions(m:RoomModel,onDone:()->Unit) {
     var draft by remember{mutableStateOf(m.miniPlayerStyle)}
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=20.dp).padding(bottom=24.dp),
         verticalArrangement=Arrangement.spacedBy(16.dp)) {
-        Headline(uiText("Mini-player style"),28)
-        Text("Choose the floating player above navigation. Tap it to open the full player.",color=Muted,fontSize=13.sp)
+        Headline(stringResource(R.string.ui_mini_player_style),28)
+        Text(stringResource(R.string.ui_choose_the_floating_player_above_navigation_tap_it_to_open_the),color=Muted,fontSize=13.sp)
         MiniPlayerStyle.entries.forEach { style ->
             val chosen=draft==style
             Column(Modifier.fillMaxWidth()
@@ -38,7 +42,7 @@ internal fun MiniPlayerStyleOptions(m:RoomModel,onDone:()->Unit) {
                 verticalArrangement=Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                     Text(style.label,Modifier.weight(1f),fontSize=15.sp,fontWeight=FontWeight.Medium,color=if(chosen)Accent else Ink)
-                    if(chosen)Icon(RecordIcons.Done,"Selected",Modifier.size(20.dp),tint=Accent)
+                    if(chosen)Icon(RecordIcons.Done,stringResource(R.string.ui_selected),Modifier.size(20.dp),tint=Accent)
                 }
                 MiniPlayerSurface(style,artwork,title,artist,m.playing || m.buffering,
                     if(track!=null)(m.position.toFloat()/m.duration.coerceAtLeast(1L)).coerceIn(0f,1f) else .42f)
@@ -48,7 +52,7 @@ internal fun MiniPlayerStyleOptions(m:RoomModel,onDone:()->Unit) {
         GlassActionButton(onClick={m.updateMiniPlayerStyle(draft);onDone()},modifier=Modifier.fillMaxWidth()) {
             Icon(RecordIcons.Done,null,Modifier.size(20.dp),tint=Accent)
             Spacer(Modifier.width(8.dp))
-            Text("Apply style",color=Accent,fontWeight=FontWeight.Medium)
+            Text(stringResource(R.string.ui_apply_style),color=Accent,fontWeight=FontWeight.Medium)
         }
     }
 }

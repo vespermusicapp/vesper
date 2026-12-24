@@ -1,5 +1,9 @@
 package `in`.nishantapps.vesper.ui.components
 
+import androidx.compose.ui.res.stringResource
+
+import `in`.nishantapps.vesper.R
+
 import `in`.nishantapps.vesper.data.monochrome.MONOCHROME_CHALLENGE_URL
 import `in`.nishantapps.vesper.data.monochrome.MONOCHROME_ORIGIN
 import `in`.nishantapps.vesper.data.monochrome.MonochromeBridgeEvent
@@ -118,15 +122,15 @@ internal fun MonochromeChallengeHost(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
-                    if (state == MonochromeChallenge.FAILED) "Couldn't verify playback"
-                    else "Quick check before playback",
+                    if (state == MonochromeChallenge.FAILED) stringResource(R.string.ui_couldn_t_verify_playback)
+                    else stringResource(R.string.ui_quick_check_before_playback),
                     style = MaterialTheme.typography.titleSmall,
                     color = Ink
                 )
                 if (state == MonochromeChallenge.FAILED) {
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        "The check didn't complete. Try again in a moment.",
+                        stringResource(R.string.ui_the_check_didn_t_complete_try_again_in_a_moment),
                         style = MaterialTheme.typography.bodySmall,
                         color = Muted
                     )
@@ -134,7 +138,7 @@ internal fun MonochromeChallengeHost(
                     GlassActionButton(onClick = {
                         session.retry()
                         scope.launch { session.ensure() }
-                    }) { Text("Try again") }
+                    }) { Text(stringResource(R.string.ui_try_again)) }
                 } else {
                     // Reserve the widget's own footprint so the card never covers it.
                     Spacer(Modifier.height(75.dp))

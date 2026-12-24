@@ -1,5 +1,13 @@
 package `in`.nishantapps.vesper.ui.insights
 
+import `in`.nishantapps.vesper.ui.localization.uiText
+
+import `in`.nishantapps.vesper.ui.localization.appText
+
+import androidx.compose.ui.res.stringResource
+
+import `in`.nishantapps.vesper.R
+
 import `in`.nishantapps.vesper.core.model.*
 import `in`.nishantapps.vesper.core.state.RoomModel
 import `in`.nishantapps.vesper.playback.insights.*
@@ -51,23 +59,23 @@ internal fun MixesContent(m:RoomModel,onMix:(Record)->Unit) {
         .maxByOrNull{it.value.sumOf{row->row.ms}}?.key
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=20.dp).padding(bottom=24.dp),
         verticalArrangement=Arrangement.spacedBy(14.dp)) {
-        Headline("Made for you",30)
-        Text("Daily rotation · "+today.format(DateTimeFormatter.ofPattern("d MMM")),color=Muted,fontSize=13.sp)
+        Headline(stringResource(R.string.ui_made_for_you),30)
+        Text(stringResource(R.string.ui_daily_rotation_84af3fa04)+today.format(DateTimeFormatter.ofPattern("d MMM")),color=Muted,fontSize=13.sp)
         if(currentRows==null && !failed)LinearProgressIndicator(Modifier.fillMaxWidth())
         else {
-            if(failed)Text("Listening statistics are unavailable. Showing library picks instead.",color=Muted,fontSize=12.sp)
-            if(currentRows.isNullOrEmpty())Text("Listen to more songs for personalized picks. Your first mix uses available music.",color=Muted,fontSize=13.sp)
+            if(failed)Text(stringResource(R.string.ui_listening_statistics_are_unavailable_showing_library_picks_ins),color=Muted,fontSize=12.sp)
+            if(currentRows.isNullOrEmpty())Text(stringResource(R.string.ui_listen_to_more_songs_for_personalized_picks_your_first_mix_use),color=Muted,fontSize=13.sp)
             mixes.forEach { mix ->
                 val record=mix.record(today)
                 Row(Modifier.fillMaxWidth().glass(22).clickable(enabled=mix.tracks.isNotEmpty()){onMix(record)}
                     .padding(14.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(14.dp)) {
                     Cover(record,Modifier.size(72.dp).clip(RoundedCornerShape(15.dp)))
                     Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-                        Text(mix.kind.label,color=Ink,fontSize=19.sp,fontWeight=FontWeight.SemiBold)
-                        Text(mix.kind.description,color=Muted,fontSize=12.sp)
-                        Text(if(mix.tracks.isEmpty())"Not enough matching songs yet" else "${mix.tracks.size} songs",color=Accent,fontSize=12.sp)
+                        Text(uiText(mix.kind.label),color=Ink,fontSize=19.sp,fontWeight=FontWeight.SemiBold)
+                        Text(uiText(mix.kind.description),color=Muted,fontSize=12.sp)
+                        Text(if(mix.tracks.isEmpty())stringResource(R.string.ui_not_enough_matching_songs_yet) else stringResource(R.string.ui_value_songs_21100ac6a , (mix.tracks.size).toString()),color=Accent,fontSize=12.sp)
                     }
-                    if(mix.tracks.isNotEmpty())Icon(RecordIcons.Chevron,"Open mix",tint=Ink)
+                    if(mix.tracks.isNotEmpty())Icon(RecordIcons.Chevron,stringResource(R.string.ui_open_mix),tint=Ink)
                 }
             }
             if(topArtist!=null) {
@@ -79,13 +87,13 @@ internal fun MixesContent(m:RoomModel,onMix:(Record)->Unit) {
                             val found=m.searchQueueSongs(topArtist,true)
                             if(m.youtubeAccountRevision==revision)more=(more+found).distinctBy{it.id}
                         } catch(cancel:kotlinx.coroutines.CancellationException){throw cancel}
-                        catch(_:Exception){m.message="Couldn't find more songs."}
+                        catch(_:Exception){m.message=appText(R.string.ui_couldn_t_find_more_songs)}
                         finally {loadingMore=false}
                     }
                 },modifier=Modifier.fillMaxWidth()) {
-                    Text(if(loadingMore)"Finding songs…" else "Find more from $topArtist",maxLines=2)
+                    Text(if(loadingMore)stringResource(R.string.ui_finding_songs) else stringResource(R.string.ui_find_more_from_value , (topArtist).toString()),maxLines=2)
                 }
-                Text("This searches YouTube Music for that artist. Listening totals remain on your device.",color=Muted,fontSize=11.sp)
+                Text(stringResource(R.string.ui_this_searches_youtube_music_for_that_artist_listening_totals_r),color=Muted,fontSize=11.sp)
             }
         }
     }
@@ -96,16 +104,16 @@ internal fun MixDetailContent(record:Record,onPlay:(Int)->Unit,onSave:()->Unit,o
     Column(Modifier.fillMaxWidth().padding(horizontal=20.dp).padding(bottom=16.dp),
         verticalArrangement=Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment=Alignment.CenterVertically) {
-            GlassIcon(RecordIcons.Back,"Back to mixes",onClick=onBack)
+            GlassIcon(RecordIcons.Back,stringResource(R.string.ui_back_to_mixes),onClick=onBack)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Headline(record.title,27)
-                Text("${record.tracks.size} songs · Made for you",color=Muted,fontSize=12.sp)
+                Text(stringResource(R.string.ui_value_songs_made_for_you , (record.tracks.size).toString()),color=Muted,fontSize=12.sp)
             }
         }
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.CenterVertically) {
-            GlassIcon(RecordIcons.Play,"Play mix",size=54,selected=true){onPlay(0)}
-            GlassActionButton(onClick=onSave) { Icon(RecordIcons.PlaylistAdd,null);Spacer(Modifier.width(6.dp));Text("Save as playlist") }
+            GlassIcon(RecordIcons.Play,stringResource(R.string.ui_play_mix),size=54,selected=true){onPlay(0)}
+            GlassActionButton(onClick=onSave) { Icon(RecordIcons.PlaylistAdd,null);Spacer(Modifier.width(6.dp));Text(stringResource(R.string.ui_save_as_playlist)) }
         }
         LazyColumn(Modifier.weight(1f,fill=false).fillMaxWidth()) {
             itemsIndexed(record.tracks,key={_,t->t.id}) { index,t ->

@@ -1,5 +1,9 @@
 package `in`.nishantapps.vesper.core.state
 
+import `in`.nishantapps.vesper.ui.localization.appText
+
+import `in`.nishantapps.vesper.R
+
 import `in`.nishantapps.vesper.core.diagnostics.*
 import `in`.nishantapps.vesper.core.model.*
 import `in`.nishantapps.vesper.data.account.*
@@ -108,7 +112,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
                         playing = false; buffering = false; position = 0L; duration = 0L
                     }
                     invalidateRemoteCatalog()
-                    message = "YouTube Music account connected."
+                    message = appText(R.string.ui_youtube_music_account_connected)
                 }
             } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
             catch (error: Exception) {
@@ -138,7 +142,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
             viewModelScope.launch {
                 withContext(Dispatchers.IO) { android.webkit.CookieManager.getInstance().flush() }
                 youtubeAccountBusy = false
-                message = "YouTube Music disconnected."
+                message = appText(R.string.ui_youtube_music_disconnected)
             }
         }
         if (currentRecord?.hasRemoteTracks == true) {
@@ -332,7 +336,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
                 else offlineLyrics.save(key,result)
             }
             DownloadQueue.refreshStorage(app)
-            message=if(saved)"Lyrics saved offline" else "Could not save lyrics"
+            message=if(saved)appText(R.string.ui_lyrics_saved_offline) else appText(R.string.ui_could_not_save_lyrics)
         }
     }
     internal fun removeOfflineLyrics(trackId:String) {
@@ -345,7 +349,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
                 if(savedId!=null)DownloadLyrics.removeSaved(app,savedId)
             }
             DownloadQueue.refreshStorage(app)
-            message="Offline lyrics removed"
+            message=appText(R.string.ui_offline_lyrics_removed)
         }
     }
     internal fun wordLyricsFor(trackId:String)=richLyrics.takeIf { richLyricsTrackId==trackId }
@@ -1126,7 +1130,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
                 currentRecord?.let { appendRemoteQueue(it, page.tracks) }
                 remoteQueueContinuation = page.continuation?.takeUnless { it == continuation }
             } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
-            catch (error: Exception) { ErrorReporter.report("playback", "queue_pagination", error); message="Could not load more queue" }
+            catch (error: Exception) { ErrorReporter.report("playback", "queue_pagination", error); message=appText(R.string.ui_could_not_load_more_queue) }
             finally { if(generation==queueGeneration) remoteQueueLoading = false }
         }
     }
@@ -1142,7 +1146,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         catch(error:Exception) {
             currentRecord=record; remoteQueueTracks=record.tracks; sync()
             ErrorReporter.report("playback","queue_edit",error)
-            message="Could not edit the queue."
+            message=appText(R.string.ui_could_not_edit_the_queue)
             false
         }
     }
@@ -1151,6 +1155,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         val c=controller ?: return
         val r=currentRecord ?: return
         if (!queueMatches(c,r) || index !in r.tracks.indices) return
+        leaveMusicVideoForSong()
         c.seekToDefaultPosition(index)
         if(c.playbackState==Player.STATE_IDLE) c.prepare()
         c.play()
@@ -1216,23 +1221,23 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
 
     /** Add a collection in one Media3 edit, with stable ordering and original track metadata. */
     internal fun enqueueCollection(record:Record,next:Boolean) {
-        if(record.isDemo || record.tracks.isEmpty()) { message="No songs to add."; return }
+        if(record.isDemo || record.tracks.isEmpty()) { message=appText(R.string.ui_no_songs_to_add); return }
         val c=controller
         val current=currentRecord
         if(current==null || (c!=null && c.mediaItemCount==0)) {
             play(record.copy(tracks=record.tracks.distinctBy { it.id }.take(150)))
             return
         }
-        if(c==null || !queueMatches(c,current)) { message="Queue is updating. Try again.";return }
+        if(c==null || !queueMatches(c,current)) { message=appText(R.string.ui_queue_is_updating_try_again);return }
         val available=(150-current.tracks.size).coerceAtLeast(0)
-        if(available==0) { message="Queue is full (150 tracks).";return }
+        if(available==0) { message=appText(R.string.ui_queue_is_full_150_tracks);return }
         val existing=current.tracks.mapTo(hashSetOf()) { it.id }
         val candidates=record.tracks.filter { existing.add(it.id) }.map { it.withQueueOrigin(record) }
-        if(candidates.isEmpty()) { message="All songs are already in the queue.";return }
+        if(candidates.isEmpty()) { message=appText(R.string.ui_all_songs_are_already_in_the_queue);return }
         val additions=candidates.mapNotNull { track ->
             playbackItem(app,if(current.isCuratedQueue)current else record,track)?.let { track to it }
         }.take(available)
-        if(additions.isEmpty()) { message="No playable songs to add.";return }
+        if(additions.isEmpty()) { message=appText(R.string.ui_no_playable_songs_to_add);return }
         val at=if(next)c.currentMediaItemIndex+1 else current.tracks.size
         if(at !in 0..current.tracks.size)return
         if(next)resetSmartShuffle()
@@ -1249,21 +1254,21 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     internal fun enqueueSong(target:SongMenuTarget,next:Boolean) {
-        val c=controller ?: run { message="Playback is starting. Try again."; return }
+        val c=controller ?: run { message=appText(R.string.ui_playback_is_starting_try_again); return }
         val song=target.song
         val track=song.tracks.single().withQueueOrigin(song)
         val r=currentRecord
         if(r==null || c.mediaItemCount==0) { play(song); return }
-        if(!queueMatches(c,r)) { message="Queue is updating. Try again."; return }
+        if(!queueMatches(c,r)) { message=appText(R.string.ui_queue_is_updating_try_again); return }
         val existing=r.tracks.indexOfFirst { it.id==track.id }
         if(existing>=0) {
             if(next && existing>c.currentMediaItemIndex+1) {
-                if(moveQueueItem(existing,c.currentMediaItemIndex+1)) message="Moved to Play next"
-            } else message="Song is already in the queue"
+                if(moveQueueItem(existing,c.currentMediaItemIndex+1)) message=appText(R.string.ui_moved_to_play_next)
+            } else message=appText(R.string.ui_song_is_already_in_the_queue)
             return
         }
-        if(r.tracks.size>=150) { message="Queue is full (150 tracks)."; return }
-        val item=playbackItem(app,if(r.isNativePlaylist)r else song,track) ?: run { message="Track is unavailable."; return }
+        if(r.tracks.size>=150) { message=appText(R.string.ui_queue_is_full_150_tracks); return }
+        val item=playbackItem(app,if(r.isNativePlaylist)r else song,track) ?: run { message=appText(R.string.ui_track_is_unavailable); return }
         val at=if(next) c.currentMediaItemIndex+1 else r.tracks.size
         if(at !in 0..r.tracks.size) return
         removedQueueIds.remove(track.id)
@@ -1272,7 +1277,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         if(updateQueue(r,tracks) {
             if(next) c.shuffleModeEnabled=false
             c.addMediaItem(at,item)
-        }) message=if(next)"Playing next" else "Added to queue"
+        }) message=if(next)appText(R.string.ui_playing_next) else appText(R.string.ui_added_to_queue)
     }
 
     fun loadTranscript(force: Boolean = false) {
@@ -1522,7 +1527,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     internal val nativePlaylistRecords get()=nativePlaylists.map { it.asRecord(localRecords) }
     private fun savePlaylists(next:List<NativePlaylist>):Boolean {
         val encoded=NativePlaylistCodec.encode(next)
-        if(encoded.length>PLAYLIST_STORAGE_LIMIT) { message="Playlist storage is full.";return false }
+        if(encoded.length>PLAYLIST_STORAGE_LIMIT) { message=appText(R.string.ui_playlist_storage_is_full);return false }
         nativePlaylists=next
         prefs.edit().putString("native_playlists",encoded).apply()
         selected?.takeIf { it.isNativePlaylist }?.let { r ->
@@ -1532,24 +1537,24 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     }
     internal fun saveMix(record:Record):Boolean {
         if(!record.isGeneratedMix || record.tracks.isEmpty())return false
-        if(nativePlaylists.size>=PLAYLIST_LIMIT) { message="Playlist limit reached.";return false }
+        if(nativePlaylists.size>=PLAYLIST_LIMIT) { message=appText(R.string.ui_playlist_limit_reached);return false }
         val tracks=record.tracks.mapNotNull { playlistTrack(SongMenuTarget(record,it)) }.distinctBy{it.id}.take(PLAYLIST_TRACK_LIMIT)
         if(tracks.isEmpty())return false
         val p=NativePlaylist("vesper-playlist-"+UUID.randomUUID(),record.title,
             "Saved from Vesper mixes",tracks=tracks)
-        return savePlaylists(listOf(p)+nativePlaylists).also { if(it)message="Mix saved as a playlist" }
+        return savePlaylists(listOf(p)+nativePlaylists).also { if(it)message=appText(R.string.ui_mix_saved_as_a_playlist) }
     }
     internal fun createPlaylist(title:String,description:String="",song:SongMenuTarget?=null):String? {
         val name=title.trim().take(100)
         if(name.isBlank())return null
-        if(nativePlaylists.size>=PLAYLIST_LIMIT) { message="Playlist limit reached ($PLAYLIST_LIMIT).";return null }
+        if(nativePlaylists.size>=PLAYLIST_LIMIT) { message=appText(R.string.ui_playlist_limit_reached_value , (PLAYLIST_LIMIT).toString());return null }
         var p=NativePlaylist("vesper-playlist-"+UUID.randomUUID(),name,description.trim().take(1000))
         if(song!=null) {
-            val entry=playlistTrack(song) ?: run { message="This song cannot be added.";return null }
+            val entry=playlistTrack(song) ?: run { message=appText(R.string.ui_this_song_cannot_be_added);return null }
             p=p.add(entry) ?: return null
         }
         if(!savePlaylists(listOf(p)+nativePlaylists))return null
-        message=if(song==null)"Playlist created" else "Added to "+name
+        message=if(song==null)appText(R.string.ui_playlist_created) else "Added to "+name
         return p.id
     }
     internal fun renamePlaylist(id:String,title:String,description:String):Boolean {
@@ -1569,10 +1574,10 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     }
     internal fun addPlaylistSong(id:String,target:SongMenuTarget):Boolean {
         val p=nativePlaylists.firstOrNull { it.id==id } ?: return false
-        val t=playlistTrack(target) ?: run { message="This song cannot be added.";return false }
-        if(p.tracks.any { it.id==t.id }) { message="Already in "+p.title;return false }
-        val next=p.add(t) ?: run { message="Playlist is full ($PLAYLIST_TRACK_LIMIT songs).";return false }
-        return savePlaylists(nativePlaylists.map { if(it.id==id)next else it }).also { if(it)message="Added to "+p.title }
+        val t=playlistTrack(target) ?: run { message=appText(R.string.ui_this_song_cannot_be_added);return false }
+        if(p.tracks.any { it.id==t.id }) { message=appText(R.string.ui_already_in_value, p.title);return false }
+        val next=p.add(t) ?: run { message=appText(R.string.ui_playlist_is_full_value_songs , (PLAYLIST_TRACK_LIMIT).toString());return false }
+        return savePlaylists(nativePlaylists.map { if(it.id==id)next else it }).also { if(it)message=appText(R.string.ui_added_to_value, p.title) }
     }
     internal fun removePlaylistSong(id:String,trackId:String) {
         savePlaylists(nativePlaylists.map { if(it.id==id)it.remove(trackId) else it })
@@ -1587,7 +1592,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         if(!savePlaylists(nativePlaylists.filterNot { it.id==id }))return
         deletePlaylistCoverFile(id, previous.cover)
         if(selected?.id==id) { back();selected=null }
-        message="Playlist deleted"
+        message=appText(R.string.ui_playlist_deleted)
     }
     internal var playlistSyncBusy by mutableStateOf(false); private set
     internal var playlistTransferBusy by mutableStateOf(false); private set
@@ -1596,13 +1601,13 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     internal fun syncYoutubePlaylist(record:Record) {
         val id=record.remoteId?.removePrefix("VL")?.takeIf(::validYoutubePlaylistId) ?: return
         if(record.remoteKind!=YouTubeKind.PLAYLIST)return
-        if(!youtubeAccountConnected) { message="Connect YouTube Music to sync playlists.";return }
+        if(!youtubeAccountConnected) { message=appText(R.string.ui_connect_youtube_music_to_sync_playlists);return }
         pullPlaylist(id,record.title)
     }
     internal fun refreshLinkedPlaylist(id:String) {
         val p=nativePlaylists.firstOrNull { it.id==id } ?: return
         val remote=p.linkedPlaylist ?: return
-        if(!canRefreshPlaylist(id)) { message="Open the original playlist with its connected account to sync again.";return }
+        if(!canRefreshPlaylist(id)) { message=appText(R.string.ui_open_the_original_playlist_with_its_connected_account_to_sync);return }
         pullPlaylist(remote,p.title,id)
     }
     private fun pullPlaylist(remoteId:String,fallbackName:String,targetId:String?=null) {
@@ -1633,11 +1638,11 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
                 val remoteRecord=initial.record.copy(tracks=entries)
                 val songs=entries.mapNotNull { t -> playlistTrack(SongMenuTarget(remoteRecord,t)) }
                     .filter { it.isRemoteTrack }.distinctBy { it.id }
-                if(songs.isEmpty() && partial) { message="Couldn't sync playlist tracks.";return@launch }
+                if(songs.isEmpty() && partial) { message=appText(R.string.ui_couldn_t_sync_playlist_tracks);return@launch }
                 val existing=if(targetId!=null)nativePlaylists.firstOrNull { it.id==targetId &&
                     it.linkedPlaylist==remoteId && it.linkedScope==scope } ?: return@launch
                     else nativePlaylists.firstOrNull { it.linkedPlaylist==remoteId && it.linkedScope==scope }
-                if(existing==null && nativePlaylists.size>=PLAYLIST_LIMIT) { message="Playlist limit reached.";return@launch }
+                if(existing==null && nativePlaylists.size>=PLAYLIST_LIMIT) { message=appText(R.string.ui_playlist_limit_reached);return@launch }
                 val merged=mergePlaylistTracks(existing?.tracks.orEmpty(),songs)
                 val added=merged.size-(existing?.tracks?.size ?: 0)
                 val result=(existing ?: NativePlaylist("vesper-playlist-"+UUID.randomUUID(),
@@ -1645,9 +1650,9 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
                     cover=normalizedArtworkUrl(initial.record.artUri))).copy(
                     tracks=merged,linkedPlaylist=remoteId,linkedScope=scope,lastSync=System.currentTimeMillis())
                 val next=if(existing==null)listOf(result)+nativePlaylists else nativePlaylists.map{if(it.id==result.id)result else it}
-                if(savePlaylists(next))message="Synced $added new songs"+if(partial || merged.size>=PLAYLIST_TRACK_LIMIT)" · limited to $PLAYLIST_TRACK_LIMIT tracks / available pages" else ""
+                if(savePlaylists(next))message=if(partial || merged.size>=PLAYLIST_TRACK_LIMIT)appText(R.string.ui_synced_value_new_songs_limited_to_value_tracks_available_pages, added, PLAYLIST_TRACK_LIMIT) else appText(R.string.ui_synced_value_new_songs, added)
             } catch(cancel:kotlinx.coroutines.CancellationException){throw cancel}
-            catch(error:Exception) { ErrorReporter.report("library","playlist_sync",error);message="Couldn't sync playlist." }
+            catch(error:Exception) { ErrorReporter.report("library","playlist_sync",error);message=appText(R.string.ui_couldn_t_sync_playlist) }
             finally { playlistSyncBusy=false }
         }
     }
@@ -1701,7 +1706,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
 
     internal fun importPlaylistFile(uri:Uri) {
         if(playlistTransferBusy)return
-        if(nativePlaylists.size>=PLAYLIST_LIMIT) { message="Playlist limit reached.";return }
+        if(nativePlaylists.size>=PLAYLIST_LIMIT) { message=appText(R.string.ui_playlist_limit_reached);return }
         playlistTransferBusy=true
         val local=localRecords.toList()
         viewModelScope.launch {
@@ -1719,13 +1724,13 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
                     } ?: error("Unreadable playlist file")
                     PlaylistTransfer.decode(raw,local,name)
                 }
-                if(imported==null) { message="No supported songs or playlist format found.";return@launch }
-                if(nativePlaylists.size>=PLAYLIST_LIMIT) { message="Playlist limit reached.";return@launch }
+                if(imported==null) { message=appText(R.string.ui_no_supported_songs_or_playlist_format_found);return@launch }
+                if(nativePlaylists.size>=PLAYLIST_LIMIT) { message=appText(R.string.ui_playlist_limit_reached);return@launch }
                 if(savePlaylists(listOf(imported.playlist)+nativePlaylists)) {
-                    message="Imported ${imported.playlist.tracks.size} songs"+if(imported.skipped>0)" · ${imported.skipped} skipped (unmatched, duplicate or over limit)" else ""
+                    message=if(imported.skipped>0)appText(R.string.ui_imported_value_songs_value_skipped_unmatched_duplicate_or_over, imported.playlist.tracks.size, imported.skipped) else appText(R.string.ui_imported_value_songs, imported.playlist.tracks.size)
                 }
             } catch(cancel:kotlinx.coroutines.CancellationException){throw cancel}
-            catch(error:Exception){ErrorReporter.report("library","playlist_import",error);message="Couldn't import playlist file."}
+            catch(error:Exception){ErrorReporter.report("library","playlist_import",error);message=appText(R.string.ui_couldn_t_import_playlist_file)}
             finally { playlistTransferBusy=false }
         }
     }
@@ -1740,16 +1745,16 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
                     app.contentResolver.openOutputStream(uri,"wt")?.bufferedWriter()?.use { it.write(text) }
                         ?: error("Couldn't open destination")
                 }
-                message=if(m3u)"Exported online songs" else "Playlist exported"
+                message=if(m3u)appText(R.string.ui_exported_online_songs) else appText(R.string.ui_playlist_exported)
             } catch(cancel:kotlinx.coroutines.CancellationException){throw cancel}
-            catch(error:Exception){ErrorReporter.report("library","playlist_export",error);message="Couldn't export playlist."}
+            catch(error:Exception){ErrorReporter.report("library","playlist_export",error);message=appText(R.string.ui_couldn_t_export_playlist)}
             finally { playlistTransferBusy=false }
         }
     }
     private fun setPlaylistCover(record: Record, uri: Uri) {
         viewModelScope.launch {
             if (!replacePlaylistCover(record.id) { app.contentResolver.openInputStream(uri) }) {
-                message = "Couldn't load playlist artwork."
+                message = appText(R.string.ui_couldn_t_load_playlist_artwork)
             }
         }
     }
@@ -1859,13 +1864,13 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         homePrefs.edit().putString(speedDialPreferenceKey(),SpeedDialCodec.encode(next)).apply()
     }
     internal fun toggleSpeedDial(record:Record) {
-        if(isPinned(record)){saveSpeedDial(speedDialPins.filterNot{it.id==record.id});message="Removed from Speed Dial";return}
-        val pin=speedDialPin(record) ?: run{message="This item cannot be pinned.";return}
-        if(speedDialPins.size>=SPEED_DIAL_LIMIT){message="Speed Dial is full (24 items).";return}
+        if(isPinned(record)){saveSpeedDial(speedDialPins.filterNot{it.id==record.id});message=appText(R.string.ui_removed_from_speed_dial);return}
+        val pin=speedDialPin(record) ?: run{message=appText(R.string.ui_this_item_cannot_be_pinned);return}
+        if(speedDialPins.size>=SPEED_DIAL_LIMIT){message=appText(R.string.ui_speed_dial_is_full_24_items);return}
         saveSpeedDial(speedDialPins+pin)
         updateHomePreferences(homePreferences.copy(hidden=homePreferences.hidden-SPEED_DIAL_KEY,
             order=if(SPEED_DIAL_KEY in homePreferences.order)homePreferences.order else listOf(SPEED_DIAL_KEY)+homePreferences.order))
-        message="Pinned to Speed Dial"
+        message=appText(R.string.ui_pinned_to_speed_dial)
     }
     internal fun moveSpeedDial(id:String,to:String){saveSpeedDial(speedDialPins.movePin(id,to))}
     internal fun unpinSpeedDial(id:String){saveSpeedDial(speedDialPins.filterNot{it.id==id})}
@@ -1916,7 +1921,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         if(song.tracks.size!=1)return
         val old=moodsFor(song)
         val next=if(mood in old)old-mood else old+mood
-        if(old.isEmpty() && moodTags.size>=300){message="Mood tag limit reached.";return}
+        if(old.isEmpty() && moodTags.size>=300){message=appText(R.string.ui_mood_tag_limit_reached);return}
         moodTags=(moodTags.filterNot{it.pin.id==song.id}+if(next.isEmpty())emptyList() else listOf(MoodTag(pin,next)))
         homePrefs.edit().putString(moodPreferenceKey(),MoodTagsCodec.encode(moodTags)).apply()
     }
@@ -1994,11 +1999,9 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         uiVisible=visible
         if(visible) {
             sync()
-            val reopen=reopenVideoFor
-            reopenVideoFor=null
-            if(reopen!=null && playing && currentRecord?.tracks?.getOrNull(trackIndex)?.id==reopen) toggleMusicVideo()
         } else {
             musicVideo.cancelPrewarm()
+            musicVideo.cancelUpcoming()
             stopDeviceIndex()
         }
     }
@@ -2013,18 +2016,18 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     internal fun removeListeningEntry(entry:ListeningEntry) {
         historyStore.remove(entry)
         listeningHistory=historyStore.read()
-        message="Removed from history"
+        message=appText(R.string.ui_removed_from_history)
     }
     internal fun openHistoryEntry(entry:ListeningEntry) {
         if(entry.playlist){open(entry.displayRecord());return}
         val song=recentSongRecords(listOf(entry),localRecords,1).firstOrNull()
-        if(song==null){message="This local song is no longer in your library.";return}
+        if(song==null){message=appText(R.string.ui_this_local_song_is_no_longer_in_your_library);return}
         play(song)
     }
     internal fun playListeningHistory(entries:List<ListeningEntry>,shuffled:Boolean=false) {
         val songs=recentSongRecords(entries,localRecords,150)
         val tracks=songs.flatMap{r->r.tracks.map{it.withQueueOrigin(r)}}.distinctBy{it.id}
-        if(tracks.isEmpty()){message="No playable songs in this history.";return}
+        if(tracks.isEmpty()){message=appText(R.string.ui_no_playable_songs_in_this_history);return}
         play(Record("vesper-mix-recent-history","Recently played","Listening history",Source.LOCAL,"Mix",
             artUri=songs.firstOrNull()?.artUri,tracks=tracks),index=if(shuffled)tracks.indices.random() else 0,shuffled=shuffled)
     }
@@ -2150,9 +2153,9 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     internal fun retryFailedDownload(id:String){downloadTasks.firstOrNull{(it.id==id || it.source==id) && it.error!=null}?.let{DownloadQueue.retry(app,it.id)}}
     internal fun pauseAllDownloads(){DownloadQueue.pauseAll(app)}
     internal fun resumeAllDownloads(){DownloadQueue.resumeAll(app)}
-    internal fun retryAllDownloads(){DownloadQueue.retryAll(app);message="Retrying failed downloads"}
-    internal fun clearFailedDownloads(){DownloadQueue.clearFailed(app);message="Failed downloads cleared"}
-    internal fun clearDownloadQueue(){DownloadQueue.clearQueue(app);message="Download queue cleared"}
+    internal fun retryAllDownloads(){DownloadQueue.retryAll(app);message=appText(R.string.ui_retrying_failed_downloads)}
+    internal fun clearFailedDownloads(){DownloadQueue.clearFailed(app);message=appText(R.string.ui_failed_downloads_cleared)}
+    internal fun clearDownloadQueue(){DownloadQueue.clearQueue(app);message=appText(R.string.ui_download_queue_cleared)}
     internal fun moveDownloadToFront(id:String){taskFor(id)?.let{DownloadQueue.moveToFront(app,it.id)}}
     internal fun cancelDownload(){downloadProgress?.taskId?.let{DownloadQueue.cancel(app,it)}}
 
@@ -2169,14 +2172,14 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         if(!FeatureFlags.DOWNLOADS)return
         val t=song.tracks.singleOrNull() ?: return
         if(!t.isRemoteTrack) {
-            message="This song is already on your device.";return
+            message=appText(R.string.ui_this_song_is_already_on_your_device);return
         }
-        if(song.id in downloadedIds || song.id in downloadedSourceIds){message="Already in Downloads";return}
+        if(song.id in downloadedIds || song.id in downloadedSourceIds){message=appText(R.string.ui_already_in_downloads);return}
         val task=DownloadTask(UUID.randomUUID().toString(),song.title,song.artist,
             if(t.isRemoteTrack)t.id else t.uri,song.id,t.artUri ?: song.artUri,downloadQuality,
             if(t.isRemoteTrack)playbackScope(app) else null,trigger=trigger,collection=collection,
             trackId=t.id,seconds=t.seconds)
-        message=if(DownloadQueue.enqueue(app,task))"Download queued" else "Already in the download queue"
+        message=if(DownloadQueue.enqueue(app,task))appText(R.string.ui_download_queued) else appText(R.string.ui_already_in_the_download_queue)
     }
     private fun queueLikedSongs() {
         val tasks=linkedSetOf<String>()
@@ -2200,12 +2203,12 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
                 trigger=DownloadTrigger.LIKED,trackId="yt-track-$video",seconds=track?.seconds ?: 0)
         }
         val added=DownloadQueue.enqueueAll(app,queued)
-        if(added>0)message="Downloading "+added+" liked songs"
+        if(added>0)message=appText(R.string.ui_downloading_value_liked_songs, added)
     }
     internal fun downloadCollection(record:Record) {
         if(!FeatureFlags.DOWNLOADS)return
         val remote=record.tracks.filter{it.isRemoteTrack}
-        if(remote.isEmpty()){message="These songs are already on your device.";return}
+        if(remote.isEmpty()){message=appText(R.string.ui_these_songs_are_already_on_your_device);return}
         val trigger=if(record.isNativePlaylist || record.remoteKind==YouTubeKind.PLAYLIST)
             DownloadTrigger.PLAYLIST else DownloadTrigger.ALBUM
         val scope=playbackScope(app)
@@ -2217,10 +2220,10 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
                 t.artUri ?: record.artUri,downloadQuality,scope,trigger=trigger,collection=record.id,
                 collectionTitle=record.title,trackId=t.id,seconds=t.seconds)
         }
-        if(tasks.isEmpty()){message="Everything here is already downloaded.";return}
+        if(tasks.isEmpty()){message=appText(R.string.ui_everything_here_is_already_downloaded);return}
         val added=DownloadQueue.enqueueAll(app,tasks)
         message=when {
-            added<=0 -> "Download queue is full."
+            added<=0 -> appText(R.string.ui_download_queue_is_full)
             added==tasks.size -> "Downloading "+added+" songs"
             else -> "Downloading "+added+" of "+tasks.size+" songs"
         }
@@ -2250,7 +2253,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     internal fun runSmartDownloads() {
         if(!FeatureFlags.DOWNLOADS)return
         val picks=smartDownloadCandidates()
-        if(picks.isEmpty()){message="Not enough listening history yet.";return}
+        if(picks.isEmpty()){message=appText(R.string.ui_not_enough_listening_history_yet);return}
         val scope=playbackScope(app)
         val tasks=picks.map { pick ->
             DownloadTask(UUID.randomUUID().toString(),pick.title,pick.artist,"yt-track-"+pick.videoId,
@@ -2258,7 +2261,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
                 trackId="yt-track-"+pick.videoId,seconds=pick.seconds)
         }
         val added=DownloadQueue.enqueueAll(app,tasks)
-        message=if(added>0)"Smart downloads: "+added+" songs queued" else "Smart downloads are already queued"
+        message=if(added>0)"Smart downloads: "+added+" songs queued" else appText(R.string.ui_smart_downloads_are_already_queued)
     }
 
     // ---- Quality -----------------------------------------------------------
@@ -2309,7 +2312,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     // ---- Integrity ---------------------------------------------------------
     internal fun verifyDownloads() {
         val ids=downloadedIds
-        if(ids.isEmpty()){message="Nothing to verify.";return}
+        if(ids.isEmpty()){message=appText(R.string.ui_nothing_to_verify);return}
         viewModelScope.launch {
             val results=withContext(Dispatchers.IO){val store=AudioDownloads(app);ids.associateWith{store.verify(it)}}
             val broken=results.filterValues{!it.healthy}
@@ -2331,7 +2334,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
             damagedDownloads=emptySet()
             saveLocal()
             DownloadQueue.refreshStorage(app)
-            message="Removed damaged downloads"
+            message=appText(R.string.ui_removed_damaged_downloads)
         }
     }
     internal fun clearDownloadError(){downloadError=null;DownloadQueue.error.value=null}
@@ -2341,9 +2344,9 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     }
     internal fun removeDownload(id:String) {
         if(!FeatureFlags.DOWNLOADS)return
-        if(id !in downloadedIds){message="This isn't a saved download.";return}
+        if(id !in downloadedIds){message=appText(R.string.ui_this_isn_t_a_saved_download);return}
         if(currentRecord?.tracks?.any { t->t.id==id || downloadSources["yt-song-"+t.id.removePrefix("yt-track-")]==id }==true) {
-            message="Remove this song from the playback queue before deleting its download.";return
+            message=appText(R.string.ui_remove_this_song_from_the_playback_queue_before_deleting_its_d);return
         }
         viewModelScope.launch {
             withContext(Dispatchers.IO){AudioDownloads(app).delete(id)}
@@ -2365,7 +2368,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
             damagedDownloads=damagedDownloads-id
             saveLocal()
             DownloadQueue.refreshStorage(app)
-            message="Download removed"
+            message=appText(R.string.ui_download_removed)
         }
     }
     private val lastPlayback = LastPlaybackStore(app)
@@ -2404,7 +2407,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     }
     internal fun resetDeviceEq(){activeDeviceEq?.let{deviceEqStore.reset(it);reloadSoundSettings()}}
     internal fun updateSoundSettings(next:AudioPreferences) {
-        if(!deviceEqStore.saveSettings(next,deviceEqSnapshot))message="Device EQ profile limit reached."
+        if(!deviceEqStore.saveSettings(next,deviceEqSnapshot))message=appText(R.string.ui_device_eq_profile_limit_reached)
         reloadSoundSettings()
     }
     internal fun selectStreamingQuality(option:StreamOption) {
@@ -2431,13 +2434,21 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         smartShuffleJob?.cancel();smartShuffleJob=null
         smartShuffleBusy=false;smartShuffle=false
     }
+    private var videoMode by mutableStateOf(VideoModePreference())
+    private var lastVideoLookaheadTick=0L
+    internal val videoModeSelected get()=videoMode.enabled
     internal val musicVideo:MusicVideoSession=MusicVideoSession(app,youtube,viewModelScope,object:MusicVideoSession.Listener {
-        override fun onMusicVideoReady(durationMs:Long,alignment:AudioVideoAlignment?):Long {
-            val c=controller ?: return 0L
+        override fun previewMusicVideoHandoff(durationMs:Long,alignment:AudioVideoAlignment?):VideoPlaybackHandoff {
+            val c=controller ?: return VideoPlaybackHandoff(0L,false)
             val from=alignment?.audioToVideo(c.currentPosition)?.coerceIn(0L,(durationMs-1).coerceAtLeast(0L))
                 ?: musicVideoHandoff(c.currentPosition,songDuration(c),durationMs) ?: 0L
-            c.pause()
-            return from
+            return VideoPlaybackHandoff(from,c.playWhenReady)
+        }
+        override fun shouldAwaitVideoFrame()=uiVisible && screen==Screen.PLAYER
+        override fun onMusicVideoReady(durationMs:Long,alignment:AudioVideoAlignment?):VideoPlaybackHandoff {
+            val handoff=previewMusicVideoHandoff(durationMs,alignment)
+            controller?.pause()
+            return handoff
         }
         override fun onMusicVideoChanged()=sync()
         override fun onMusicVideoEnded() {
@@ -2445,6 +2456,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
                 musicVideo.seekTo(0L)
                 return
             }
+            videoMode=videoMode.nextPlayback()
             musicVideo.close()
             controller?.let { c ->
                 if(c.hasNextMediaItem()) {
@@ -2456,11 +2468,11 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
             sync()
         }
         override fun onMusicVideoFailed(message:String) {
-            closeMusicVideo()
+            // Keep the selected mode for upcoming songs; do not retry this song on every player event.
+            handoffVideoToAudio()
             this@RoomModel.message=message
         }
     })
-    private var reopenVideoFor:String?=null
     private fun songDuration(c:MediaController)=c.duration.takeIf { it>0 }
         ?: (currentRecord?.tracks?.getOrNull(trackIndex)?.seconds ?: 0)*1000L
 
@@ -2470,36 +2482,53 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
             active?.origin==PlaybackOrigin.MONOCHROME -> StreamChoice.LOSSLESS
             active?.selection==com.metrolist.innertubex.extraction.AudioQuality.HIGH -> StreamChoice.LARGE
             active?.selection==com.metrolist.innertubex.extraction.AudioQuality.MP4 -> StreamChoice.AAC
+            active!=null -> StreamChoice.SMALL
+            `in`.nishantapps.vesper.playback.audio.resolvedQuality(app)==com.metrolist.innertubex.extraction.AudioQuality.HIGH -> StreamChoice.LARGE
             else -> StreamChoice.SMALL
         }
         return playbackItem(app,record,track)?.let{item->
             if(track.isRemoteTrack)item.buildUpon().setTag(StreamChoiceTag(choice)).build() else item
         }
     }
-    private fun videoQuery(record:Record,track:Track,c:MediaController)=
-        MusicVideoQuery(track.id,track.title,record.forQueueTrack(track).artist,songDuration(c))
+    private fun videoQuery(record:Record,track:Track,c:MediaController):MusicVideoQuery =
+        videoQuery(record,track,songDuration(c))
+    private fun videoQuery(record:Record,track:Track,durationMs:Long)=
+        MusicVideoQuery(track.id,track.title,record.forQueueTrack(track).artist,durationMs,
+            track.artUri ?: record.forQueueTrack(track).artUri,
+            track.destinationsIn(record).artists.map { it.id }.filter { it.startsWith("UC") }.toSet())
 
-    /** Switch between the song and its video, using a warm verified map when available. */
+    /** Explicit toggle is the only way to disable Video mode (apart from dismissing playback). */
     internal fun toggleMusicVideo(displayedLyrics:Boolean=true) {
-        if(musicVideo.phase!=MusicVideoPhase.CLOSED) { closeMusicVideo();return }
+        if(videoModeSelected) { closeMusicVideo();return }
         val record=currentRecord ?: return
         val track=record.tracks.getOrNull(trackIndex) ?: return
         val c=controller ?: return
+        if(c.currentMediaItem?.mediaId!=track.id)return
+        videoMode=videoMode.select(track.id)
+        startMusicVideo(record,track,c,displayedLyrics)
+    }
+    private fun startMusicVideo(record:Record,track:Track,c:MediaController,displayedLyrics:Boolean=true) {
+        if(musicVideo.phase!=MusicVideoPhase.CLOSED || c.currentMediaItem?.mediaId!=track.id)return
+        videoMode=videoMode.markAttempt(track.id)
         val reference=videoReference(record,track)
-        // Capture the exact document already chosen by the audio player, before video preparation.
-        // Keep it through the return to audio; the fingerprint map only changes its timestamps.
+        // Pin the same lyric document; fingerprint matching changes only its timestamps.
         val document=playerLyricDocument(track.id)
         if(pinnedPlayerLyrics?.trackId!=track.id && document.shouldPinBeforeVideo(displayedLyrics))
             pinnedPlayerLyrics=PinnedPlayerLyrics(track.id,document)
         musicVideo.open(videoQuery(record,track,c),playbackSpeed,reference,c.currentPosition)
     }
     internal fun closeMusicVideo() {
+        videoMode=videoMode.disable()
+        musicVideo.cancelUpcoming()
+        handoffVideoToAudio(animate=uiVisible && screen==Screen.PLAYER)
+    }
+    private fun handoffVideoToAudio(animate:Boolean=false) {
         val wasOpen=musicVideo.isOpen
         val resume=musicVideo.wantsToPlay
         val at=musicVideo.positionMs
         val length=musicVideo.durationMs
         val mapped=musicVideo.audioPositionMs()
-        musicVideo.close()
+        musicVideo.close(animateToAudio=animate)
         controller?.takeIf { wasOpen }?.let { c ->
             (mapped?.coerceIn(0L,(songDuration(c)-1).coerceAtLeast(0L))
                 ?: musicVideoHandoff(at,length,songDuration(c)))?.let(c::seekTo)
@@ -2510,14 +2539,17 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         }
         sync()
     }
-    /** Leaving the app continues as audio; coming back to the same song returns to its video. */
+    /** Real backgrounding releases video resources; foreground restoration retains intent and position. */
     internal fun leaveMusicVideoForBackground() {
-        reopenVideoFor=musicVideo.trackId
-        if(reopenVideoFor!=null) closeMusicVideo()
+        if(musicVideo.phase!=MusicVideoPhase.CLOSED) {
+            videoMode=videoMode.suspendForBackground(musicVideo.trackId)
+            handoffVideoToAudio()
+        }
     }
-    /** Song navigation leaves the video. Returns whether the next song should start playing. */
+    /** A new track releases the old decoder, but never cancels the selected mode. */
     private fun leaveMusicVideoForSong():Boolean {
         val resume=musicVideo.isOpen && musicVideo.wantsToPlay
+        videoMode=videoMode.nextPlayback()
         musicVideo.close()
         return resume
     }
@@ -2535,7 +2567,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     internal fun importDebugHaptics(uri: Uri, mediaId: String) {
         if (!`in`.nishantapps.vesper.BuildConfig.DEBUG) return
         if (controller?.currentMediaItem?.mediaId != mediaId) {
-            message = "Song changed; select the haptic file again."
+            message = appText(R.string.ui_song_changed_select_the_haptic_file_again)
             return
         }
         hapticImportJob?.cancel()
@@ -2556,20 +2588,20 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
                     HapticJson.parse(raw,mediaId)
                 }
                 if (controller?.currentMediaItem?.mediaId != mediaId) {
-                    message = "Song changed; select the haptic file again."
+                    message = appText(R.string.ui_song_changed_select_the_haptic_file_again)
                     return@launch
                 }
                 if (duration > 0 && kotlin.math.abs(duration-imported.durationMs) > 3000L) {
-                    message = "Haptic file duration differs from the current song."
+                    message = appText(R.string.ui_haptic_file_duration_differs_from_the_current_song)
                     return@launch
                 }
                 DebugHapticRecording.start(imported,controller?.currentPosition ?: position,playbackSpeed)
                 DebugHapticTracks.set(imported)
-                message = "Imported ${imported.eventCount} haptic events · recording"
+                message = appText(R.string.ui_imported_value_haptic_events_recording , (imported.eventCount).toString())
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                message = "Haptic import failed: ${e.message?.take(120) ?: "Invalid JSON"}"
+                message = appText(R.string.ui_haptic_import_failed_value , (e.message?.take(120) ?: "Invalid JSON").toString())
             }
         }
     }
@@ -2578,12 +2610,12 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         val c=controller ?: return
         val track=DebugHapticTracks.track.value?.takeIf { it.mediaId==c.currentMediaItem?.mediaId } ?: return
         DebugHapticRecording.start(track,c.currentPosition,c.playbackParameters.speed)
-        message="Haptic recording started"
+        message=appText(R.string.ui_haptic_recording_started)
     }
     internal fun stopDebugHapticRecording() {
         if (!`in`.nishantapps.vesper.BuildConfig.DEBUG) return
         DebugHapticRecording.stop("user_stopped",controller?.currentPosition ?: position,playbackSpeed)
-        message="Haptic recording stopped"
+        message=appText(R.string.ui_haptic_recording_stopped)
     }
     internal fun exportDebugHapticRecording(uri:Uri) {
         if (!`in`.nishantapps.vesper.BuildConfig.DEBUG) return
@@ -2594,9 +2626,9 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
                     val stream=app.contentResolver.openOutputStream(uri,"wt") ?: error("Cannot open output")
                     stream.bufferedWriter(Charsets.UTF_8).use { it.write(snapshot.toJson()) }
                 }
-                message="Haptic recording exported (${snapshot.commands.size} commands)"
+                message=appText(R.string.ui_haptic_recording_exported_value_commands , (snapshot.commands.size).toString())
             } catch(e:kotlinx.coroutines.CancellationException) { throw e }
-            catch(e:Exception) { message="Couldn't export haptic recording" }
+            catch(e:Exception) { message=appText(R.string.ui_couldn_t_export_haptic_recording) }
         }
     }
     internal fun clearDebugHaptics() {
@@ -2651,7 +2683,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
                             remotePlaybackError = remoteAudioFailureMessage(responseCode, unavailable?.message)
                             message = remotePlaybackError
                         } else {
-                            message = "Could not play this audio. Check that the file is still available."
+                            message = appText(R.string.ui_could_not_play_this_audio_check_that_the_file_is_still_availab)
                         }
                     }
                 })
@@ -2670,7 +2702,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
                 controllerReadyAction=null
                 future=null
                 ErrorReporter.report("playback", "service_start", it)
-                message = "Audio service could not start."
+                message = appText(R.string.ui_audio_service_could_not_start)
             }
         },androidx.core.content.ContextCompat.getMainExecutor(app))
     }
@@ -2698,7 +2730,14 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
                 snapshotFlow { uiVisible && (playing || buffering) }.first { it }
                 delay(180)
                 if(uiVisible && (playing || buffering)) {
-                    if(musicVideo.isOpen) position=musicVideo.positionMs
+                    if(musicVideo.isOpen) {
+                        position=musicVideo.positionMs
+                        val now=android.os.SystemClock.elapsedRealtime()
+                        if(now-lastVideoLookaheadTick>=2_000L) {
+                            lastVideoLookaheadTick=now
+                            controller?.let{prewarmQueuedVideo(it,it.currentMediaItem?.mediaId)}
+                        }
+                    }
                     else controller?.let {
                         val bridge=SourceUpgradeBridge.current.value?.takeIf { b -> b.trackId==it.currentMediaItem?.mediaId && it.playWhenReady }
                         position=(bridge?.positionMs ?: it.currentPosition).coerceAtLeast(0)
@@ -2715,6 +2754,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
             if(id!=null)return
             dismissingPlayback=false
         }
+        videoMode=videoMode.observe(id)
         if(id != null) (currentRecord?.takeIf { r ->
             r.tracks.getOrNull(c.currentMediaItemIndex)?.id==id || r.tracks.getOrNull(trackIndex)?.id==id || r.tracks.any { it.id == id }
         }
@@ -2755,19 +2795,44 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
             position=musicVideo.positionMs;duration=musicVideo.durationMs
         } else if(musicVideo.phase==MusicVideoPhase.CLOSED) {
             musicVideo.discardPrewarmForOtherTrack(id)
-            // Only contemplate a remote catalog video once normal audio is
-            // actually playing and its decoder duration is known. Never look
-            // up a user's private local recordings without an explicit request.
-            if(uiVisible && playing && !buffering && c.duration>0) {
-                currentRecord?.let { record ->
-                    record.tracks.getOrNull(trackIndex)?.takeIf{it.id==id && it.isRemoteTrack}?.let{track->
-                        musicVideo.prewarm(videoQuery(record,track,c),videoReference(record,track),c.currentPosition)
-                    }
-                }
-            } else musicVideo.cancelPrewarm()
+            val record=currentRecord
+            val track=record?.tracks?.getOrNull(trackIndex)?.takeIf{it.id==id}
+            val ready=c.playbackState==Player.STATE_READY && c.duration>0
+            if(record!=null && track!=null && videoMode.shouldOpen(track.id,track.isRemoteTrack,uiVisible,ready,playing && !buffering)) {
+                startMusicVideo(record,track,c)
+            } else if(!videoModeSelected && record!=null && track?.isRemoteTrack==true && uiVisible && playing && !buffering && ready) {
+                // Audio mode may prewarm remote catalog videos, never private local recordings.
+                musicVideo.prewarm(videoQuery(record,track,c),videoReference(record,track),c.currentPosition)
+            } else if(!uiVisible || track?.isRemoteTrack!=true || !c.playWhenReady || videoModeSelected) {
+                musicVideo.cancelPrewarm()
+            }
+            // If audio is still starting, look up metadata/streams without competing with it
+            // for audio/video decoder resources. The exact reference is verified once ready.
+            if(!ready && record!=null && track?.isRemoteTrack==true && uiVisible && c.playWhenReady && track.seconds>0)
+                musicVideo.prewarmUpcoming(videoQuery(record,track,track.seconds*1000L))
         }
+        // Queue changes also refresh the lookahead immediately.
+        if(videoModeSelected && uiVisible && musicVideo.isOpen)prewarmQueuedVideo(c,id)
         if(c.shuffleModeEnabled || c.mediaItemCount==0)smartShuffle=false
         shuffle=c.shuffleModeEnabled; repeat=c.repeatMode!=Player.REPEAT_MODE_OFF; repeatOne=c.repeatMode==Player.REPEAT_MODE_ONE
+    }
+    private fun prewarmQueuedVideo(c:MediaController,id:String?) {
+        if(!videoModeSelected || !uiVisible || !musicVideo.isOpen)return
+        val record=currentRecord
+        val nextIndex=c.nextMediaItemIndex
+        val next=record?.tracks?.getOrNull(nextIndex)?.takeIf {
+            nextIndex in 0 until c.mediaItemCount && it.id==c.getMediaItemAt(nextIndex).mediaId &&
+                it.id!=id && it.isRemoteTrack && it.seconds>0
+        }
+        if(record==null || next==null) {
+            musicVideo.cancelUpcoming()
+            return
+        }
+        musicVideo.discardUpcomingForOtherTrack(next.id)
+        if(playing && !buffering) {
+            musicVideo.prewarmUpcoming(videoQuery(record,next,next.seconds*1000L),videoReference(record,next))
+            musicVideo.maybeBufferUpcoming((musicVideo.durationMs-musicVideo.positionMs).coerceAtLeast(0L))
+        } else musicVideo.pauseUpcomingLoading()
     }
     private var settingsOrigin=Screen.HOME
     fun navigate(to: Screen) {
@@ -2777,7 +2842,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
 
     fun open(requested: Record) {
         val record=if(requested.isNativePlaylist) nativePlaylists.firstOrNull { it.id==requested.id }?.asRecord(localRecords)
-            ?: run { message="Playlist no longer exists.";return } else requested
+            ?: run { message=appText(R.string.ui_playlist_no_longer_exists);return } else requested
         if (record.isDemo || record.source !in setOf(Source.YOUTUBE, Source.LOCAL)) return
         // A song is a playback action, not a detail destination.
         if (record.playsDirectlyOnTap()) {
@@ -2837,7 +2902,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     }
     fun play(record: Record, index:Int=0, shuffled:Boolean=false) {
         if (record.isDemo || record.source !in setOf(Source.YOUTUBE, Source.LOCAL)) return
-        if(record.isNativePlaylist && record.tracks.isEmpty()) { message="Add songs to this playlist first.";return }
+        if(record.isNativePlaylist && record.tracks.isEmpty()) { message=appText(R.string.ui_add_songs_to_this_playlist_first);return }
         remotePlaybackError=null
         pendingPlay?.cancel()
         pendingPlay = null
@@ -2845,13 +2910,13 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         val cachedRecord = if (record.remoteKind != null) detailCache.peek(detailKey(record))?.value else null
         val playable = if (record.tracks.isNotEmpty()) record else cachedRecord ?: record
         if (playable.remoteKind != null && playable.tracks.isEmpty()) {
-            message = "Loading tracks…"
+            message = appText(R.string.ui_loading_tracks)
             pendingPlay = viewModelScope.launch {
                 try {
                     val loaded = fetchDetail(record)
                     if (loaded.tracks.isEmpty()) {
                         ErrorReporter.report("playback", "empty_tracks")
-                        message = "No playable tracks available."
+                        message = appText(R.string.ui_no_playable_tracks_available)
                         return@launch
                     }
                     val complete = loaded
@@ -2906,12 +2971,12 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         remoteTranscriptLoading = false
         remoteTranscript = emptyList()
         remoteRelatedRecords = emptyList()
-        if (record.tracks.isEmpty()) { ErrorReporter.report("playback", "empty_tracks"); message="No playable tracks available."; return }
-        val c=controller ?: run { message="Playback is starting. Try again in a moment."; return }
+        if (record.tracks.isEmpty()) { ErrorReporter.report("playback", "empty_tracks"); message=appText(R.string.ui_no_playable_tracks_available); return }
+        val c=controller ?: run { message=appText(R.string.ui_playback_is_starting_try_again_in_a_moment); return }
         val items=record.tracks.map { t ->
             playbackItem(app, record, t) ?: run {
                 ErrorReporter.report("playback", "invalid_track")
-                message="This track has an invalid music ID."
+                message=appText(R.string.ui_this_track_has_an_invalid_music_id)
                 return
             }
         }
@@ -2928,6 +2993,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
             }
         }
         message = null
+        videoMode=videoMode.nextPlayback()
         musicVideo.close()
         val startIndex = index.coerceIn(0,items.lastIndex)
         dismissingPlayback=false
@@ -2977,7 +3043,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
             musicVideo.pause()
             controller?.pause()
             playing=false; buffering=false
-            message="Sleep timer ended"
+            message=appText(R.string.ui_sleep_timer_ended)
         }
     }
 
@@ -2985,6 +3051,8 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         // Stop actual audio, cancel deferred queue/lyrics work and prevent
         // a dismissed session from being restored on a future launch.
         dismissingPlayback=true
+        videoMode=videoMode.disable()
+        musicVideo.cancelUpcoming()
         musicVideo.close()
         pendingPlay?.cancel();pendingPlay=null
         playbackExtrasJob?.cancel();playbackExtrasGeneration++;playbackExtrasTrackId=null
@@ -3067,7 +3135,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         val record=currentRecord ?: return
         val index=c.currentMediaItemIndex
         if(!queueMatches(c,record) || index !in record.tracks.indices || record.tracks.size-index<=2) {
-            message="Add at least two upcoming songs for Smart Shuffle."
+            message=appText(R.string.ui_add_at_least_two_upcoming_songs_for_smart_shuffle)
             return
         }
         val revision=youtubeAccountRevision
@@ -3085,7 +3153,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
                 }
                 if(generation!=smartShuffleGeneration || revision!=youtubeAccountRevision || scope!=playbackScope(app) || controller!==c ||
                     c.currentMediaItemIndex!=index || currentRecord?.tracks!=record.tracks || !queueMatches(c,record)) {
-                    message="Queue changed. Try Smart Shuffle again."
+                    message=appText(R.string.ui_queue_changed_try_smart_shuffle_again)
                     return@launch
                 }
                 val moves=upcomingMoves(record.tracks.size,index,order)
@@ -3093,7 +3161,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
                 c.shuffleModeEnabled=false
                 if(updateQueue(record,reordered){moves.forEach{(from,to)->c.moveMediaItem(from,to)}}) {
                     smartShuffle=true
-                    message="Smart Shuffle · upcoming songs arranged"
+                    message=appText(R.string.ui_smart_shuffle_upcoming_songs_arranged)
                 }
             } finally { if(generation==smartShuffleGeneration)smartShuffleBusy=false }
         }
@@ -3139,7 +3207,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
                     Record(id,title,artist,Source.LOCAL,"Local audio",artUri=art,tracks=listOf(Track(title,seconds,uri.toString(),id,artist=artist)),colors=palette(art))
                 } finally { retriever.release() }
             }.onFailure { ErrorReporter.report("library", "import_audio", it) }.getOrNull() }
-            if(record==null) { message="Couldn't import this audio file."; return@launch }
+            if(record==null) { message=appText(R.string.ui_couldn_t_import_this_audio_file); return@launch }
             val existing=storedLocalRecords.firstOrNull{it.id==canonical?.id || it.tracks.singleOrNull()?.uri==uri.toString()}
             val imported=existing ?: record
             if(existing==null) {
@@ -3154,7 +3222,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     fun setCover(record:Record,uri:Uri) {
         if(record.isNativePlaylist) { setPlaylistCover(record,uri);return }
         if(record.source!=Source.LOCAL) return
-        if(storedLocalRecords.none{it.id==record.id}) {message="Import this song to customize its artwork.";return}
+        if(storedLocalRecords.none{it.id==record.id}) {message=appText(R.string.ui_import_this_song_to_customize_its_artwork);return}
         viewModelScope.launch {
             val updated=withContext(Dispatchers.IO) { runCatching {
                 val target=File(app.filesDir,"${record.id}-cover-${UUID.randomUUID()}")
@@ -3162,7 +3230,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
                 val art=Uri.fromFile(target).toString()
                 record.copy(artUri=art,colors=palette(art))
             }.onFailure { ErrorReporter.report("artwork", "set_cover", it) }.getOrNull() }
-            if(updated==null) {message="Couldn't load artwork.";return@launch}
+            if(updated==null) {message=appText(R.string.ui_couldn_t_load_artwork);return@launch}
             storedLocalRecords=storedLocalRecords.map { if(it.id==updated.id)updated else it }
             if(selected?.id==updated.id) selected=updated
             else if(selected?.isNativePlaylist==true) selected=nativePlaylists.firstOrNull { it.id==selected?.id }?.asRecord(localRecords)
@@ -3214,6 +3282,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     }.getOrDefault(emptyList())
     override fun onCleared() {
         stopDeviceIndex(clear=true)
+        musicVideo.cancelUpcoming()
         musicVideo.close()
         historyStore.unobserve(historyListener)
         soundPrefs.unregisterOnSharedPreferenceChangeListener(soundPrefsListener)

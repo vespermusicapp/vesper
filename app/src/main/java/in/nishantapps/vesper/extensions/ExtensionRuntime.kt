@@ -1,5 +1,6 @@
 package `in`.nishantapps.vesper.extensions
 
+import `in`.nishantapps.vesper.core.model.FeatureFlags
 import android.annotation.SuppressLint
 import android.content.Context
 import androidx.javascriptengine.IsolateStartupParameters
@@ -29,7 +30,7 @@ internal object ExtensionRuntime {
     private const val EVALUATION_TIMEOUT_SECONDS = 2L
     private val mutex = Mutex()
 
-    fun isSupported(): Boolean = JavaScriptSandbox.isSupported()
+    fun isSupported(): Boolean = FeatureFlags.EXTENSIONS && JavaScriptSandbox.isSupported()
 
     internal class Session(private val isolate: JavaScriptIsolate) {
         suspend fun evaluate(script: String): String {
@@ -50,6 +51,7 @@ internal object ExtensionRuntime {
     @SuppressLint("RequiresFeature")
     suspend fun <T> withSession(context: Context, block: suspend Session.() -> T): T =
         mutex.withLock {
+            requireExtensionsEnabled()
             check(isSupported()) { "Isolated JavaScript unavailable." }
             val connection = JavaScriptSandbox.createConnectedInstanceAsync(context.applicationContext)
             // Ensure cancellation during connection cannot leak a late sandbox.

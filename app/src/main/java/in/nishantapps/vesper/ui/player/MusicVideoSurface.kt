@@ -1,5 +1,9 @@
 package `in`.nishantapps.vesper.ui.player
 
+import androidx.compose.ui.res.stringResource
+
+import `in`.nishantapps.vesper.R
+
 import android.view.TextureView
 import android.graphics.Matrix
 import android.graphics.Bitmap
@@ -56,11 +60,11 @@ private fun TextureView.applyVideoCrop(aspect:Float,fill:Boolean) {
 @OptIn(UnstableApi::class)
 @Composable
 internal fun MusicVideoSurface(video:MusicVideoSession,playing:Boolean,active:Boolean,corner:Dp,modifier:Modifier=Modifier,
-    cropToFill:Boolean=false,sampleAmbient:Boolean=false,onAmbient:(VideoAmbientColors)->Unit={}) {
+    cropToFill:Boolean=false,sampleAmbient:Boolean=false,retainVisual:Boolean=false,onAmbient:(VideoAmbientColors)->Unit={}) {
     val context=LocalContext.current
     val view=remember(context){TextureView(context)}
-    val player=video.player
-    val description=uiText("Music video")
+    val player=if(retainVisual)video.visualPlayer else video.player
+    val description=stringResource(R.string.ui_music_video)
     val aspect=video.aspectRatio
     // A viewport-sized TextureView stays cheap even for extremely tall or wide videos.
     // Transform its content, not its measured size; no oversized offscreen buffers.
@@ -103,13 +107,12 @@ internal fun MusicVideoSurface(video:MusicVideoSession,playing:Boolean,active:Bo
 }
 
 @Composable
-internal fun MusicVideoButton(phase:MusicVideoPhase,size:Int,onClick:()->Unit) {
+internal fun MusicVideoButton(phase:MusicVideoPhase,modeSelected:Boolean,size:Int,onClick:()->Unit) {
     if(phase!=MusicVideoPhase.LOADING) {
-        val open=phase==MusicVideoPhase.OPEN
-        PlayerAction(RecordIcons.Video,if(open)"Back to audio" else "Play music video",selected=open,size=size,onClick=onClick)
+        PlayerAction(RecordIcons.Video,if(modeSelected)stringResource(R.string.ui_back_to_audio) else stringResource(R.string.ui_play_music_video),selected=modeSelected,size=size,onClick=onClick)
         return
     }
-    val description=uiText("Finding music video")
+    val description=stringResource(R.string.ui_finding_music_video)
     Box(Modifier.size(size.dp).clip(CircleShape).semantics{contentDescription=description}
         .clickable(role=Role.Button,onClick=onClick),contentAlignment=Alignment.Center) {
         CircularProgressIndicator(Modifier.size(22.dp),color=Accent,strokeWidth=2.dp)

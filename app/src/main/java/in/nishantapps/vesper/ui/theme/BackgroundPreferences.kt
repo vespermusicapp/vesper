@@ -1,5 +1,9 @@
 package `in`.nishantapps.vesper.ui.theme
 
+import `in`.nishantapps.vesper.ui.localization.appText
+
+import `in`.nishantapps.vesper.R
+
 
 
 import androidx.compose.ui.graphics.Color
@@ -9,12 +13,15 @@ import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.roundToInt
 
-internal enum class BackgroundMode(val label:String,val description:String) {
-    LIQUID("Liquid","Original artwork-reactive fluid"),
-    DARK_LIQUID("Dark Liquid","Deeper shades of the same artwork colors"),
-    MONO("Artwork monochrome","One dominant color from the current cover"),
-    SOLID("Custom solid","Choose your own background color"),
-    GRADIENT("Custom gradient","Blend as many colors as you like");
+internal enum class BackgroundMode(val labelRes:Int,val descriptionRes:Int) {
+    LIQUID(R.string.ui_liquid,R.string.ui_original_artwork_reactive_fluid),
+    DARK_LIQUID(R.string.ui_dark_liquid,R.string.ui_deeper_shades_of_the_same_artwork_colors),
+    MONO(R.string.ui_artwork_monochrome,R.string.ui_one_dominant_color_from_the_current_cover),
+    SOLID(R.string.ui_custom_solid,R.string.ui_choose_your_own_background_color),
+    GRADIENT(R.string.ui_custom_gradient,R.string.ui_blend_as_many_colors_as_you_like);
+    val label:String get()=appText(labelRes)
+    val description:String get()=appText(descriptionRes)
+
     val fluid get()=this==LIQUID || this==DARK_LIQUID
 }
 
