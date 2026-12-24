@@ -22,6 +22,8 @@ Notable user-facing changes to Vesper are recorded here. Versions follow the app
 - Added selectable portable JSON backup and previewable merge restore for supported preferences, native playlists, liked songs and optional song history. Account credentials, cached audio and local file paths are excluded.
 
 ### Playback
+- Improve music-video matching using title, artist channel, duration, official-video metadata, artwork and independent audio fingerprint verification. Parallel candidate checks and reused fingerprints reduce startup work.
+- Preserve video-mode intent across navigation and background/foreground handoffs. Prepare the next video's candidate and a bounded startup buffer when possible, start at an adaptive resolution, and upgrade toward Full HD after a stable start. Keep audio playing while the video prepares and blend the handoff.
 - Added music videos: the player's video button finds the matching YouTube video for the current song, remembers it, and switches between song and video. Leaving the app continues as audio. Video playback prioritizes Full HD when supported, falls back to adaptive quality on stalls, and uses a lower resolution under metered Data Saver. The landscape player has transparent lyrics, fit/fill controls, pinch zoom, two-finger panning, and a live ambient glow in unused space.
 - Align music-video and song timelines using bounded, on-device spectral audio fingerprints, including a progressive indexed first match, reuse of available primary-playback fingerprints, and later landmarks where available. Materialize a separate video-timed lyric document, transforming every line, word/syllable and backing-vocal timestamp while keeping original audio lyrics unchanged. Lyric taps use the video-native timestamp; inserted scenes and cuts trigger extra bounded landmark refinement instead of guessed continuous timing. Data Saver skips additional fingerprint probes.
 - Added bounded automatic recovery for recognized temporary remote playback failures, waiting for validated connectivity and preserving the queue, position and play intent. Includes a Settings toggle; account denials and other terminal failures are not retried by this policy.
@@ -32,6 +34,7 @@ Notable user-facing changes to Vesper are recorded here. Versions follow the app
 - Fixed streaming cache response-header forwarding, added per-resource cleanup and byte-exact disk-failure fallback, and verified the shared cache using isolated Android instrumentation tests.
 
 ### Home
+- Animate cards as they enter or leave the visible viewport in vertical and horizontal Home lists, with scroll-linked opacity, scale and offset.
 - Removed the About popup and information icon from Home. Settings → About is the dedicated app information page, with branding, version, project links, licensing and update controls.
 - Refined the Home and Library layout picker with distinct previews, accessible selection, press animations and a separate removal action. Automatic follows shelf defaults; mood and genre widgets support every concrete layout, with adaptive grids and safe partial pages.
 - Speed Dial, Recently played, Made for you and Mood sessions are opt-in widgets. Add them from Customize Home; existing explicit widget choices and pins are preserved on upgrade. Reset restores the new defaults.
@@ -49,23 +52,25 @@ Notable user-facing changes to Vesper are recorded here. Versions follow the app
 - Refined track motion and stable artwork decode sizing during the artwork-to-lyrics transition. Compact codec-only quality badge and adaptive spacing around transport controls. Retains the vinyl seek wheel, immersive layout, gestures and existing playback behavior.
 
 ### Languages
+- Consolidate resource-backed UI text into Android strings.xml catalogs, including widget labels and non-Compose messages, and configure Crowdin for English, Hindi, Marathi and Spanish. Untranslated strings fall back to English.
 - Initial offline localization for English, Hindi, Marathi and Spanish, with system default and Android per-app language support. Settings, navigation and selected Home, Library, Search and font-picker labels are translated; remaining screens use English.
 
 ### Appearance
 - Optional Google Fonts picker with a searchable catalog, full license review before downloads, local license records and offline app typography. Refresh the full open-source Google Fonts catalog, including Noto families, without an API key; use the saved list offline.
 
 ### Settings
-- Reorganized Settings into a searchable category directory and dedicated pages with quieter native rows. Existing settings, dialogs, playback and extension controls are preserved.
+- Reorganized Settings into a searchable category directory and dedicated pages with quieter native rows. Existing settings, dialogs and playback controls are preserved.
 - Refined Settings with bold rounded Material Symbols, unboxed category icons, stronger typography and animated press feedback.
 - Smooth directional Settings entry, category and Back transitions with independent page scroll positions and restored directory search. Existing animated option sheets remain available.
 
 ### Extensions
-- Experimental opt-in native UI extensions: import declarative JS/JSON files, preview, install, enable, reorder and remove them. Add Home and Library cards and reversible Home shelf changes without running arbitrary code.
+- Temporarily disabled experimental extensions in ordinary builds while the runtime and SDK undergo further verification. Previously installed extension data is retained; developers can explicitly opt in on debug builds.
 
 ### Library
 - Separate in-app network downloads from imported device music, and simplify the Downloads section.
 
 ### Experimental integrations
+- Add first-time MCP permission setup, verified notification and overlay permissions, admin-only browser pairing, and a persistent installation identity with a private enrolled device credential instead of pasted Android access codes. MCP permission and connection requests can appear in a small Android overlay with notification fallback. OAuth clients are authorized separately; gateway restarts require browser re-pairing.
 - Opt-in Android AppFunctions for the existing playback session: current track, upcoming queue, resume, pause, next and previous. Requires a supported Android 16+ device and an authorized assistant.
 
 ## [0.2.5.0] — 2026-12-14
