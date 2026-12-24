@@ -1,0 +1,18 @@
+// Resolve AGP's instrumentation runner artifacts before entering offline mode.
+gradle.projectsEvaluated {
+    def app = gradle.rootProject.project(':app')
+    app.tasks.register('prepareInstrumentationDependencies') {
+        doLast {
+            def configs = app.configurations.findAll {
+                it.canBeResolved && it.name.startsWith('unified-test-platform-')
+            }
+            if (!configs.any { it.name == 'unified-test-platform-gradle-work-action' }) {
+                throw new GradleException('Expected UTP work-action configuration is missing')
+            }
+            configs.each { config ->
+                logger.lifecycle("Preparing ${config.name}")
+                config.resolve()
+            }
+        }
+    }
+}
