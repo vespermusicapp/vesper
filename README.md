@@ -23,7 +23,9 @@ that makes listening feel personal again.
 [Discover](#a-player-that-feels-alive) ·
 [Features](#everything-you-love-about-music) ·
 [Download](#get-vesper) ·
-[Community](#help-shape-vesper)
+[Community](#help-shape-vesper) 
+<br><br>
+[![r/vespermusicapp](https://img.shields.io/badge/r%2Fvespermusicapp-FF4500?style=for-the-badge&logo=reddit&logoColor=white)](https://www.reddit.com/r/vespermusicapp/)
 
 </div>
 
