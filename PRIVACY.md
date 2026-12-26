@@ -85,3 +85,13 @@ Optional backups are user-selected JSON documents containing supported preferenc
 ### Automatic music scanning
 
 If enabled by the user, Vesper requests Android audio read access (legacy storage read access on older Android versions) and reads MediaStore music metadata locally. The discovered index is held in memory, refreshed while the app is visible, and cleared when disabled or permission revocation is detected. Discovery itself does not copy, delete or upload files. Manual imports, playback history and user-created playlists retain their existing storage behavior.
+
+
+## Experimental Discord presence (local developer builds only)
+
+Discord account linking is optional. The official SDK handles OAuth authorization; access credentials are used in memory, and the app-scoped refresh credential is encrypted with Android Keystore in non-backed-up storage. When separately enabled, the current track title and optional artist, playback progress and public cover image may be sent to Discord. Disconnect removes the local saved session and stops sharing. Users may revoke the grant in Discord settings. No raw Discord session token or password is requested.
+
+
+## Discord account linking and Linked Roles
+
+Discord account linking in normal builds is optional and uses public-client OAuth2 with PKCE. The app requests identity only for basic linking. If you separately authorize sharing Linked Roles statistics, Vesper sends the displayed last-30-day listening minutes, qualified plays, unique songs and active days to Discord, together with an opt-in connection flag. No song titles, listening history, file paths or email are sent. Statistics are manually updated and self-reported. A scoped refresh credential is encrypted in non-backed-up device storage; access credentials are in memory. You can remove role data in Vesper or revoke the grant in Discord. Disconnect clears the local credential.

@@ -23,6 +23,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 
+/** Logical track span from its reference value to the current value; mirrored for RTL. */
+internal fun seekFillBounds(fraction:Float,origin:Float=0f,rtl:Boolean=false):Pair<Float,Float> {
+    val a=fraction.coerceIn(0f,1f).let{if(rtl)1f-it else it}
+    val b=origin.coerceIn(0f,1f).let{if(rtl)1f-it else it}
+    return minOf(a,b) to maxOf(a,b)
+}
+
 /** Material slider semantics and gestures, with our own optical track and thumb.
  * Only the small track layer is refracted, and only while interacting (API 33+).
  * Older Android versions retain the translucent material without the shader. */
@@ -31,7 +38,7 @@ import androidx.compose.ui.unit.dp
 internal fun LiquidGlassSeekBar(value:Float,onValueChange:(Float)->Unit,onValueChangeFinished:()->Unit,
     enabled:Boolean,modifier:Modifier=Modifier,compact:Boolean=false,preview:Boolean=false,
     valueRange:ClosedFloatingPointRange<Float> = 0f..1f,steps:Int=0,tint:Color=Accent,
-    description:String="Playback position") {
+    description:String="Playback position",fillOrigin:Float?=null) {
     val interaction=remember{MutableInteractionSource()}
     val dragged by interaction.collectIsDraggedAsState()
     val pressed by interaction.collectIsPressedAsState()
@@ -45,7 +52,8 @@ internal fun LiquidGlassSeekBar(value:Float,onValueChange:(Float)->Unit,onValueC
     val lensHeight=if(compact)10f+10f*expansion else 12f+14f*expansion
     val layerHeight=if(compact)32 else 44
     val thumbWidth=if(compact)30 else 38
-    Slider(value=value.coerceIn(valueRange.start,valueRange.endInclusive),valueRange=valueRange,steps=steps,onValueChange=onValueChange,onValueChangeFinished=onValueChangeFinished,
+    val hapticChange=rememberHapticSliderChange(value,valueRange,steps,onValueChange)
+    Slider(value=value.coerceIn(valueRange.start,valueRange.endInclusive),valueRange=valueRange,steps=steps,onValueChange=hapticChange,onValueChangeFinished=onValueChangeFinished,
         enabled=enabled,interactionSource=interaction,
         modifier=modifier.height(if(compact)36.dp else 48.dp).semantics{contentDescription=description},
         thumb={
@@ -78,6 +86,11 @@ internal fun LiquidGlassSeekBar(value:Float,onValueChange:(Float)->Unit,onValueC
         track={state->
             BoxWithConstraints(Modifier.fillMaxWidth().height(layerHeight.dp)) {
                 val fraction=((state.value-valueRange.start)/(valueRange.endInclusive-valueRange.start).coerceAtLeast(.0001f)).coerceIn(0f,1f)
+                val originFraction=fillOrigin?.let {
+                    ((it-valueRange.start)/(valueRange.endInclusive-valueRange.start).coerceAtLeast(.0001f)).coerceIn(0f,1f)
+                } ?: 0f
+                val (fillStart,fillEnd)=seekFillBounds(fraction,originFraction,rtl)
+                val physicalOrigin=if(rtl)1f-originFraction else originFraction
                 val physicalFraction=if(rtl)1f-fraction else fraction
                 val lens=rememberSwitchLens(maxWidth.value*physicalFraction,lensWidth,lensHeight,expansion,layerHeight/2f)
                 Canvas(Modifier.fillMaxSize().graphicsLayer {renderEffect=lens}) {
@@ -87,11 +100,15 @@ internal fun LiquidGlassSeekBar(value:Float,onValueChange:(Float)->Unit,onValueC
                     drawRoundRect(Brush.verticalGradient(listOf(Color.White.copy(alpha=.20f*opacity),
                         accent.copy(alpha=.09f*opacity),Color.Black.copy(alpha=.17f*opacity)),startY=y,endY=y+h),
                         origin,dimensions,corner)
-                    if(fraction>0f)clipRect(left=if(rtl)size.width*physicalFraction else 0f,
-                        right=if(rtl)size.width else size.width*physicalFraction) {
+                    if(fillEnd>fillStart)clipRect(left=size.width*fillStart,right=size.width*fillEnd) {
                         drawRoundRect(Brush.verticalGradient(listOf(lerp(accent,Color.White,.25f).copy(alpha=.94f*opacity),
                             accent.copy(alpha=.76f*opacity),lerp(accent,Color.Black,.20f).copy(alpha=.68f*opacity)),startY=y,endY=y+h),
                             origin,dimensions,corner)
+                    }
+                    if(fillOrigin!=null && originFraction>0f && originFraction<1f) {
+                        val referenceX=size.width*physicalOrigin
+                        drawLine(Color.White.copy(alpha=.34f*opacity),Offset(referenceX,y),
+                            Offset(referenceX,y+h),strokeWidth=1.dp.toPx())
                     }
                     drawRoundRect(Brush.verticalGradient(listOf(Color.White.copy(alpha=.36f*opacity),
                         Color.White.copy(alpha=.055f*opacity),accent.copy(alpha=.20f*opacity)),startY=y,endY=y+h),

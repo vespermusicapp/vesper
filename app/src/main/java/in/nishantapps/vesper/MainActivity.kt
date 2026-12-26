@@ -108,6 +108,7 @@ class MainActivity : ComponentActivity() {
     private val mcpLibraryTools by lazy { `in`.nishantapps.vesper.integration.mcp.McpLibraryTools(room) }
 
     override fun onDestroy() {
+        if(BuildConfig.DISCORD_PRESENCE_AVAILABLE) `in`.nishantapps.vesper.integration.discord.DiscordNative.detach(this)
         if (room.mcp.libraryTools === mcpLibraryTools) room.mcp.libraryTools = null
         super.onDestroy()
     }
@@ -139,6 +140,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         setTheme(R.style.Theme_Vesper)
         super.onCreate(savedInstanceState)
+        if(BuildConfig.DISCORD_PRESENCE_AVAILABLE) `in`.nishantapps.vesper.integration.discord.DiscordNative.attach(this)
         StartupTiming.mark("activity_create")
         enableEdgeToEdge()
         if(android.os.Build.VERSION.SDK_INT>=28)normalCutoutMode=window.attributes.layoutInDisplayCutoutMode
@@ -329,9 +331,23 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
     LaunchedEffect(sheet) {
         if (!FeatureFlags.EXTENSIONS && sheet == "Extensions") sheet = null
     }
+    var settingsCategory by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<SettingsCategory?>(null) }
+    val discordSettingsRequested by `in`.nishantapps.vesper.integration.discord.DiscordAccountOAuth.openSettings.collectAsState()
+    LaunchedEffect(discordSettingsRequested) {
+        if(discordSettingsRequested) {
+            sheet=null
+            m.navigate(Screen.SETTINGS)
+            settingsCategory=SettingsCategory.DISCORD
+            `in`.nishantapps.vesper.integration.discord.DiscordAccountOAuth.consumeSettings()
+        }
+    }
     var lastPlaybackFormat by remember { mutableStateOf<ActiveAudioFormat?>(null) }
     fun openPlayerSheet(route:String) {
-        if(route=="Playback quality") {
+        if(route=="Playback settings" || route=="Equalizer room") {
+            sheet=null
+            settingsCategory=if(route=="Equalizer room")SettingsCategory.EQUALIZER else SettingsCategory.PLAYBACK
+            if(m.screen!=Screen.SETTINGS)m.navigate(Screen.SETTINGS)
+        } else if(route=="Playback quality") {
             val format=ActiveAudioQuality.current.value
             val trackId=m.currentRecord?.tracks?.getOrNull(m.trackIndex)?.id
             if(format!=null && format.trackId==trackId && format.origin!=PlaybackOrigin.LOCAL) {
@@ -339,6 +355,10 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
                 sheet=route
             }
         } else sheet=route
+    }
+    LaunchedEffect(sheet) {
+        val route=sheet
+        if(route=="Playback settings" || route=="Equalizer room")openPlayerSheet(route)
     }
     // The panel uses the same track-checked quality dialog and queue sheet.
     SideEffect { sideHost.openSheet=::openPlayerSheet }
@@ -410,7 +430,6 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
     val homeScroll = key(m.youtubeAccountRevision) { rememberLazyListState() }
     val searchScroll = rememberLazyListState()
     val libraryScroll = rememberLazyListState()
-    var settingsCategory by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<SettingsCategory?>(null) }
     LaunchedEffect(settingsCategory) {
         if (!FeatureFlags.EXTENSIONS && settingsCategory == SettingsCategory.EXTENSIONS) settingsCategory = null
     }
@@ -428,7 +447,6 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
         key(category) { rememberScrollState() }
     }
     val settingsScroll=settingsScrolls.getValue(settingsCategory)
-    val playbackOptionsScroll = rememberScrollState()
     val browseScroll = rememberLazyListState()
     val adaptiveLayout=LocalAdaptiveLayout.current
     val effectiveMiniStyle=if(adaptiveLayout.compact || adaptiveLayout.short)MiniPlayerStyle.COMPACT else m.miniPlayerStyle
@@ -453,7 +471,7 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
     LaunchedEffect(m.message) { m.message?.let { message=it; m.message=null } }
     LaunchedEffect(message) { if(message!=null) { delay(2800);message=null } }
     BackHandler(m.screen!=Screen.HOME || sheet!=null || m.songMenu!=null || m.qualityDetails!=null || homeEditing || confirmHomeReset) {
-        if(m.qualityDetails!=null)m.closeQualityDetails() else if(m.songMenu!=null) m.closeSongMenu() else if(confirmHomeReset) confirmHomeReset=false else if(sheet!=null) sheet=null else if(homePicker) homePicker=false else if(homeEditing) homeEditing=false else if(m.screen==Screen.SETTINGS && settingsCategory!=null) settingsCategory=null else m.back()
+        if(m.qualityDetails!=null)m.closeQualityDetails() else if(m.songMenu!=null) m.closeSongMenu() else if(confirmHomeReset) confirmHomeReset=false else if(sheet!=null) sheet=null else if(homePicker) homePicker=false else if(homeEditing) homeEditing=false else if(m.screen==Screen.SETTINGS && settingsCategory!=null) settingsCategory=settingsParent(settingsCategory) else m.back()
     }
     val showChrome=m.screen in listOf(Screen.HOME,Screen.SEARCH,Screen.LIBRARY,Screen.BROWSE,Screen.SETTINGS)
     val bottomModalOpen = sheet!=null || m.songMenu!=null || showAccountLogin || confirmHomeReset || homePicker || homeMenu!=null
@@ -613,7 +631,6 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
             "layout" -> homeMenu=null
             "quality-details" -> m.closeQualityDetails()
             "song-menu" -> m.closeSongMenu()
-            "sheet:Equalizer room" -> sheet=if(returnToParent)"Playback settings" else null
             "sheet:Personal mix" -> sheet=if(returnToParent)"Made for you" else null
             "sheet:Collection sort", "sheet:Find in collection" ->
                 sheet=if(returnToParent && m.selected!=null)
@@ -765,7 +782,7 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
                                     currentCategory=settingsCategory,onCategory={settingsCategory=it},
                                     account={sheet="YouTube Music account"},
                                     customize={m.navigate(Screen.HOME);homeEditing=true},
-                                    playback={sheet="Playback settings"},resetHome={confirmHomeReset=true},
+                                    resetHome={confirmHomeReset=true},
                                     background={sheet="Background"},openInsights={sheet="Insights"},playerAppearance={sheet="Player layout"},miniAppearance={sheet="Mini-player style"},lyricsAppearance={sheet="Lyrics appearance"},replayTour={tour.replay();m.navigate(Screen.HOME)},checkUpdates={sheet="Software update"},changelog={sheet="Changelog"},playerSettings={sheet="Player settings"},downloads={sheet="Downloads"},extensions={if (FeatureFlags.EXTENSIONS) sheet="Extensions"},appFont={sheet="App font"},language={sheet="App language"},feedback={sheet="Feedback"})
                             }
                             }
@@ -1041,7 +1058,6 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
                     title=stringResource(R.string.ui_clear_listening_history),message=stringResource(R.string.ui_remove_your_recent_listening_history_from_vesper_on_this_devic),
                     confirmText=stringResource(R.string.ui_clear),dismissText=stringResource(R.string.ui_cancel),
                     onDismiss={sheet=null},onConfirm={m.clearListeningHistory();sheet=null})
-                "sheet:Equalizer room" -> EqualizerRoom(m,onBack={sheet="Playback settings"})
                 "sheet:Software update" -> UpdateOptions(updates,onChangelog={sheet="Changelog"}){sheet=null}
                 "sheet:Changelog" -> ChangelogContent {sheet=null}
                 "sheet:What's new" -> {
@@ -1060,6 +1076,7 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
                 "sheet:Player layout" -> PlayerLayoutOptions(m) {sheet=null}
                 "sheet:Mini-player style" -> MiniPlayerStyleOptions(m) {sheet=null}
                 "sheet:Lyrics appearance" -> LyricsAppearanceOptions(m) {sheet=null}
+                "sheet:Cast" -> CastSheet {sheet=null}
                 "sheet:Background" -> Box(Modifier.fillMaxWidth()) {
                     BackgroundSettings(m.backgroundPreferences,prepared?.pigment,
                         onApply={m.updateBackgroundPreferences(it);sheet=null})
@@ -1076,7 +1093,7 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
                     val r=if(m.screen==Screen.PLAYER)m.currentRecord?.let { q -> q.tracks.getOrNull(m.trackIndex)?.let { t -> q.forQueueTrack(t) } } ?:m.selected else m.selected
                     Box(Modifier.fillMaxWidth()) {
                         key(name) {
-                Column(Modifier.fillMaxWidth().verticalScroll(if(name=="Playback settings")playbackOptionsScroll else rememberScrollState()).padding(horizontal=22.dp).padding(bottom=28.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=22.dp).padding(bottom=28.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
                     Headline(if(name=="Share music clip")stringResource(R.string.ui_create_clip) else name,28)
                     when(name) {
                         "YouTube Music account" -> {
@@ -1102,13 +1119,12 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
                         "Share music clip" -> clipSong?.let { song ->
                             ShareClipContent(m,song,storyTarget)
                         }
-                        "Player settings" -> PlayerOptionsMenu(m,m.currentRecord?.let { q -> q.tracks.getOrNull(m.trackIndex)?.let { q.forQueueTrack(it) } },onOpen={sheet=it},onCover={chooseCover(it);sheet=null})
+                        "Player settings" -> PlayerOptionsMenu(m,m.currentRecord?.let { q -> q.tracks.getOrNull(m.trackIndex)?.let { q.forQueueTrack(it) } },onOpen=::openPlayerSheet,onCover={chooseCover(it);sheet=null})
                         "Related music" -> {
                             m.remoteRelatedRecords.forEach { item ->
                                 RecordRow(item,item.artist,{sheet=null;m.open(item)})
                             }
                         }
-                        "Playback settings" -> PlaybackOptions(m,onOpenEqualizer={sheet="Equalizer room"})
                         "Saved records" -> {
                             val saved=m.records.filter { it.id in m.liked }
                             if(saved.isEmpty()) Text(stringResource(R.string.ui_no_saved_records_yet),color=Muted)

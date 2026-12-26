@@ -196,6 +196,9 @@ internal class McpConnect(private val app: Application) {
     private val accessStoreMutex = Mutex()
     private val settings by lazy { app.getSharedPreferences("mcp_preferences", Application.MODE_PRIVATE) }
     private var startupChecked = false
+    var deviceAuthenticationBusy by mutableStateOf(false)
+        private set
+    private var deviceAuthenticationJob: Job? = null
     var setupCompleted by mutableStateOf(settings.getBoolean("mcp_setup_v2", false))
         private set
 
@@ -233,7 +236,7 @@ internal class McpConnect(private val app: Application) {
         loadSavedAccess()
         if (startupChecked || !uiVisible || !setupReady()) return
         startupChecked = true
-        if (settings.getBoolean("reconnect_on_startup", true)) savedCredential?.let(::connect)
+        if (settings.getBoolean("reconnect_on_startup", true)) authenticateDevice()
     }
 
     private fun rememberAccess(credential: String) {
@@ -258,7 +261,25 @@ internal class McpConnect(private val app: Application) {
         }
     }
 
-    fun reconnectSaved() { savedCredential?.let(::connect) }
+    fun reconnectSaved() { authenticateDevice() }
+
+    fun authenticateDevice() {
+        if (active || deviceAuthenticationBusy || !setupReady()) return
+        deviceAuthenticationBusy = true
+        deviceAuthenticationJob = appScope.launch {
+            try {
+                val credential = withContext(Dispatchers.IO) {
+                    runCatching { pairingApi.authenticateDevice() }.getOrNull()
+                }
+                if (!active && setupReady()) {
+                    // Retain compatibility with existing authorized gateway sessions.
+                    (credential ?: savedCredential)?.let(::connect)
+                }
+            } finally {
+                deviceAuthenticationBusy = false
+            }
+        }
+    }
 
     private fun startLoopback() {
         if (!setupReady()) return
@@ -299,6 +320,7 @@ internal class McpConnect(private val app: Application) {
 
     fun disconnectByUser() {
         settings.edit().putBoolean("reconnect_on_startup", false).apply()
+        deviceAuthenticationJob?.cancel()
         disconnect()
     }
 
@@ -320,7 +342,7 @@ internal class McpConnect(private val app: Application) {
         val old = socket
         socket = null
         old?.cancel()
-        server?.revoke()
+        server?.closeConnection()
         server = null
         consent = null
         refreshApprovalPresentation()
@@ -379,6 +401,7 @@ internal class McpConnect(private val app: Application) {
             id to ClientRegistration((0 until redirects.length()).map { redirects.optString(it) }.toSet(),
                 info?.opt("name") as? String)
         }.toMap()
+        val sessionStore = SessionStore(app, SessionStore.Slot.MCP_CLIENTS)
         val device = DeviceServer(base, {
             consent = it
             refreshApprovalPresentation()
@@ -386,6 +409,8 @@ internal class McpConnect(private val app: Application) {
             saved.put(id, JSONObject().put("redirects", JSONArray(registration.redirects))
                 .put("name", registration.name))
             registrations.edit().putString(base, saved.toString()).apply()
+        }, savedSessions = sessionStore.load()?.token, saveSessions = { data ->
+            check(sessionStore.save(data, Long.MAX_VALUE)) { "Could not persist MCP authorization" }
         }, execute = service::execute)
         server = device
         open(service, device, request, base)
@@ -590,10 +615,8 @@ internal fun McpSettings(connect: McpConnect) {
                 } else if (!connect.active) {
                     // Keep the administrator's existing secure recovery/pairing path
                     // accessible, without a separate connection/status section.
-                    if (connect.hasSavedConnection) {
-                        TextButton(onClick = connect::reconnectSaved) {
-                            Text(stringResource(R.string.ui_reconnect), color = Accent)
-                        }
+                    TextButton(onClick = connect::reconnectSaved, enabled = !connect.deviceAuthenticationBusy) {
+                        Text(stringResource(R.string.ui_reconnect), color = Accent)
                     }
                     TextButton(onClick = ::openBrowser) {
                         Text(stringResource(R.string.ui_mcp_open_browser), color = Accent)

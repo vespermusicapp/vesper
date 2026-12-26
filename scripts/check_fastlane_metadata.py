@@ -6,7 +6,8 @@ import struct
 
 ROOT = Path(__file__).resolve().parents[1]
 METADATA = ROOT / "fastlane/metadata/android"
-EXPECTED_SHOTS = ("01-library", "02-search", "03-settings")
+EXPECTED_SHOTS = ("01-library", "02-search", "03-settings", "04-integrations", "05-discord",
+                  "06-playback", "07-equalizer", "08-sleep-timer", "09-haptics")
 
 
 def validate_metadata(code: int, root: Path = METADATA) -> None:

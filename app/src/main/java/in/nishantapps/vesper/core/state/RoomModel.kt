@@ -2418,6 +2418,10 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     var playbackSpeed by mutableFloatStateOf(prefs.getFloat("audio_speed",1f).coerceIn(.5f,2f)); private set
     var playbackPitch by mutableFloatStateOf(prefs.getFloat("audio_pitch",1f).coerceIn(.75f,1.25f)); private set
     var sleepSeconds by mutableIntStateOf(0); private set
+    internal var sleepTimerMinutes by mutableIntStateOf(30); private set
+    internal fun selectSleepTimerMinutes(minutes:Int) {
+        if(sleepSeconds==0) sleepTimerMinutes=minutes.coerceIn(5,60)
+    }
     private var sleepJob: Job? = null
     private var pendingPlay: Job? = null
     var ready by mutableStateOf(false); private set
@@ -3034,6 +3038,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         sleepJob?.cancel()
         sleepSeconds=(minutes.coerceIn(0,60))*60
         if(sleepSeconds==0) return
+        sleepTimerMinutes=minutes.coerceIn(1,60)
         val deadline=android.os.SystemClock.elapsedRealtime()+sleepSeconds*1000L
         sleepJob=viewModelScope.launch {
             while(true) {

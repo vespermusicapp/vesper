@@ -61,12 +61,14 @@ private val tools = linkedMapOf(
         destructive = true, fields = mapOf(playlist))
 )
 
+internal fun coreToolNames(): Set<String> = tools.keys
+
 internal fun rpcOperation(body: String): String {
     val rpc = runCatching { JSONObject(body) }.getOrNull() ?: return "invalid_json"
     return when (val method = rpc.optString("method")) {
         "tools/call" -> {
             val tool = rpc.optJSONObject("params")?.optString("name")
-            if (tool != null && tool in tools) "$method/$tool" else method
+            if (tool != null && (tool in tools || McpExtensionRegistry.isRegistered(tool))) "$method/$tool" else method
         }
         "initialize", "notifications/initialized", "notifications/cancelled",
         "tools/list", "ping", "prompts/list", "resources/list", "resources/templates/list" -> method
@@ -105,32 +107,58 @@ internal suspend fun rpc(body: String, scopes: Set<String>, execute: suspend (St
                 "serverInfo" to json("name" to "Vesper", "version" to "0.2"))
         }
         "ping" -> json()
-        "tools/list" -> json("tools" to JSONArray(tools.filterValues { it.scope in scopes }.map { (name, tool) ->
-            val properties = JSONObject()
-            tool.fields.forEach { (field, spec) ->
-                properties.put(field, json("type" to spec.type).apply {
-                    if (spec.type == "string") put("maxLength", spec.limit)
-                    if (spec.type == "integer") put("minimum", 0)
-                })
+        "tools/list" -> {
+            val entries = tools.filterValues { it.scope in scopes }.map { (name, tool) ->
+                val properties = JSONObject()
+                tool.fields.forEach { (field, spec) ->
+                    properties.put(field, json("type" to spec.type).apply {
+                        if (spec.type == "string") put("maxLength", spec.limit)
+                        if (spec.type == "integer") put("minimum", 0)
+                    })
+                }
+                json("name" to name, "description" to tool.description,
+                    "annotations" to json("readOnlyHint" to tool.readOnly, "destructiveHint" to tool.destructive),
+                    "inputSchema" to json("type" to "object", "properties" to properties,
+                        "required" to JSONArray(tool.fields.filterValues { it.required }.keys),
+                        "additionalProperties" to false))
+            } + McpExtensionRegistry.list(scopes).map { extTool ->
+                val properties = JSONObject()
+                extTool.fields.forEach { (field, spec) ->
+                    properties.put(field, json("type" to spec.type).apply {
+                        if (spec.type == "string") put("maxLength", spec.limit)
+                        if (spec.type == "integer") put("minimum", 0)
+                        if (spec.description.isNotBlank()) put("description", spec.description)
+                    })
+                }
+                json("name" to extTool.qualifiedName, "description" to extTool.description,
+                    "annotations" to json("readOnlyHint" to extTool.readOnly, "destructiveHint" to extTool.destructive),
+                    "inputSchema" to json("type" to "object", "properties" to properties,
+                        "required" to JSONArray(extTool.fields.filterValues { it.required }.keys),
+                        "additionalProperties" to false))
             }
-            json("name" to name, "description" to tool.description,
-                "annotations" to json("readOnlyHint" to tool.readOnly, "destructiveHint" to tool.destructive),
-                "inputSchema" to json("type" to "object", "properties" to properties,
-                    "required" to JSONArray(tool.fields.filterValues { it.required }.keys),
-                    "additionalProperties" to false))
-        }))
+            json("tools" to JSONArray(entries))
+        }
         "tools/call" -> {
             val name = params?.optString("name") ?: return failure(-32602, "Missing name")
-            val tool = tools[name]?.takeIf { it.scope in scopes } ?: return failure(-32602, "Unavailable tool")
             val args = if (params.has("arguments")) {
                 params.optJSONObject("arguments") ?: return failure(-32602, "Arguments must be an object")
             } else JSONObject()
-            if (args.keys().asSequence().any { it !in tool.fields } ||
-                tool.fields.any { (key, field) -> if (args.has(key)) !field.valid(args.opt(key)) else field.required }) {
-                return failure(-32602, "Invalid arguments")
+            val coreTool = tools[name]?.takeIf { it.scope in scopes }
+            val extTool = if (coreTool == null) McpExtensionRegistry.find(name)?.takeIf { it.scope in scopes } else null
+            if (coreTool == null && extTool == null) return failure(-32602, "Unavailable tool")
+            if (coreTool != null) {
+                if (args.keys().asSequence().any { it !in coreTool.fields } ||
+                    coreTool.fields.any { (key, field) -> if (args.has(key)) !field.valid(args.opt(key)) else field.required }) {
+                    return failure(-32602, "Invalid arguments")
+                }
+            } else if (extTool != null) {
+                if (args.keys().asSequence().any { it !in extTool.fields } ||
+                    extTool.fields.any { (key, field) -> if (args.has(key)) !field.valid(args.opt(key)) else field.required }) {
+                    return failure(-32602, "Invalid arguments")
+                }
             }
             val (output, failed) = try {
-                execute(name, args) to false
+                (if (extTool != null) McpExtensionRegistry.execute(name, args) else execute(name, args)) to false
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: McpToolError) {

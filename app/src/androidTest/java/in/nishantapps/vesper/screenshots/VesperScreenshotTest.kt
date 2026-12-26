@@ -39,6 +39,23 @@ class VesperScreenshotTest {
         throw AssertionError("Expected visible UI element: $label")
     }
 
+    private fun scrollForward(root:AccessibilityNodeInfo?):Boolean {
+        if(root==null)return false
+        if(root.isVisibleToUser && root.isScrollable &&
+            root.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD))return true
+        for(i in 0 until root.childCount)if(scrollForward(root.getChild(i)))return true
+        return false
+    }
+
+    private fun reveal(label:String,clickable:Boolean=false):AccessibilityNodeInfo {
+        repeat(16) {
+            find(automation.rootInActiveWindow,label,clickable)?.let{return it}
+            scrollForward(automation.rootInActiveWindow)
+            SystemClock.sleep(500)
+        }
+        return await(label,clickable)
+    }
+
     @Test fun librarySearchAndSettings() {
         assumeTrue(InstrumentationRegistry.getArguments().getString("vesperScreenshots")=="true")
         check(context.packageName.endsWith(".cachecheck"))
@@ -62,6 +79,54 @@ class VesperScreenshotTest {
                 navigate("LIBRARY",R.string.ui_library,"01-library",R.string.ui_add_to_library)
                 navigate("SEARCH",R.string.ui_search,"02-search")
                 navigate("SETTINGS",R.string.ui_settings,"03-settings",R.string.ui_search_settings)
+                fun open(tag:String) {
+                    assertTrue("Could not open $tag",reveal(tag,true).performAction(AccessibilityNodeInfo.ACTION_CLICK))
+                    SystemClock.sleep(650)
+                }
+                fun shot(name:String,marker:String) {
+                    reveal(marker)
+                    SystemClock.sleep(600)
+                    assertEquals(context.packageName,automation.rootInActiveWindow?.packageName?.toString())
+                    Screengrab.screenshot(name)
+                }
+                fun back() {
+                    instrument.runOnMainSync { activity.onBackPressedDispatcher.onBackPressed() }
+                    SystemClock.sleep(650)
+                }
+                open("vesper_settings_ACCOUNT")
+                open("vesper_settings_integrations")
+                shot("04-integrations","vesper_settings_discord")
+                open("vesper_settings_discord")
+                // Do not tap Connect or open an authorization browser.
+                shot("05-discord",activity.getString(R.string.ui_integration_discord))
+                back()
+                back()
+                back()
+                open("vesper_settings_PLAYBACK")
+                shot("06-playback","vesper_settings_equalizer")
+                open("vesper_settings_equalizer")
+                shot("07-equalizer",activity.getString(R.string.ui_eq_room))
+                back()
+                shot("08-sleep-timer",activity.getString(R.string.ui_sleep_timer_duration))
+                // Exercise the real switch without playing media or waiting for expiration.
+                val timerLabel=activity.getString(R.string.ui_sleep_timer)
+                val timer=reveal(timerLabel,true)
+                assertTrue("Sleep timer must expose switch semantics",timer.isCheckable)
+                assertFalse("Sleep timer starts disabled",timer.isChecked)
+                try {
+                    assertTrue(timer.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+                    SystemClock.sleep(750)
+                    assertTrue("Sleep timer did not start",reveal(timerLabel,true).isChecked)
+                } finally {
+                    val current=await(timerLabel,true)
+                    if(current.isChecked)assertTrue(current.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+                }
+                SystemClock.sleep(750)
+                assertFalse("Sleep timer did not cancel",await(timerLabel,true).isChecked)
+                // Android Back works even when the header is scrolled out of view.
+                back()
+                open("vesper_settings_CUSTOMIZATION")
+                shot("09-haptics",activity.getString(R.string.ui_slider_haptics_scope))
             } finally {
                 instrument.runOnMainSync{activity.finish()}
                 onboarding.edit().putString("v1",previous).commit()

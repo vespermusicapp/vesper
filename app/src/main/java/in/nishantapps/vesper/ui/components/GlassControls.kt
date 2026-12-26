@@ -8,6 +8,9 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.LocalContentColor
@@ -23,39 +26,47 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+/** Matte actions retain the existing API, but use a single quiet surface
+ * rather than the layered glass used by navigation chrome. */
 @Composable
 internal fun GlassActionButton(onClick:()->Unit,modifier:Modifier=Modifier,enabled:Boolean=true,
     content:@Composable RowScope.()->Unit) {
     val interaction=remember{MutableInteractionSource()}
     val pressed by interaction.collectIsPressedAsState()
-    val amount by animateFloatAsState(if(pressed)1f else 0f,
-        spring(dampingRatio=.8f,stiffness=Spring.StiffnessMedium),label="glass button press")
+    val amount by animateFloatAsState(if(pressed && enabled)1f else 0f,
+        tween(120),label="button press")
+    val fill=lerp(Night,Ink,.105f+.075f*amount.coerceIn(0f,1f)).copy(alpha=.92f)
     Row(modifier.heightIn(min=44.dp).graphicsLayer {
-        alpha=if(enabled)1f else .4f
-        scaleX=1f-.025f*amount;scaleY=1f-.025f*amount
-    }.glass(20,.85f+amount*.4f)
-        .adaptiveFocusOutline(20).clickable(interactionSource=interaction,indication=null,enabled=enabled,role=Role.Button,onClick=onClick)
-        .padding(horizontal=14.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically,
+        alpha=if(enabled)1f else .42f
+        scaleX=1f-.015f*amount;scaleY=1f-.015f*amount
+    }.adaptiveFocusOutline(14).clip(RoundedCornerShape(14.dp))
+        .background(fill)
+        .clickable(interactionSource=interaction,indication=null,enabled=enabled,role=Role.Button,onClick=onClick)
+        .padding(horizontal=14.dp,vertical=9.dp),verticalAlignment=Alignment.CenterVertically,
         horizontalArrangement=Arrangement.Center) {
         CompositionLocalProvider(LocalContentColor provides Ink,LocalTextStyle provides TextStyle(fontFamily=LocalAppFont.current,
             fontSize=14.sp,fontWeight=FontWeight.Medium)) { content() }
     }
 }
 
+/** Quiet text choices: only a selected/pressed item gets a flat color backing. */
 @Composable
 internal fun GlassChoiceChip(selected:Boolean,onClick:()->Unit,label:@Composable ()->Unit,
     modifier:Modifier=Modifier,leadingIcon:(@Composable ()->Unit)?=null) {
     val interaction=remember{MutableInteractionSource()}
     val pressed by interaction.collectIsPressedAsState()
-    val amount by animateFloatAsState(if(pressed)1f else 0f,spring(),label="glass choice press")
+    val amount by animateFloatAsState(if(pressed)1f else 0f,tween(120),label="choice press")
     val accent=Accent
-    Row(modifier.heightIn(min=42.dp).glass(18,if(selected)1.35f else .65f)
-        .background(accent.copy(alpha=if(selected).14f else .025f+amount*.07f))
-        .adaptiveFocusOutline(18).clickable(interactionSource=interaction,indication=null,role=Role.RadioButton,onClick=onClick)
-        .semantics{this.selected=selected}.padding(horizontal=10.dp,vertical=8.dp),
+    val selectedAmount by animateFloatAsState(if(selected)1f else 0f,tween(180),label="choice selection")
+    val fill=lerp(Ink.copy(alpha=.055f*amount),accent.copy(alpha=.17f+.045f*amount),selectedAmount)
+    Row(modifier.heightIn(min=42.dp).adaptiveFocusOutline(18).clip(RoundedCornerShape(18.dp))
+        .background(fill)
+        .selectable(selected=selected,interactionSource=interaction,indication=null,role=Role.RadioButton,onClick=onClick)
+        .padding(horizontal=10.dp,vertical=8.dp),
         horizontalArrangement=Arrangement.Center,verticalAlignment=Alignment.CenterVertically) {
-        CompositionLocalProvider(LocalContentColor provides if(selected)accent else Ink,
-            LocalTextStyle provides TextStyle(fontFamily=LocalAppFont.current,fontSize=13.sp,fontWeight=FontWeight.Medium)) {
+        CompositionLocalProvider(LocalContentColor provides if(selected)accent else Muted,
+            LocalTextStyle provides TextStyle(fontFamily=LocalAppFont.current,fontSize=13.sp,
+                fontWeight=if(selected)FontWeight.SemiBold else FontWeight.Medium)) {
             if(leadingIcon!=null){leadingIcon();Spacer(Modifier.width(6.dp))}
             label()
         }
@@ -95,7 +106,7 @@ internal fun GlassTextField(value:String,onValueChange:(String)->Unit,modifier:M
 
 @Composable
 internal fun GlassSlider(value:Float,onValueChange:(Float)->Unit,modifier:Modifier=Modifier,
-    valueRange:ClosedFloatingPointRange<Float> =0f..1f,steps:Int=0,tint:Color=Accent,description:String="Adjustment") {
+    valueRange:ClosedFloatingPointRange<Float> =0f..1f,steps:Int=0,tint:Color=Accent,description:String="Adjustment",fillOrigin:Float?=null) {
     LiquidGlassSeekBar(value,onValueChange,{},true,modifier,
-        valueRange=valueRange,steps=steps,tint=tint,description=description)
+        valueRange=valueRange,steps=steps,tint=tint,description=description,fillOrigin=fillOrigin)
 }

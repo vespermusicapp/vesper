@@ -48,6 +48,8 @@ class DeviceServer(
     private val now: () -> Long = System::currentTimeMillis,
     registrations: Map<String, ClientRegistration> = emptyMap(),
     private val saveRegistration: (String, ClientRegistration) -> Unit = { _, _ -> },
+    private val savedSessions: String? = null,
+    private val saveSessions: (String) -> Unit = {},
     private val execute: suspend (String, JSONObject) -> String
 ) {
     private val chatGptOrigin = "https://chatgpt.com"
@@ -106,16 +108,48 @@ class DeviceServer(
     private val codes = mutableMapOf<String, Timed>()
     private val tokens = mutableMapOf<String, Timed>()
 
+    private val refreshTokens = mutableMapOf<String, Timed>()
+    private fun hash(token: String) = encode(MessageDigest.getInstance("SHA-256").digest(token.toByteArray()))
+    init {
+        runCatching {
+            val data = JSONObject(savedSessions ?: "{}")
+            for ((name, target) in listOf("access" to tokens, "refresh" to refreshTokens)) {
+                val rows = data.optJSONObject(name) ?: continue
+                for (key in rows.keys()) {
+                    val row = rows.getJSONObject(key)
+                    val client = row.getString("client")
+                    val expiry = row.getLong("expires")
+                    if (expiry <= now() || client !in clients) continue
+                    val permissions = row.getJSONArray("scopes")
+                    val granted = (0 until permissions.length()).map { permissions.getString(it) }.toSet()
+                    if (!scopes.containsAll(granted)) continue
+                    target[key] = Timed(Grant(client, row.getString("redirect"), "", granted), expiry)
+                }
+            }
+        }.onFailure { tokens.clear(); refreshTokens.clear() }
+    }
+    private fun persist() {
+        fun rows(source: Map<String, Timed>) = JSONObject().apply {
+            source.forEach { (key, value) ->
+                if (value.grant.client in clients) put(key, JSONObject().put("client", value.grant.client)
+                    .put("redirect", value.grant.redirect).put("scopes", JSONArray(value.grant.scopes))
+                    .put("expires", value.expires))
+            }
+        }
+        saveSessions(JSONObject().put("access", rows(tokens)).put("refresh", rows(refreshTokens)).toString())
+    }
+    fun closeConnection() { pending = null; codes.clear(); prompt(null) }
+
     fun clientCode(): String? {
         expire()
         if (tokens.size + codes.size >= 32) return null
         val token = secret()
         val client = "Vesper client " + java.util.UUID.randomUUID().toString()
-        tokens[token] = Timed(Grant(client, "", "", setOf("playback.read", "queue.read")), now() + 3600000)
+        tokens[hash(token)] = Timed(Grant(client, "", "", setOf("playback.read", "queue.read")), now() + 3600000)
         return AccessCode.encode(AccessCode.Role.CLIENT, base, token)
     }
 
-    fun authorizedClients(): List<AuthorizedClient> = tokens.values
+    fun authorizedClients(): List<AuthorizedClient> = (tokens.values + refreshTokens.values).filter { it.expires > now() }
         .groupBy { it.grant.client }.map { (id, grants) ->
             AuthorizedClient(id, grants.flatMap { it.grant.scopes }.toSet(),
                 grants.mapNotNull { it.lastUsed }.maxOrNull(), grants.maxOf { it.expires }, clients[id]?.name)
@@ -123,6 +157,8 @@ class DeviceServer(
 
     fun revokeClient(id: String) {
         tokens.entries.removeAll { it.value.grant.client == id }
+        refreshTokens.entries.removeAll { it.value.grant.client == id }
+        persist()
         codes.entries.removeAll { it.value.grant.client == id }
         if (pending?.grant?.client == id) {
             pending = null
@@ -134,13 +170,17 @@ class DeviceServer(
         pending = null
         codes.clear()
         tokens.clear()
+        refreshTokens.clear()
+        persist()
         prompt(null)
     }
 
     fun expire() {
         val time = now()
         codes.entries.removeAll { it.value.expires <= time }
-        tokens.entries.removeAll { it.value.expires <= time }
+        val expiredAccess = tokens.entries.removeAll { it.value.expires <= time }
+        val expiredRefresh = refreshTokens.entries.removeAll { it.value.expires <= time }
+        if (expiredAccess || expiredRefresh) persist()
         if ((pending?.expires ?: Long.MAX_VALUE) <= time) {
             pending = null
             prompt(null)
@@ -172,7 +212,7 @@ class DeviceServer(
                 "authorization_endpoint" to "$base/authorize",
                 "token_endpoint" to "$base/token", "registration_endpoint" to "$base/register",
                 "response_types_supported" to JSONArray(listOf("code")),
-                "grant_types_supported" to JSONArray(listOf("authorization_code")),
+                "grant_types_supported" to JSONArray(listOf("authorization_code", "refresh_token")),
                 "token_endpoint_auth_methods_supported" to JSONArray(listOf("none")),
                 "code_challenge_methods_supported" to JSONArray(listOf("S256")),
                 "scopes_supported" to JSONArray(scopes)).toString())
@@ -197,7 +237,7 @@ class DeviceServer(
                 saveRegistration(id, registration)
                 clients[id] = registration
                 Reply(201, json("client_id" to id, "redirect_uris" to JSONArray(registered),
-                    "grant_types" to JSONArray(listOf("authorization_code")),
+                    "grant_types" to JSONArray(listOf("authorization_code", "refresh_token")),
                     "response_types" to JSONArray(listOf("code")),
                     "token_endpoint_auth_method" to "none").toString())
             }
@@ -208,7 +248,7 @@ class DeviceServer(
                 exchange(form(r.body))
             }
             else -> {
-                val token = if (r.auth.startsWith("Bearer ", ignoreCase = true)) tokens[r.auth.drop(7)] else null
+                val token = if (r.auth.startsWith("Bearer ", ignoreCase = true)) tokens[hash(r.auth.drop(7))] else null
                 if (r.origin.isNotEmpty() && r.origin != base && r.origin != chatGptOrigin &&
                     r.origin != token?.grant?.redirect?.let(::callbackOrigin)) {
                     return Reply(403, diagnostic = "origin_rejected")
@@ -242,7 +282,7 @@ class DeviceServer(
             !challenge.matches(Regex("[a-zA-Z0-9_-]{43}"))) return reject("invalid_request")
         val requested = (p["scope"] ?: defaultScope).split(" ").filter { it.isNotEmpty() }.toSet()
         if (requested.isEmpty() || !scopes.containsAll(requested)) return reject("invalid_scope")
-        if (pending != null || codes.size + tokens.size >= 32) return reject("temporarily_unavailable")
+        if (pending != null || codes.size + refreshTokens.size >= 32) return reject("temporarily_unavailable")
         val ticket = secret()
         pending = Pending(ticket, Grant(client, redirect, challenge, requested), state, now() + 120000)
         val callbackUri = URI(redirect)
@@ -286,6 +326,14 @@ class DeviceServer(
     }
 
     private fun exchange(p: Map<String, String>): Reply {
+        if (p["grant_type"] == "refresh_token") {
+            val key = hash(p["refresh_token"] ?: return error("invalid_grant"))
+            val session = refreshTokens[key] ?: return error("invalid_grant")
+            if (session.grant.client != p["client_id"] || p.getOrDefault("resource", resource) != resource ||
+                (p["scope"] != null && p["scope"]!!.split(' ').toSet() != session.grant.scopes)) return error("invalid_grant")
+            refreshTokens.remove(key)
+            return issueTokens(session.grant, session.expires)
+        }
         require(p["grant_type"] == "authorization_code")
         val code = p.getValue("code")
         val grant = codes[code]?.grant ?: return error("invalid_grant")
@@ -295,9 +343,17 @@ class DeviceServer(
             p["client_id"] != grant.client || p["redirect_uri"] != grant.redirect ||
             p.getOrDefault("resource", resource) != resource) return error("invalid_grant")
         codes.remove(code)
+        return issueTokens(grant, now() + 30L * 24 * 60 * 60 * 1000)
+    }
+    private fun issueTokens(grant: Grant, expiry: Long): Reply {
         val token = secret()
-        tokens[token] = Timed(grant, now() + 3600000)
-        return Reply(200, json("access_token" to token, "token_type" to "Bearer",
-            "scope" to grant.scopes.joinToString(" "), "expires_in" to 3600).toString())
+        val refresh = secret()
+        val accessExpiry = minOf(expiry, now() + 3600000)
+        tokens[hash(token)] = Timed(grant, accessExpiry)
+        refreshTokens[hash(refresh)] = Timed(grant, expiry)
+        persist()
+        return Reply(200, json("access_token" to token, "refresh_token" to refresh, "token_type" to "Bearer",
+            "scope" to grant.scopes.joinToString(" "), "expires_in" to ((accessExpiry - now()) / 1000)).toString(),
+            headers = mapOf("Cache-Control" to "no-store", "Pragma" to "no-cache"))
     }
 }

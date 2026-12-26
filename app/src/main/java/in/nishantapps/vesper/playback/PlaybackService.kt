@@ -40,6 +40,7 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaLibraryService.MediaLibrarySession
 import `in`.nishantapps.vesper.playback.car.CarLibraryCallback
+import `in`.nishantapps.vesper.integration.discord.DiscordPresenceManager
 import kotlinx.coroutines.launch
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -167,6 +168,7 @@ internal class PulseProcessor(
 class PlaybackService : MediaLibraryService() {
     private var session: MediaLibrarySession? = null
     private var carLibrary: CarLibraryCallback? = null
+    private var discordPresence: DiscordPresenceManager? = null
     private var debugHaptics: DebugHapticPlayback? = null
     private val catalogLogScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate)
     private var catalogLogJob: kotlinx.coroutines.Job? = null
@@ -638,6 +640,7 @@ class PlaybackService : MediaLibraryService() {
                     events.contains(androidx.media3.common.Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED) ||
                     events.contains(androidx.media3.common.Player.EVENT_REPEAT_MODE_CHANGED)) lastPlayback.save(player)
                 WidgetUpdates.publish(applicationContext,player)
+
                 ensureWidgetTick()
             }
             private var lastToneTrack:Pair<String,Int>?=null
@@ -744,6 +747,7 @@ class PlaybackService : MediaLibraryService() {
                 DebugHapticTracks.track.collect { debugHaptics?.refresh() }
             }
         }
+        if(BuildConfig.DISCORD_PRESENCE_AVAILABLE) discordPresence=DiscordPresenceManager(applicationContext,player)
         WidgetUpdates.publish(applicationContext,player)
         checkpointHandler.postDelayed(checkpoint, 5000L)
         ensureWidgetTick()
@@ -772,6 +776,8 @@ class PlaybackService : MediaLibraryService() {
         crossfade.release()
         carLibrary?.close()
         carLibrary=null
+        discordPresence?.close()
+        discordPresence=null
         session?.let { insights.sample(it.player);lastPlayback.save(it.player); WidgetUpdates.publish(applicationContext,it.player,stopped=true); it.player.release(); it.release() }
         session = null
         ActiveAudioQuality.publish(null)

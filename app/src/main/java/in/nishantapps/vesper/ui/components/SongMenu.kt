@@ -222,13 +222,9 @@ internal fun SongMenuContent(m:RoomModel,target:SongMenuTarget,dismiss:()->Unit,
                 }
                 if(FeatureFlags.SLEEP_TIMER) {
                     SongAction(SongMenuIcons.Sleep,if(m.sleepSeconds>0)stringResource(R.string.ui_sleep_timer_valuem_values , (m.sleepSeconds/60).toString(), (m.sleepSeconds%60).toString()) else stringResource(R.string.ui_sleep_timer)){timer=!timer;dismissQueue=false}
-                    if(timer) {
-                        Row(Modifier.fillMaxWidth().padding(start=42.dp,bottom=8.dp),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                            listOf(15,30,60).forEach { minutes ->
-                                GlassActionButton(onClick={m.startSleepTimer(minutes);dismiss()},modifier=Modifier.weight(1f)){Text(stringResource(R.string.ui_valuem , (minutes).toString()))}
-                            }
-                        }
-                        if(m.sleepSeconds>0)SongAction(RecordIcons.Close,stringResource(R.string.ui_cancel_timer)){m.startSleepTimer(0);timer=false}
+                    AnimatedVisibility(timer,enter=expandVertically(tween(230))+fadeIn(tween(180)),
+                        exit=shrinkVertically(tween(200))+fadeOut(tween(140))) {
+                        SleepTimerControl(m,modifier=Modifier.padding(start=42.dp,bottom=8.dp),showHeading=false)
                     }
                 }
             }

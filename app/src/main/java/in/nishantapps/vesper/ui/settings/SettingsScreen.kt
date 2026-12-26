@@ -31,6 +31,8 @@ import `in`.nishantapps.vesper.core.state.*
 import `in`.nishantapps.vesper.data.downloads.formatBytes
 import `in`.nishantapps.vesper.ui.components.*
 import `in`.nishantapps.vesper.ui.player.PlayerGesture
+import `in`.nishantapps.vesper.ui.player.PlaybackOptions
+import `in`.nishantapps.vesper.ui.player.EqualizerRoom
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.selection.selectable
@@ -78,6 +80,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.testTag
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -88,14 +92,15 @@ import androidx.compose.ui.unit.sp
 internal fun SettingsScreen(
     m:RoomModel, scrolls:Map<SettingsCategory?,ScrollState>, topClearance:Dp,bottomClearance:Dp,
     currentCategory:SettingsCategory?,onCategory:(SettingsCategory?)->Unit,
-    account:()->Unit,customize:()->Unit,playback:()->Unit,resetHome:()->Unit,background:()->Unit,openInsights:()->Unit,playerAppearance:()->Unit,miniAppearance:()->Unit,lyricsAppearance:()->Unit,replayTour:()->Unit,checkUpdates:()->Unit,changelog:()->Unit,playerSettings:()->Unit,downloads:()->Unit,extensions:()->Unit,appFont:()->Unit,language:()->Unit,feedback:()->Unit
+    account:()->Unit,customize:()->Unit,resetHome:()->Unit,background:()->Unit,openInsights:()->Unit,playerAppearance:()->Unit,miniAppearance:()->Unit,lyricsAppearance:()->Unit,replayTour:()->Unit,checkUpdates:()->Unit,changelog:()->Unit,playerSettings:()->Unit,downloads:()->Unit,extensions:()->Unit,appFont:()->Unit,language:()->Unit,feedback:()->Unit
 ) {
     val options=m.homePreferences
     val holder=rememberSaveableStateHolder()
     var query by rememberSaveable { mutableStateOf("") }
     val detail:@Composable (SettingsCategory)->Unit = { category ->
             when(category) {
-        SettingsCategory.ACCOUNT -> SettingsGroup(stringResource(R.string.ui_connected_services)) {
+        SettingsCategory.ACCOUNT -> {
+        SettingsGroup(stringResource(R.string.ui_connected_services)) {
             val info=m.youtubeAccountInfo
             Row(Modifier.fillMaxWidth().padding(14.dp),verticalAlignment=Alignment.CenterVertically) {
                 Box(Modifier.size(52.dp).glass(26),contentAlignment=Alignment.Center) {
@@ -125,6 +130,12 @@ internal fun SettingsScreen(
             SettingsLink(if(m.youtubeAccountSaved || m.youtubeAccountConnected)stringResource(R.string.ui_manage_account) else stringResource(R.string.ui_sign_in),
                 stringResource(R.string.ui_youtube_music_8f8af6c32),account)
         }
+        SettingsLink(stringResource(R.string.ui_integrations),stringResource(R.string.ui_integration_services_summary)) {
+            onCategory(SettingsCategory.INTEGRATIONS)
+        }
+        }
+        SettingsCategory.INTEGRATIONS -> IntegrationsDirectory(onOpenDiscord={onCategory(SettingsCategory.DISCORD)})
+        SettingsCategory.DISCORD -> DiscordRichPresenceSection(m)
         SettingsCategory.CUSTOMIZATION -> {
         SettingsGroup(stringResource(R.string.ui_home)) {
             SettingsLink(stringResource(R.string.ui_customize_home),stringResource(R.string.ui_reorder_shelves_change_layouts_and_manage_widgets),customize)
@@ -142,6 +153,9 @@ internal fun SettingsScreen(
             }
             SettingsDivider()
             SettingsLink(stringResource(R.string.ui_reset_home_layout),stringResource(R.string.ui_restore_the_default_shelf_order_and_visibility),resetHome)
+        }
+        SettingsGroup(stringResource(R.string.ui_slider_haptics)) {
+            SliderHapticSettings()
         }
         SettingsGroup(stringResource(R.string.ui_player_gestures)) {
             PlayerGesture.entries.forEachIndexed { i,gesture ->
@@ -180,9 +194,8 @@ internal fun SettingsScreen(
         }
         }
         SettingsCategory.PLAYBACK -> {
+        PlaybackOptions(m,onOpenEqualizer={onCategory(SettingsCategory.EQUALIZER)})
         SettingsGroup(stringResource(R.string.ui_audio)) {
-            SettingsLink(stringResource(R.string.ui_playback_settings),stringResource(R.string.ui_quality_equalizer_stereo_balance_and_playback_controls),playback)
-            SettingsDivider()
             val context=LocalContext.current.applicationContext
             val prefs=remember(context){bufferingPreferences(context)}
             var adaptive by remember{mutableStateOf(prefs.getBoolean(ADAPTIVE_BUFFERING_KEY,true))}
@@ -216,6 +229,7 @@ internal fun SettingsScreen(
             }
         }
         }
+        SettingsCategory.EQUALIZER -> EqualizerRoom(m)
         SettingsCategory.STORAGE -> {
         SettingsGroup(stringResource(R.string.ui_backup_restore)) {
             BackupSettingsPanel(m)
@@ -324,12 +338,15 @@ internal fun SettingsScreen(
                     .padding(horizontal=12.dp).padding(top=(topClearance-panelTop+8.dp).coerceAtLeast(16.dp)),
                     verticalArrangement=Arrangement.spacedBy(12.dp)) {
                     SettingsDirectory(query,{query=it},onCategory={onCategory(it)},compact=true,
-                        selected=selected,listScroll=scrolls.getValue(null),listBottom=scrollBottom)
+                        selected=settingsRoot(selected),listScroll=scrolls.getValue(null),listBottom=scrollBottom)
                 }
                 Column(Modifier.weight(1f).fillMaxHeight()
                     .clip(RoundedCornerShape(22.dp)).background(Night.copy(alpha=.20f))
                     .padding(horizontal=20.dp).padding(top=(topClearance-panelTop+8.dp).coerceAtLeast(16.dp))) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        if(settingsParent(selected)!=null)IconButton(onClick={onCategory(settingsParent(selected))}) {
+                            Icon(SettingsIcons.Back,stringResource(R.string.ui_back),tint=Ink)
+                        }
                         Text(uiText(selected.title), Modifier.weight(1f), color=Ink,fontSize=28.sp,
                             fontWeight=FontWeight.SemiBold,letterSpacing=(-.6).sp,lineHeight=34.sp)
                         if (selected == SettingsCategory.MCP && m.mcp.active)
@@ -356,7 +373,7 @@ internal fun SettingsScreen(
     val direction=if(LocalLayoutDirection.current==LayoutDirection.Ltr)1 else -1
     AnimatedContent(targetState=currentCategory,modifier=Modifier.fillMaxSize().imePadding().clipToBounds(),
         transitionSpec={
-            val forward=targetState!=null
+            val forward=targetState!=null && settingsParent(initialState)!=targetState
             val sign=if(forward)direction else -direction
             val enterFraction=if(forward).10f else .06f
             val exitFraction=if(forward).06f else .10f
@@ -381,8 +398,8 @@ internal fun SettingsScreen(
         } else {
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,
                 horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                IconButton(onClick={if(current)onCategory(null)},enabled=current) {
-                    Icon(SettingsIcons.Back,stringResource(R.string.ui_back_to_settings),Modifier.size(24.dp),tint=Ink)
+                IconButton(onClick={if(current)onCategory(settingsParent(category))},enabled=current) {
+                    Icon(SettingsIcons.Back,stringResource(if(settingsParent(category)!=null)R.string.ui_back else R.string.ui_back_to_settings),Modifier.size(24.dp),tint=Ink)
                 }
                 Text(uiText(category.title),Modifier.weight(1f),color=Ink,fontSize=30.sp,fontWeight=FontWeight.SemiBold,letterSpacing=(-.8).sp,lineHeight=34.sp)
                 if (category == SettingsCategory.MCP && current && m.mcp.active)
@@ -399,8 +416,10 @@ internal fun SettingsScreen(
 
 private fun SettingsCategory.icon():ImageVector=when(this) {
     SettingsCategory.ACCOUNT->SettingsIcons.Account
+    SettingsCategory.INTEGRATIONS->SettingsIcons.Integrations
+    SettingsCategory.DISCORD->RecordIcons.Discord
     SettingsCategory.APPEARANCE->SettingsIcons.Appearance
-    SettingsCategory.PLAYBACK->SettingsIcons.Playback
+    SettingsCategory.PLAYBACK,SettingsCategory.EQUALIZER->SettingsIcons.Playback
     SettingsCategory.STORAGE->SettingsIcons.Storage
     SettingsCategory.CUSTOMIZATION->SettingsIcons.Customization
     SettingsCategory.EXTENSIONS->SettingsIcons.Extensions
@@ -410,7 +429,7 @@ private fun SettingsCategory.icon():ImageVector=when(this) {
 }
 
 private fun SettingsCategory.section():Int=when(this) {
-    SettingsCategory.ACCOUNT,SettingsCategory.APPEARANCE,SettingsCategory.PLAYBACK,SettingsCategory.STORAGE->0
+    SettingsCategory.ACCOUNT,SettingsCategory.INTEGRATIONS,SettingsCategory.DISCORD,SettingsCategory.APPEARANCE,SettingsCategory.PLAYBACK,SettingsCategory.EQUALIZER,SettingsCategory.STORAGE->0
     SettingsCategory.CUSTOMIZATION,SettingsCategory.EXTENSIONS,SettingsCategory.MCP->1
     SettingsCategory.LIBRARY,SettingsCategory.ABOUT->2
 }
@@ -426,6 +445,8 @@ private fun ColumnScope.SettingsDirectory(query:String,onQuery:(String)->Unit,on
         uiText(entry.title)+" "+uiText(entry.subtitle)
     }.toMutableMap()
     localizedLabels[SettingsCategory.APPEARANCE]=localizedLabels.getValue(SettingsCategory.APPEARANCE)+" "+stringResource(R.string.ui_app_language)+" "+stringResource(R.string.ui_language)+" "+stringResource(R.string.ui_app_font)
+    localizedLabels[SettingsCategory.ACCOUNT]=localizedLabels.getValue(SettingsCategory.ACCOUNT)+" "+stringResource(R.string.ui_integrations)+" "+stringResource(R.string.ui_integration_discord)+" "+stringResource(R.string.ui_integration_lastfm)
+    localizedLabels[SettingsCategory.CUSTOMIZATION]=localizedLabels.getValue(SettingsCategory.CUSTOMIZATION)+" "+stringResource(R.string.ui_slider_haptics)+" "+stringResource(R.string.ui_slider_haptics_scope)
     val categories=matchingSettingsCategories(query,localizedLabels)
     Column(Modifier.fillMaxWidth().then(if(compact && listScroll!=null)
         Modifier.weight(1f).verticalScroll(listScroll).selectableGroup().padding(bottom=listBottom) else Modifier)) {
@@ -477,12 +498,13 @@ private fun SettingsSearchField(query:String,onQuery:(String)->Unit) {
 }
 
 @Composable
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 private fun SettingsCategoryRow(entry:SettingsCategory,compact:Boolean=false,selected:Boolean=false,onClick:()->Unit) {
     val interaction=remember{MutableInteractionSource()}
     val pressed by interaction.collectIsPressedAsState()
     val amount by animateFloatAsState(if(pressed)1f else 0f,
         spring(dampingRatio=.85f,stiffness=450f),label="settings row press")
-    Row(Modifier.fillMaxWidth().heightIn(min=if(compact)48.dp else 68.dp)
+    Row(Modifier.fillMaxWidth().semantics { testTagsAsResourceId=true; testTag="vesper_settings_${entry.name}" }.heightIn(min=if(compact)48.dp else 68.dp)
         .adaptiveFocusOutline(14).clip(RoundedCornerShape(14.dp))
         .background(if(selected)Accent.copy(alpha=.13f) else Ink.copy(alpha=.055f*amount))
         .then(if(compact)Modifier.selectable(selected=selected,interactionSource=interaction,indication=null,
@@ -553,6 +575,38 @@ private fun AudioCacheSettings() {
 }
 
 @Composable
+private fun SliderHapticSettings() {
+    val context=LocalContext.current
+    val view=androidx.compose.ui.platform.LocalView.current
+    val preferences=remember(context){SliderHapticPreferences(context)}
+    val output=remember(view){SliderHapticOutput(view)}
+    var mode by remember(preferences){mutableStateOf(preferences.mode)}
+    var expanded by remember{mutableStateOf(false)}
+    Box(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().adaptiveFocusOutline(16).clip(RoundedCornerShape(16.dp))
+            .clickable(role=Role.Button,onClick={expanded=true}).padding(horizontal=15.dp,vertical=12.dp),
+            verticalAlignment=Alignment.CenterVertically) {
+            Text(stringResource(R.string.ui_slider_haptics_scope),Modifier.weight(1f),color=Ink,fontSize=15.sp)
+            Text(stringResource(mode.labelRes),color=Accent,fontSize=13.sp)
+            Spacer(Modifier.width(6.dp))
+            Icon(RecordIcons.Down,null,tint=Muted,modifier=Modifier.size(18.dp))
+        }
+        DropdownMenu(expanded=expanded,onDismissRequest={expanded=false}) {
+            SliderHapticMode.entries.forEach { choice ->
+                DropdownMenuItem(text={Text(stringResource(choice.labelRes))},
+                    trailingIcon={if(mode==choice)Icon(RecordIcons.Done,null,tint=Accent)},
+                    onClick={
+                        mode=choice
+                        preferences.mode=choice
+                        expanded=false
+                        output.tick(discrete=true,mode=choice)
+                    })
+            }
+        }
+    }
+}
+
+@Composable
 private fun SettingsGroup(title:String,content:@Composable ColumnScope.()->Unit) {
     Column(verticalArrangement=Arrangement.spacedBy(9.dp)) {
         Text(uiText(title),Modifier.padding(start=4.dp),color=Ink,fontSize=17.sp,fontWeight=FontWeight.SemiBold)
@@ -566,12 +620,14 @@ private fun SettingsDivider() {
 }
 
 @Composable
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 private fun SettingsLink(title:String,subtitle:String,onClick:()->Unit) {
+    val integrations=title==stringResource(R.string.ui_integrations)
     val interaction=remember{MutableInteractionSource()}
     val pressed by interaction.collectIsPressedAsState()
     val amount by animateFloatAsState(if(pressed)1f else 0f,
         spring(dampingRatio=.85f,stiffness=450f),label="settings option press")
-    Row(Modifier.fillMaxWidth().adaptiveFocusOutline(16).clip(RoundedCornerShape(16.dp))
+    Row(Modifier.fillMaxWidth().then(if(integrations) Modifier.semantics { testTagsAsResourceId=true; testTag="vesper_settings_integrations" } else Modifier).adaptiveFocusOutline(16).clip(RoundedCornerShape(16.dp))
         .background(Ink.copy(alpha=.055f*amount))
         .clickable(interactionSource=interaction,indication=null,role=Role.Button,onClick=onClick)
         .padding(horizontal=15.dp,vertical=14.dp),

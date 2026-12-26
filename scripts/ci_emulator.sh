@@ -9,6 +9,6 @@ fi
 if [ "$result" -ne 0 ]; then
   # Only the disposable, uncredentialed emulator is present here.
   adb exec-out screencap -p > fastlane/test_output/failure-screen.png || true
-  adb logcat -d -s AndroidRuntime:E VesperCar:D > fastlane/test_output/emulator-errors.txt || true
+  adb logcat -d -s AndroidRuntime:E VesperCar:D VesperDiscord:W > fastlane/test_output/emulator-errors.txt || true
 fi
 exit "$result"

@@ -22,7 +22,8 @@ import javax.crypto.spec.GCMParameterSpec
 internal class SessionStore(context: Context, private val slot: Slot = Slot.PLAYBACK) {
     enum class Slot(val fileName: String, val alias: String) {
         PLAYBACK("session.bin", "vesper_session"),
-        MCP("mcp-access.bin", "vesper_mcp_access")
+        MCP("mcp-access.bin", "vesper_mcp_access"),
+        MCP_CLIENTS("mcp-clients.bin", "vesper_mcp_clients")
     }
 
 

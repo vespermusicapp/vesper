@@ -9,11 +9,14 @@ import `in`.nishantapps.vesper.core.model.FeatureFlags
 
 /** A small searchable directory of existing settings, not a second settings store. */
 internal enum class SettingsCategory(val titleRes:Int,val subtitleRes:Int,val keywords:String) {
-    ACCOUNT(R.string.ui_account,R.string.ui_connected_services,"youtube music sign in login manage account reconnect email"),
+    ACCOUNT(R.string.ui_account,R.string.ui_connected_services,"youtube music sign in login manage account reconnect email integrations discord rich presence last.fm lastfm scrobbling"),
+    INTEGRATIONS(R.string.ui_integrations,R.string.ui_connected_services,""),
+    DISCORD(R.string.ui_integration_discord,R.string.ui_discord_rich_presence,""),
     APPEARANCE(R.string.ui_appearance,R.string.ui_player_lyrics_and_liquid_glass,"player settings lyrics layout mini-player background theme color motion reactive fluid auto-hide navigation language locale multilingual font typography google fonts app font size alignment blur highlight vinyl"),
     PLAYBACK(R.string.ui_playback,R.string.ui_audio_quality_eq_and_transitions,"playback settings equalizer crossfade gapless speed tempo pitch stereo balance volume normalization loudness skip silence audio effects flac lossless bitrate sleep timer network adaptive buffering preload connection mobile data saver metered cellular wifi bandwidth recovery retry reconnect"),
+    EQUALIZER(R.string.ui_eq_room,R.string.ui_audio_quality_equalizer,""),
     STORAGE(R.string.ui_storage_downloads,R.string.ui_offline_music_and_download_settings,"streaming audio cache clear cache storage limit manage downloads quality wifi wi-fi only smart downloads download liked songs offline storage verify queue backup restore export import migration"),
-    CUSTOMIZATION(R.string.ui_customization,R.string.ui_home_shelves_and_player_gestures,"customize home reset layout compact cards artist names subtitles play buttons widgets swipe left swipe right swipe down swipe up double-tap artwork gestures"),
+    CUSTOMIZATION(R.string.ui_customization,R.string.ui_home_shelves_and_player_gestures,"customize home reset layout compact cards artist names subtitles play buttons widgets swipe left swipe right swipe down swipe up double-tap artwork gestures haptic feedback slider vibration motor strength"),
     EXTENSIONS(R.string.ui_extensions,R.string.ui_manage_installed_extensions,"import file install extension enable disable native UI"),
     MCP(R.string.ui_mcp,R.string.ui_connect_a_gateway_or_view_another_vesper_device,"mcp connect gateway chatgpt pairing admin client code"),
     LIBRARY(R.string.ui_library_insights,R.string.ui_saved_music_and_listening_statistics,"saved records imported songs music on device listening time top songs artists albums vesper insights history automatic music scan index mediastore permissions device audio"),
@@ -27,11 +30,22 @@ internal fun matchingSettingsCategories(query:String,localizedLabels:Map<Setting
     extensionsEnabled:Boolean = FeatureFlags.EXTENSIONS):List<SettingsCategory> {
     val words=query.trim().lowercase(Locale.ROOT).split(Regex("""\s+""")).filter{it.isNotEmpty()}
     return SettingsCategory.entries.filter{category->
+        if (settingsParent(category)!=null) return@filter false
         if (!extensionsEnabled && category == SettingsCategory.EXTENSIONS) return@filter false
         val searchable=(category.keywords+" "+localizedLabels[category].orEmpty()).lowercase(Locale.ROOT)
         words.all{it in searchable}
     }
 }
+
+internal fun settingsParent(category:SettingsCategory?):SettingsCategory? = when(category) {
+    SettingsCategory.EQUALIZER -> SettingsCategory.PLAYBACK
+    SettingsCategory.INTEGRATIONS -> SettingsCategory.ACCOUNT
+    SettingsCategory.DISCORD -> SettingsCategory.INTEGRATIONS
+    else -> null
+}
+
+internal fun settingsRoot(category:SettingsCategory):SettingsCategory =
+    settingsParent(category)?.let(::settingsRoot) ?: category
 
 /** Use the actual available window width, not the physical device. */
 internal fun useSettingsPanels(widthDp:Float):Boolean=widthDp>=700f

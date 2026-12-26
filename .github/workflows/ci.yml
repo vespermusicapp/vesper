@@ -64,6 +64,21 @@ jobs:
           FASTLANE_OPT_OUT_USAGE: '1'
         run: bundle exec fastlane android ci
 
+      - name: Assemble release-mode APK without signing
+        if: ${{ success() && github.ref != 'refs/heads/main' }}
+        run: |
+          ./gradlew --no-daemon --console=plain :app:assembleRelease -PvesperDiscordLocal=false
+          python3 scripts/check_sdk_free.py app/build/outputs/apk/release/app-release-unsigned.apk
+
+      - name: Retain unsigned release-mode APK on non-main builds
+        if: ${{ success() && github.ref != 'refs/heads/main' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: vesper-release-unsigned
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Retain verification reports
         if: ${{ always() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -132,7 +147,8 @@ jobs:
         run: |
           set -euo pipefail
           for attempt in 1 2 3; do
-            if ./gradlew -I scripts/ci_test_dependencies.init.gradle :app:assembleDebug :app:assembleDebugAndroidTest :app:prepareInstrumentationDependencies -PvesperCacheCheck=true --console=plain --no-daemon --info; then
+            if ./gradlew -I scripts/ci_test_dependencies.init.gradle :app:assembleDebug :app:assembleDebugAndroidTest :app:prepareInstrumentationDependencies -PvesperCacheCheck=true -PvesperDiscordLocal=false --console=plain --no-daemon --info; then
+              python3 scripts/check_sdk_free.py app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
               exit 0
             fi
             if [ "$attempt" = 3 ]; then exit 1; fi
@@ -173,3 +189,12 @@ jobs:
             fastlane/test_output/
           if-no-files-found: warn
           retention-days: 14
+
+
+      - name: Post emulator screenshots to Discord
+        if: ${{ always() && !cancelled() && github.event_name != 'pull_request' && github.repository == 'vespermusicapp/vesper' }}
+        env:
+          DISCORD_WEBHOOK: ${{ secrets.DISCORD_SCREENSHOTS_WEBHOOK }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          LABEL: API ${{ matrix.api }} · ${{ github.ref_name }} · run ${{ github.run_number }}
+        run: python3 scripts/discord_ci.py screenshots --link "$RUN_URL" --label "$LABEL"

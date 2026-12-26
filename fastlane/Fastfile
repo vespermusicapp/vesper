@@ -22,7 +22,7 @@ def project_version
 end
 
 def gradle_flags
-  flags = GRADLE_FLAGS.dup
+  flags = "#{GRADLE_FLAGS} -PvesperDiscordLocal=false"
   flags << " --offline" if ENV["VESPER_OFFLINE"] == "1"
   flags << " --max-workers=2" unless ENV["CI"] == "true"
   flags
@@ -55,7 +55,14 @@ def check_apk(path, package_name, version_name, version_code, signed)
   sdk = ENV["ANDROID_HOME"] || ENV["ANDROID_SDK_ROOT"]
   sdk ||= File.read(File.join(ROOT, "local.properties"))[/^sdk\.dir=(.*)$/, 1] if File.file?(File.join(ROOT, "local.properties"))
   UI.user_error!("Set ANDROID_HOME to your SDK") unless sdk && File.directory?(sdk)
-  tools = File.join(sdk, "build-tools", "36.0.0")
+  preferred = File.join(sdk, "build-tools", "36.0.0")
+  tools = if File.directory?(preferred)
+    preferred
+  else
+    Dir.glob(File.join(sdk, "build-tools", "*")).select { |d| File.directory?(d) }
+      .max_by { |d| Gem::Version.new(File.basename(d).split("-").first) rescue Gem::Version.new("0") }
+  end
+  UI.user_error!("No Android build-tools found under #{sdk}/build-tools") unless tools && File.directory?(tools)
   UI.user_error!("APK missing: #{path}") unless File.file?(path)
   badging = sh(Shellwords.join([File.join(tools,"aapt"), "dump", "badging", path]), log: false)
   expected = "package: name='#{package_name}' versionCode='#{version_code}' versionName='#{version_name}'"
@@ -65,6 +72,10 @@ def check_apk(path, package_name, version_name, version_code, signed)
   filename = File.basename(path)
   File.write(File.join(OUT, "#{filename}.sha256"), "#{Digest::SHA256.file(path).hexdigest}  #{filename}\n")
   UI.success("Verified #{package_name} #{version_name} (#{version_code})")
+end
+
+def verify_sdk_free(*paths)
+  sh(Shellwords.join(["python3", File.join(ROOT, "scripts/check_sdk_free.py"), *paths]))
 end
 
 platform :android do
@@ -88,6 +99,21 @@ platform :android do
     gradle(task: ":app:testDebugUnitTest", flags: "#{gradle_flags} --tests '*CarLibraryIndexTest'", project_dir: ROOT)
   end
 
+  desc "Test the audio engine, equalizer, haptics, seek controls and settings hierarchy"
+  lane :audio_test do
+    gradle(task: ":app:testDebugUnitTest", flags: "#{gradle_flags} --tests '*playback.audio.*' --tests '*ui.components.*' --tests '*SettingsCategoryTest' --tests '*VinylSeekFaceTest'", project_dir: ROOT)
+  end
+
+  desc "Test Discord payloads, OAuth configuration, settings navigation and MCP without accounts"
+  lane :integration_test do
+    gradle(task: ":app:testDebugUnitTest", flags: "#{gradle_flags} --tests 'vesper.discord.*' --tests '*SettingsCategoryTest' --tests 'vesper.mcp.*' --tests '*integration.mcp.*'", project_dir: ROOT)
+  end
+
+  desc "Run all new-feature JVM suites in one Gradle invocation (no emulator)"
+  lane :feature_test do
+    gradle(task: ":app:testDebugUnitTest", flags: "#{gradle_flags} --tests '*playback.audio.*' --tests '*playback.car.*' --tests '*ui.components.*' --tests '*SettingsCategoryTest' --tests '*VinylSeekFaceTest' --tests 'vesper.discord.*' --tests 'vesper.mcp.*' --tests '*integration.mcp.*'", project_dir: ROOT)
+  end
+
   desc "Build and verify ordinary debug and instrumentation APKs"
   lane :build_debug do
     check
@@ -95,6 +121,7 @@ platform :android do
       flags: "#{gradle_flags} --continue", project_dir: ROOT)
     version, code = project_version
     check_apk(isolated_apk, APP, version, code, true)
+    verify_sdk_free(isolated_apk, test_apk)
   end
 
   desc "The default CI gate: checks, unit tests, lint, signed debug APK and test APK"
@@ -119,6 +146,7 @@ platform :android do
       properties: {"vesperCacheCheck" => "true"}, flags: gradle_flags, project_dir: ROOT)
     version, code = project_version
     check_apk(isolated_apk, TEST_APP, "#{version}-cachecheck", code, true)
+    verify_sdk_free(isolated_apk, test_apk)
     locales = (options[:locales] || "en-US").split(",").map(&:strip)
     UI.user_error!("Unsupported screenshot locales") unless locales.any? && (locales - ["en-US","hi-IN","mr-IN","es-ES"]).empty?
     capture_android_screenshots(
@@ -157,6 +185,7 @@ platform :android do
     check_apk(apk, APP, version, code, false)
     aab = File.join(ROOT, "app/build/outputs/bundle/release/app-release.aab")
     UI.user_error!("Release bundle missing") unless File.file?(aab)
+    verify_sdk_free(apk, aab)
     File.write(File.join(OUT, "app-release.aab.sha256"), "#{Digest::SHA256.file(aab).hexdigest}  app-release.aab\n")
   end
 end
