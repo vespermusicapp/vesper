@@ -103,7 +103,7 @@ kotlin {
 // #5, #6, #7 and #9). Match only tooling, never the packaged Android runtime.
 configurations.matching { it.name == "androidLintTool" }.configureEach {
     resolutionStrategy.force(
-        "com.google.guava:guava:33.7.2-jre",
+        "com.google.guava:guava:33.8.0-android",
         "org.bouncycastle:bcprov-jdk18on:1.85",
         "org.bouncycastle:bcpkix-jdk18on:1.85",
         "org.bouncycastle:bcutil-jdk18on:1.85",
@@ -120,7 +120,7 @@ dependencies {
         implementation("androidx.browser:browser:1.8.0")
     }
     constraints {
-        implementation("com.google.guava:guava:33.7.2-android") {
+        implementation("com.google.guava:guava:33.8.0-android") {
             because("CVE-2026-102554")
         }
     }
