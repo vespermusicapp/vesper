@@ -1322,4 +1322,14 @@
     <string name="ui_eq_preamp_label">Preamp attenuation</string>
     <string name="ui_eq_reset_parametric">Reset parametric EQ</string>
     <string name="ui_eq_parametric_headroom">Extra headroom and linked sample-peak protection reduce clipping. Bands above the usable sample-rate range are skipped.</string>
+    <string name="ui_eq_room">Equalizer room</string>
+    <string name="ui_eq_response">Frequency response</string>
+    <string name="ui_eq_rate">%1$.1f kHz</string>
+    <string name="ui_eq_relative_response">Drag a band to change its gain. Curve shows relative EQ before headroom and leveling.</string>
+    <string name="ui_eq_selected_band">Band %1$d</string>
+    <string name="ui_eq_leveling">Leveling</string>
+    <string name="ui_eq_profiles">Device EQ</string>
+    <string name="ui_eq_manage_profiles">Manage output profiles</string>
+    <string name="ui_eq_reset_curve">Reset EQ curve</string>
+    <string name="ui_eq_reference_rate">48 kHz reference</string>
 </resources>

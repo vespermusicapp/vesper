@@ -613,7 +613,7 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
             "layout" -> homeMenu=null
             "quality-details" -> m.closeQualityDetails()
             "song-menu" -> m.closeSongMenu()
-            "sheet:Equalizer preset" -> sheet=if(returnToParent)"Playback settings" else null
+            "sheet:Equalizer room" -> sheet=if(returnToParent)"Playback settings" else null
             "sheet:Personal mix" -> sheet=if(returnToParent)"Made for you" else null
             "sheet:Collection sort", "sheet:Find in collection" ->
                 sheet=if(returnToParent && m.selected!=null)
@@ -1041,14 +1041,7 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
                     title=stringResource(R.string.ui_clear_listening_history),message=stringResource(R.string.ui_remove_your_recent_listening_history_from_vesper_on_this_devic),
                     confirmText=stringResource(R.string.ui_clear),dismissText=stringResource(R.string.ui_cancel),
                     onDismiss={sheet=null},onConfirm={m.clearListeningHistory();sheet=null})
-                "sheet:Equalizer preset" -> SheetChoices(stringResource(R.string.ui_equalizer_preset),
-                    EqPreset.entries.filter { it!=EqPreset.CUSTOM }.map { it.label },
-                    m.soundSettings.preset.label, onChoose={label ->
-                        EqPreset.entries.firstOrNull { it.label==label }?.let { preset ->
-                            m.updateSoundSettings(m.soundSettings.copy(preset=preset,bands=preset.bands))
-                        }
-                        sheet="Playback settings"
-                    })
+                "sheet:Equalizer room" -> EqualizerRoom(m,onBack={sheet="Playback settings"})
                 "sheet:Software update" -> UpdateOptions(updates,onChangelog={sheet="Changelog"}){sheet=null}
                 "sheet:Changelog" -> ChangelogContent {sheet=null}
                 "sheet:What's new" -> {
@@ -1115,7 +1108,7 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
                                 RecordRow(item,item.artist,{sheet=null;m.open(item)})
                             }
                         }
-                        "Playback settings" -> PlaybackOptions(m,onChoosePreset={sheet="Equalizer preset"})
+                        "Playback settings" -> PlaybackOptions(m,onOpenEqualizer={sheet="Equalizer room"})
                         "Saved records" -> {
                             val saved=m.records.filter { it.id in m.liked }
                             if(saved.isEmpty()) Text(stringResource(R.string.ui_no_saved_records_yet),color=Muted)

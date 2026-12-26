@@ -11,6 +11,7 @@ import `in`.nishantapps.vesper.core.model.FeatureFlags
 import `in`.nishantapps.vesper.ui.components.*
 import `in`.nishantapps.vesper.playback.audio.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -19,12 +20,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
-import kotlin.math.ln
-import kotlin.math.exp
 import kotlinx.coroutines.delay
 
 @Composable
-internal fun PlaybackOptions(m: RoomModel,onChoosePreset:()->Unit) {
+internal fun PlaybackOptions(m: RoomModel,onOpenEqualizer:()->Unit) {
     val audio=m.soundSettings
     LaunchedEffect(Unit){while(true){m.refreshDeviceEq();delay(2000)}}
     Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(9.dp)) {
@@ -37,33 +36,14 @@ internal fun PlaybackOptions(m: RoomModel,onChoosePreset:()->Unit) {
         }
         Text(stringResource(R.string.ui_automatic_uses_data_saver_on_metered_networks_quality_applies),color=Muted,fontSize=12.sp)
         HorizontalDivider(color=Ink.copy(alpha=.08f))
-        DeviceEqualizerOptions(m)
-        SoundSwitch(stringResource(R.string.ui_equalizer),stringResource(R.string.ui_five_band_tone_adjustment),audio.equalizer) {
-            m.updateSoundSettings(audio.copy(equalizer=it))
-        }
-        if(audio.equalizer) {
-            SoundSwitch(stringResource(R.string.ui_parametric_eq),stringResource(R.string.ui_parametric_eq_detail),audio.parametric.enabled) {
-                m.updateSoundSettings(audio.copy(preset=EqPreset.CUSTOM,parametric=audio.parametric.copy(enabled=it)))
+        Row(Modifier.fillMaxWidth().glass(22).clickable(onClick=onOpenEqualizer).padding(14.dp),verticalAlignment=Alignment.CenterVertically) {
+            Icon(RecordIcons.Equalizer,null,tint=Accent,modifier=Modifier.size(28.dp))
+            Column(Modifier.weight(1f).padding(horizontal=12.dp)) {
+                Text(stringResource(R.string.ui_eq_room),color=Ink,fontSize=16.sp,fontWeight=FontWeight.Medium)
+                Text(if(!audio.equalizer)stringResource(R.string.ui_off) else if(audio.parametric.enabled)
+                    stringResource(R.string.ui_parametric_eq) else uiText(audio.preset.label),color=Muted,fontSize=12.sp)
             }
-            if(audio.parametric.enabled) {
-                ParametricEqOptions(audio,m::updateSoundSettings)
-            } else {
-            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                Text(stringResource(R.string.ui_preset),Modifier.weight(1f),color=Muted)
-                GlassActionButton(onClick=onChoosePreset) { Text(uiText(audio.preset.label)) }
-            }
-            eqFrequencies.forEachIndexed { i,hz ->
-                val gain=audio.bands.getOrElse(i){0}
-                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                    Text(if(hz>=1000)stringResource(R.string.ui_value_khz , (hz/1000).toString()) else stringResource(R.string.ui_value_hz , (hz).toString()),Modifier.width(63.dp),fontSize=12.sp,color=Muted)
-                    GlassSlider(value=gain.toFloat(),onValueChange={v->
-                        m.updateSoundSettings(audio.copy(preset=EqPreset.CUSTOM,bands=audio.bands.toMutableList().apply { this[i]=v.toInt() }))
-                    },modifier=Modifier.weight(1f),valueRange=-6f..6f,steps=11,description=stringResource(R.string.ui_equalizer_value_hz , (hz).toString()))
-                    Text(stringResource(R.string.ui_valuevalue_db , (if(gain>0)"+" else "").toString(), (gain).toString()),Modifier.width(48.dp),fontSize=11.sp,color=Muted)
-                }
-            }
-            }
-            Text(stringResource(R.string.ui_automatic_headroom_prevents_excessive_gain),color=Muted,fontSize=11.sp)
+            Icon(RecordIcons.Chevron,null,tint=Ink)
         }
         HorizontalDivider(color=Ink.copy(alpha=.08f))
         Text(stringResource(R.string.ui_stereo_balance),color=Ink,fontSize=17.sp,fontWeight=FontWeight.Medium)
@@ -133,45 +113,7 @@ internal fun PlaybackOptions(m: RoomModel,onChoosePreset:()->Unit) {
 }
 
 @Composable
-private fun ParametricEqOptions(audio:AudioPreferences,onChange:(AudioPreferences)->Unit) {
-    val shape=audio.parametric
-    var selected by remember { mutableIntStateOf(0) }
-    val frequency=shape.frequencies[selected]
-    val gain=audio.bands[selected]
-    val q=shape.qHundredths[selected]
-    fun update(shape:ParametricEq=audio.parametric,bands:List<Int> = audio.bands) {
-        onChange(audio.copy(preset=EqPreset.CUSTOM,parametric=shape,bands=bands))
-    }
-    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
-        (0..4).forEach { index ->
-            GlassChoiceChip(selected=selected==index,onClick={selected=index},
-                label={Text((index+1).toString(),fontSize=12.sp)},modifier=Modifier.weight(1f))
-        }
-    }
-    Text(stringResource(R.string.ui_eq_band_frequency,frequency),color=Ink,fontSize=13.sp)
-    GlassSlider(value=ln(frequency.toFloat()),onValueChange={v->
-        update(shape.copy(frequencies=shape.frequencies.toMutableList().apply{this[selected]=exp(v).roundToInt().coerceIn(20,20000)}))
-    },valueRange=ln(20f)..ln(20000f),description=stringResource(R.string.ui_eq_frequency))
-    Text(stringResource(R.string.ui_eq_band_gain,gain),color=Ink,fontSize=13.sp)
-    GlassSlider(value=gain.toFloat(),onValueChange={v->
-        update(bands=audio.bands.toMutableList().apply{this[selected]=v.roundToInt().coerceIn(-6,6)})
-    },valueRange=-6f..6f,steps=11,description=stringResource(R.string.ui_eq_gain))
-    Text(stringResource(R.string.ui_eq_band_q,q/100f),color=Ink,fontSize=13.sp)
-    GlassSlider(value=ln(q.toFloat()),onValueChange={v->
-        update(shape.copy(qHundredths=shape.qHundredths.toMutableList().apply{this[selected]=exp(v).roundToInt().coerceIn(30,1000)}))
-    },valueRange=ln(30f)..ln(1000f),description=stringResource(R.string.ui_eq_bandwidth))
-    Text(stringResource(R.string.ui_eq_preamp,shape.preampDb),color=Ink,fontSize=13.sp)
-    GlassSlider(value=shape.preampDb.toFloat(),onValueChange={v->
-        update(shape.copy(preampDb=v.roundToInt().coerceIn(-12,0)))
-    },valueRange=-12f..0f,steps=11,description=stringResource(R.string.ui_eq_preamp_label))
-    GlassActionButton(onClick={update(ParametricEq(enabled=true),EqPreset.FLAT.bands)}) {
-        Text(stringResource(R.string.ui_eq_reset_parametric))
-    }
-    Text(stringResource(R.string.ui_eq_parametric_headroom),color=Muted,fontSize=11.sp)
-}
-
-@Composable
-private fun DeviceEqualizerOptions(m:RoomModel) {
+internal fun DeviceEqualizerOptions(m:RoomModel) {
     SoundSwitch(stringResource(R.string.ui_per_device_equalizer),stringResource(R.string.ui_remember_eq_separately_for_your_audio_outputs),m.deviceEqEnabled,m::enableDeviceEq)
     if(!m.deviceEqEnabled)return
     var menu by remember{mutableStateOf(false)}
@@ -208,7 +150,7 @@ private fun DeviceEqualizerOptions(m:RoomModel) {
 }
 
 @Composable
-private fun SoundSwitch(title:String,detail:String,checked:Boolean,onChange:(Boolean)->Unit) {
+internal fun SoundSwitch(title:String,detail:String,checked:Boolean,onChange:(Boolean)->Unit) {
     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end=12.dp)) {
             Text(title,color=Ink,fontSize=15.sp)
