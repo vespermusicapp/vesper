@@ -108,6 +108,9 @@ class MainActivity : ComponentActivity() {
     private val mcpLibraryTools by lazy { `in`.nishantapps.vesper.integration.mcp.McpLibraryTools(room) }
 
     override fun onDestroy() {
+        if (BuildConfig.DISCORD_PRESENCE_AVAILABLE) {
+            `in`.nishantapps.vesper.integration.discord.DiscordNative.detach(this)
+        }
         if (room.mcp.libraryTools === mcpLibraryTools) room.mcp.libraryTools = null
         super.onDestroy()
     }
@@ -139,6 +142,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         setTheme(R.style.Theme_Vesper)
         super.onCreate(savedInstanceState)
+        if (BuildConfig.DISCORD_PRESENCE_AVAILABLE) {
+            `in`.nishantapps.vesper.integration.discord.DiscordNative.attach(this)
+        }
         StartupTiming.mark("activity_create")
         enableEdgeToEdge()
         if(android.os.Build.VERSION.SDK_INT>=28)normalCutoutMode=window.attributes.layoutInDisplayCutoutMode

@@ -4,10 +4,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SettingsCategoryTest {
+    @Test fun discordCategoryRequiresSdk() {
+        assertTrue(matchingSettingsCategories("discord", discordEnabled = false).isEmpty())
+        assertEquals(listOf(SettingsCategory.DISCORD), matchingSettingsCategories("discord", discordEnabled = true))
+    }
     @Test fun emptySearchListsEveryCategoryInDirectoryOrder() {
-        assertEquals(SettingsCategory.entries.filter { it != SettingsCategory.EXTENSIONS },
-            matchingSettingsCategories("  ", extensionsEnabled = false))
-        assertEquals(SettingsCategory.entries.toList(), matchingSettingsCategories("  ", extensionsEnabled = true))
+        assertEquals(SettingsCategory.entries.filter { it != SettingsCategory.EXTENSIONS && it != SettingsCategory.DISCORD },
+            matchingSettingsCategories("  ", extensionsEnabled = false, discordEnabled = false))
+        assertEquals(SettingsCategory.entries.filter { it != SettingsCategory.DISCORD }, matchingSettingsCategories("  ", extensionsEnabled = true, discordEnabled = false))
     }
     @Test fun disabledExtensionsAreNotDiscoverableEvenBySearch() {
         assertTrue(matchingSettingsCategories("extension", extensionsEnabled = false).isEmpty())

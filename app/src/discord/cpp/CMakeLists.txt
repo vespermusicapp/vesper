@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(vesper_discord_presence LANGUAGES CXX)
+find_package(discord_partner_sdk REQUIRED CONFIG)
+add_library(vesper_discord_presence SHARED presence.cpp)
+target_compile_features(vesper_discord_presence PRIVATE cxx_std_17)
+target_link_libraries(vesper_discord_presence PRIVATE discord_partner_sdk::discord_partner_sdk)

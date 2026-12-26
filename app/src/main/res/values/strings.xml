@@ -1308,4 +1308,9 @@
     <string name="ui_mcp_browser_unavailable">Could not open the browser.</string>
     <string name="ui_mcp_device_save_failed">The device connection could not be saved on this phone.</string>
     <string name="ui_mcp_pair_again">Connection expired. Connect from the browser again.</string>
+    <string name="ui_discord_presence_title">Discord</string>
+    <string name="ui_discord_presence_subtitle">Share listening activity</string>
+    <string name="ui_discord_presence_enable">Discord Rich Presence</string>
+    <string name="ui_discord_presence_privacy">Share your current track title, artist and playback progress on your Discord profile. Turn off at any time.</string>
+    <string name="ui_discord_presence_requirement">Requires Discord installed and signed in. No account token or linking is needed. For ages 13 and above.</string>
 </resources>

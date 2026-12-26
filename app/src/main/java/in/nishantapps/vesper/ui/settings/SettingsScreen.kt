@@ -243,6 +243,23 @@ internal fun SettingsScreen(
         }
         SettingsCategory.MCP ->
             `in`.nishantapps.vesper.integration.mcp.McpSettings(m.mcp)
+        SettingsCategory.DISCORD -> {
+            val context = LocalContext.current
+            val prefs = remember(context) {
+                `in`.nishantapps.vesper.integration.discord.DiscordPresencePreferences.get(context)
+            }
+            val key = `in`.nishantapps.vesper.integration.discord.DiscordPresencePreferences.KEY
+            var enabled by remember { mutableStateOf(prefs.getBoolean(key, false)) }
+            SettingsGroup(stringResource(R.string.ui_discord_presence_title)) {
+                SettingsToggle(stringResource(R.string.ui_discord_presence_enable),
+                    stringResource(R.string.ui_discord_presence_privacy), enabled) { value ->
+                    prefs.edit().putBoolean(key, value).apply()
+                    enabled = value
+                }
+                Text(stringResource(R.string.ui_discord_presence_requirement),
+                    Modifier.padding(15.dp),color=Muted,fontSize=12.sp)
+            }
+        }
         SettingsCategory.EXTENSIONS -> if (FeatureFlags.EXTENSIONS) SettingsGroup(stringResource(R.string.ui_native_ui_extensions)) {
             SettingsLink(stringResource(R.string.ui_manage_extensions),stringResource(R.string.ui_install_and_arrange_native_ui_extensions),extensions)
         }
@@ -404,14 +421,14 @@ private fun SettingsCategory.icon():ImageVector=when(this) {
     SettingsCategory.STORAGE->SettingsIcons.Storage
     SettingsCategory.CUSTOMIZATION->SettingsIcons.Customization
     SettingsCategory.EXTENSIONS->SettingsIcons.Extensions
-    SettingsCategory.MCP->SettingsIcons.Integrations
+    SettingsCategory.MCP,SettingsCategory.DISCORD->SettingsIcons.Integrations
     SettingsCategory.LIBRARY->SettingsIcons.Library
     SettingsCategory.ABOUT->SettingsIcons.About
 }
 
 private fun SettingsCategory.section():Int=when(this) {
     SettingsCategory.ACCOUNT,SettingsCategory.APPEARANCE,SettingsCategory.PLAYBACK,SettingsCategory.STORAGE->0
-    SettingsCategory.CUSTOMIZATION,SettingsCategory.EXTENSIONS,SettingsCategory.MCP->1
+    SettingsCategory.CUSTOMIZATION,SettingsCategory.EXTENSIONS,SettingsCategory.MCP,SettingsCategory.DISCORD->1
     SettingsCategory.LIBRARY,SettingsCategory.ABOUT->2
 }
 

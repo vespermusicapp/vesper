@@ -164,6 +164,7 @@ internal class PulseProcessor(
 @UnstableApi
 class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
+    private var discordPresence: `in`.nishantapps.vesper.integration.discord.DiscordPresenceManager? = null
     private var debugHaptics: DebugHapticPlayback? = null
     private val catalogLogScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate)
     private var catalogLogJob: kotlinx.coroutines.Job? = null
@@ -676,6 +677,9 @@ class PlaybackService : MediaSessionService() {
         val activity = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         session = MediaSession.Builder(this, player).setSessionActivity(activity).build()
+        if (BuildConfig.DISCORD_PRESENCE_AVAILABLE) {
+            discordPresence = `in`.nishantapps.vesper.integration.discord.DiscordPresenceManager(applicationContext, player)
+        }
         catalogLogScope.launch {
             MonochromeMatchLog.newMatches.collect { id ->
                 refreshLosslessOption()
@@ -721,6 +725,8 @@ class PlaybackService : MediaSessionService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
 
     override fun onDestroy() {
+        discordPresence?.close()
+        discordPresence = null
         checkpointHandler.removeCallbacks(checkpoint)
         checkpointHandler.removeCallbacks(widgetTick)
         networkRecovery?.close()

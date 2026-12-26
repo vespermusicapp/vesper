@@ -5,7 +5,29 @@ plugins {
 // Extensions remain experimental; only an explicitly opted-in debug build can run them.
 val extensionsEnabled = providers.gradleProperty("vesperExtensions").orNull == "true"
 val sdkHomeDirectory = if (extensionsEnabled) providers.gradleProperty("vesperSdkHomeDir").orNull else null
+// Proprietary SDK is deliberately absent from ordinary builds and all releases.
+val discordSdkPath = providers.gradleProperty("vesperDiscordSdk").orNull
+val discordAppId = providers.gradleProperty("vesperDiscordAppId").orNull
+val discordEnabled = discordSdkPath != null || discordAppId != null
+val discordAar = discordSdkPath?.let { rootProject.file(it) }
+if (discordEnabled) {
+    require(discordAar?.isFile == true && discordAar.extension == "aar") {
+        "Provide the official Discord Social SDK Android AAR via -PvesperDiscordSdk."
+    }
+    require(discordAppId?.matches(Regex("[1-9][0-9]{16,19}")) == true && discordAppId.toULongOrNull() != null) {
+        "Provide Vesper's Discord application ID via -PvesperDiscordAppId."
+    }
+}
 android {
+    if (discordEnabled) {
+        buildFeatures.prefab = true
+        externalNativeBuild.cmake {
+            path = file("src/discord/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
+        // Only local debug builds may use the SDK pending licensing and usage approval.
+        sourceSets.getByName("debug").manifest.srcFile("src/discord/AndroidManifest.xml")
+    }
     sourceSets.getByName("main").kotlin.srcDir(sdkHomeDirectory ?: "src/stockSdkHome/kotlin")
     namespace = "in.nishantapps.vesper"
     compileSdk = 37
@@ -20,6 +42,12 @@ android {
         buildConfigField("boolean", "AUTHORIZED_FLAC_ENABLED", "true")
         buildConfigField("boolean", "VESPER_EXTENSIONS_ENABLED", "false")
         buildConfigField("boolean", "VESPER_SDK_HOME", "false")
+        buildConfigField("boolean", "DISCORD_PRESENCE_AVAILABLE", discordEnabled.toString())
+        buildConfigField("String", "DISCORD_APPLICATION_ID", "\"${discordAppId.orEmpty()}\"")
+        if (discordEnabled) {
+            ndk.abiFilters.addAll(listOf("arm64-v8a", "x86_64"))
+            externalNativeBuild.cmake.arguments.add("-DANDROID_STL=c++_shared")
+        }
     }
     buildTypes {
         debug {
@@ -65,7 +93,11 @@ configurations.matching { it.name == "androidLintTool" }.configureEach {
         "org.apache.httpcomponents:httpclient:4.5.14"
     )
 }
+androidComponents.beforeVariants(androidComponents.selector().withBuildType("release")) { variant ->
+    if (discordEnabled) variant.enable = false
+}
 dependencies {
+    if (discordEnabled) implementation(files(requireNotNull(discordAar)))
     constraints {
         implementation("com.google.guava:guava:33.7.2-android") {
             because("CVE-2026-102554")

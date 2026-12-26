@@ -1,0 +1,15 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+    <!-- Presence only: never request SDK voice, camera, contacts or broad visibility permissions. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" tools:node="remove"/>
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" tools:node="remove"/>
+    <uses-permission android:name="android.permission.BLUETOOTH" tools:node="remove"/>
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" tools:node="remove"/>
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" tools:node="remove"/>
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" tools:node="remove"/>
+    <uses-permission android:name="android.permission.CAMERA" tools:node="remove"/>
+    <uses-permission android:name="android.permission.READ_CONTACTS" tools:node="remove"/>
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" tools:node="remove"/>
+    <queries><package android:name="com.discord"/></queries>
+    <uses-permission android:name="android.permission.VIBRATE"/>
+    <application android:networkSecurityConfig="@xml/diagnostics_network_security"><activity android:name=".data.session.SessionDebugActivity" android:exported="true" android:label="Session token (debug)"/><activity android:name="com.discord.socialsdk.AuthenticationActivity" tools:node="remove"/></application>
+</manifest>

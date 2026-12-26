@@ -31,3 +31,8 @@ fastlane/test_output/
 fastlane/.env*
 !fastlane/.env.example
 fastlane/service-account*.json
+
+# Locally licensed Discord Social SDK artifacts and native build output
+third_party/discord/
+**/discord_partner_sdk.aar
+**/.cxx/
