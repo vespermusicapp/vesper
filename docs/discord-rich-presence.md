@@ -104,8 +104,9 @@ message or payload.
 
 ## Provider list
 The integrations page lists Discord and Last.fm with locally bundled provider
-marks from Simple Icons v16 (https://simpleicons.org/; CC0 icon data, subject
-to each owner's trademark rules). Last.fm is shown as setup required until a
+marks: Discord’s official white Clyde symbol (https://discord.com/branding),
+and the Last.fm mark from Simple Icons v16 (https://simpleicons.org/; CC0
+icon data, subject to trademark rules). Last.fm is shown as setup required until a
 registered API application and secure authentication/session exchange are
 implemented. Discord's local preview is illustrative and does not publish
 an activity or imply an active connection.
