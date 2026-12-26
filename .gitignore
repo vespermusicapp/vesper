@@ -31,3 +31,11 @@ fastlane/test_output/
 fastlane/.env*
 !fastlane/.env.example
 fastlane/service-account*.json
+extensions/
+
+# Local proprietary Discord SDK artifacts (never commit)
+
+**/discord_partner_sdk.aar
+**/discord_partner_sdk_krisp.aar
+
+**/.cxx/

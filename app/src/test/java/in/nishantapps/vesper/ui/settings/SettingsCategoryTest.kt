@@ -5,9 +5,23 @@ import org.junit.Test
 
 class SettingsCategoryTest {
     @Test fun emptySearchListsEveryCategoryInDirectoryOrder() {
-        assertEquals(SettingsCategory.entries.filter { it != SettingsCategory.EXTENSIONS },
+        assertEquals(SettingsCategory.entries.filter { it != SettingsCategory.EXTENSIONS && settingsParent(it)==null },
             matchingSettingsCategories("  ", extensionsEnabled = false))
-        assertEquals(SettingsCategory.entries.toList(), matchingSettingsCategories("  ", extensionsEnabled = true))
+        assertEquals(SettingsCategory.entries.filter { settingsParent(it)==null }, matchingSettingsCategories("  ", extensionsEnabled = true))
+    }
+    @Test fun equalizerIsNestedBelowPlayback() {
+        assertEquals(SettingsCategory.PLAYBACK,settingsParent(SettingsCategory.EQUALIZER))
+        assertNull(settingsParent(SettingsCategory.PLAYBACK))
+        assertFalse(SettingsCategory.EQUALIZER in matchingSettingsCategories(""))
+    }
+    @Test fun integrationsAreNestedBelowAccount() {
+        assertEquals(SettingsCategory.ACCOUNT,settingsParent(SettingsCategory.INTEGRATIONS))
+        assertEquals(SettingsCategory.INTEGRATIONS,settingsParent(SettingsCategory.DISCORD))
+        assertEquals(SettingsCategory.ACCOUNT,settingsRoot(SettingsCategory.DISCORD))
+        assertFalse(SettingsCategory.INTEGRATIONS in matchingSettingsCategories(""))
+        assertFalse(SettingsCategory.DISCORD in matchingSettingsCategories(""))
+        assertEquals(listOf(SettingsCategory.ACCOUNT),matchingSettingsCategories("discord"))
+        assertEquals(listOf(SettingsCategory.ACCOUNT),matchingSettingsCategories("last.fm"))
     }
     @Test fun disabledExtensionsAreNotDiscoverableEvenBySearch() {
         assertTrue(matchingSettingsCategories("extension", extensionsEnabled = false).isEmpty())
@@ -15,6 +29,7 @@ class SettingsCategoryTest {
     }
     @Test fun searchesActualSettingNamesIgnoringCase() {
         assertEquals(listOf(SettingsCategory.PLAYBACK),matchingSettingsCategories("  CrossFADE "))
+        assertEquals(listOf(SettingsCategory.PLAYBACK),matchingSettingsCategories("equalizer"))
         assertEquals(listOf(SettingsCategory.STORAGE),matchingSettingsCategories("smart downloads"))
         assertEquals(listOf(SettingsCategory.CUSTOMIZATION),matchingSettingsCategories("double-tap artwork"))
         assertEquals(listOf(SettingsCategory.APPEARANCE),matchingSettingsCategories("lyrics blur"))

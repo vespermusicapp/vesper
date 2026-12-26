@@ -7,4 +7,5 @@
         <exclude domain="sharedpref" path="app_font.xml"/>
         <exclude domain="sharedpref" path="last_playback.xml"/>
         <exclude domain="sharedpref" path="listening_history.xml"/>
+        <exclude domain="sharedpref" path="discord_presence.xml"/>
 </full-backup-content>

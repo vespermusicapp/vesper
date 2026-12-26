@@ -41,6 +41,14 @@ Discover songs through the integrated YouTube Music catalog, enjoy your local mu
 
 Native to Android. Open source by choice. Designed around you.
 
+## Android development verification
+
+Fastlane automates build checks, JVM tests, lint, debug and unsigned release builds, isolated emulator tests and localized screenshots. See [Fastlane configuration](fastlane/README.md) for commands and CI artifacts.
+
+## Android Auto (experimental)
+
+Browse locally available songs, liked songs, recent listening and native playlists on a compatible Android Auto display. Search your local library and control the same Vesper playback session, including play/pause, seek, track navigation, shuffle and repeat. Existing saved copies are used when present; car browsing does not fetch new online streams. Enable device music discovery in Vesper on your phone to include MediaStore music. Dashboard playback is audio-only. Test on a Desktop Head Unit or while safely parked; head-unit compatibility is not yet certified.
+
 ## A player that feels alive
 
 <div align="center">

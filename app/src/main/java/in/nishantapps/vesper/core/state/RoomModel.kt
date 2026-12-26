@@ -2418,6 +2418,10 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     var playbackSpeed by mutableFloatStateOf(prefs.getFloat("audio_speed",1f).coerceIn(.5f,2f)); private set
     var playbackPitch by mutableFloatStateOf(prefs.getFloat("audio_pitch",1f).coerceIn(.75f,1.25f)); private set
     var sleepSeconds by mutableIntStateOf(0); private set
+    internal var sleepTimerMinutes by mutableIntStateOf(30); private set
+    internal fun selectSleepTimerMinutes(minutes:Int) {
+        if(sleepSeconds==0) sleepTimerMinutes=minutes.coerceIn(5,60)
+    }
     private var sleepJob: Job? = null
     private var pendingPlay: Job? = null
     var ready by mutableStateOf(false); private set
@@ -2802,9 +2806,10 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
                 startMusicVideo(record,track,c)
             } else if(!videoModeSelected && record!=null && track?.isRemoteTrack==true && uiVisible && playing && !buffering && ready) {
                 // Audio mode may prewarm remote catalog videos, never private local recordings.
-                musicVideo.prewarm(videoQuery(record,track,c),videoReference(record,track),c.currentPosition)
+                musicVideo.prewarm(videoQuery(record,track,c),videoReference(record,track))
             } else if(!uiVisible || track?.isRemoteTrack!=true || !c.playWhenReady || videoModeSelected) {
-                musicVideo.cancelPrewarm()
+                // Keep a verified next-track deck while Video mode waits for the new audio item.
+                musicVideo.cancelPrewarm(clearLookup=!videoModeSelected)
             }
             // If audio is still starting, look up metadata/streams without competing with it
             // for audio/video decoder resources. The exact reference is verified once ready.
@@ -3033,6 +3038,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         sleepJob?.cancel()
         sleepSeconds=(minutes.coerceIn(0,60))*60
         if(sleepSeconds==0) return
+        sleepTimerMinutes=minutes.coerceIn(1,60)
         val deadline=android.os.SystemClock.elapsedRealtime()+sleepSeconds*1000L
         sleepJob=viewModelScope.launch {
             while(true) {
@@ -3273,13 +3279,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         prefs.edit().putString("local",data.toString()).putStringSet("downloaded_audio",downloadedIds)
             .putString("downloaded_sources",JSONObject(downloadSources).toString()).apply()
     }
-    private fun readLocal():List<Record> = runCatching {
-        val a=JSONArray(prefs.getString("local","[]"))
-        (0 until a.length()).map { i ->
-            val o=a.getJSONObject(i);val id=o.getString("id");val title=o.getString("title");val c=o.getJSONArray("colors")
-            Record(id,title,o.getString("artist"),Source.LOCAL,"Local audio",artUri=o.optString("art").ifBlank { null },tracks=listOf(Track(title,o.getInt("seconds"),o.getString("uri"),id,artist=o.getString("artist"))),colors=(0 until c.length()).map { Color(c.getInt(it)) })
-        }
-    }.getOrDefault(emptyList())
+    private fun readLocal():List<Record> = readStoredLocalRecords(prefs)
     override fun onCleared() {
         stopDeviceIndex(clear=true)
         musicVideo.cancelUpcoming()

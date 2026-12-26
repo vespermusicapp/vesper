@@ -28,6 +28,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import `in`.nishantapps.vesper.ui.components.rememberHapticSliderChange
 import `in`.nishantapps.vesper.ui.components.RecordIcons
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -366,7 +367,8 @@ private fun ExtensionNodeView(node: ExtensionNode, bridge: ScreenBridge, model: 
         }
         "slider" -> {
             var draft by remember(node.event) { mutableStateOf<Float?>(null) }
-            Slider(value=(draft ?: node.value).coerceIn(0f,node.max),onValueChange={draft=it},modifier=mod,
+            Slider(value=(draft ?: node.value).coerceIn(0f,node.max),
+                onValueChange=rememberHapticSliderChange(draft ?: node.value,0f..node.max){draft=it},modifier=mod,
                 enabled=enabled,valueRange=0f..node.max,
                 colors=if(node.color != null) SliderDefaults.colors(thumbColor=tint, activeTrackColor=tint, inactiveTrackColor=tint.copy(alpha=.22f)) else SliderDefaults.colors(),
                 onValueChangeFinished={

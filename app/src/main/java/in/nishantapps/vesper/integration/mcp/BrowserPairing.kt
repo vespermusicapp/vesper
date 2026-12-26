@@ -85,6 +85,23 @@ internal class PairingApi(context: Context) {
         if (credential != null) builder.header("Authorization", "Bearer $credential")
         return client.newCall(builder.build()).execute().use { it.code == 204 }
     }
+    // Gateway must only issue credentials for previously authorized installation keys.
+    // A new key is not proof of authorization; unknown installations must pair normally.
+    fun authenticateDevice(): String? {
+        val challenge = client.newCall(Request.Builder()
+            .url("$PAIRING_ORIGIN/connect/device/challenge")
+            .post("{}".toRequestBody("application/json".toMediaType())).build()).execute().use {
+            if (!it.isSuccessful) return null
+            JSONObject(it.body.string()).optString("challenge").takeIf(pairingToken::matches)
+        } ?: return null
+        val proof = identity.proof(challenge)
+        return client.newCall(Request.Builder().url("$PAIRING_ORIGIN/connect/device/authenticate")
+            .post(proof.toString().toRequestBody("application/json".toMediaType())).build()).execute().use {
+            if (!it.isSuccessful) null
+            else JSONObject(it.body.string()).optString("credential").takeIf(deviceCredentialPattern::matches)
+        }
+    }
+
     fun validate(challenge: String): Boolean =
         request("validate", JSONObject().put("challenge", challenge))
     fun enroll(challenge: String): String? {

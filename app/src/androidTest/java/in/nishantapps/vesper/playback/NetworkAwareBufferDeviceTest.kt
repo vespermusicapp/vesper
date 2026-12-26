@@ -55,6 +55,10 @@ class NetworkAwareBufferDeviceTest {
             assertFalse(c.shouldContinueLoading(params(remote,45_000)))
             assertTrue(c.shouldContinueLoading(params(remote,29_000)))
             network=network.copy(measuredBps=15_000_000)
+            assertTrue(c.shouldContinueLoading(params(remote,30_000)))
+            clock+=2_999
+            assertTrue(c.shouldContinueLoading(params(remote,30_000)))
+            clock+=1
             assertFalse(c.shouldContinueLoading(params(remote,30_000)))
             assertSame(allocator,c.allocator)
         }finally{c.onReleased(id)}
@@ -69,6 +73,9 @@ class NetworkAwareBufferDeviceTest {
             network=network.copy(measuredBps=10_000_000)
             c.shouldContinueLoading(params(remote,1_000))
             assertFalse(c.shouldContinuePreloading(next.timeline,next.mediaPeriodId,0))
+            c.shouldContinueLoading(params(remote,30_000))
+            assertFalse(c.shouldContinuePreloading(next.timeline,next.mediaPeriodId,0))
+            clock+=3_000
             c.shouldContinueLoading(params(remote,30_000))
             assertTrue(c.shouldContinuePreloading(next.timeline,next.mediaPeriodId,9_000_000))
             assertFalse(c.shouldContinuePreloading(next.timeline,next.mediaPeriodId,10_000_000))

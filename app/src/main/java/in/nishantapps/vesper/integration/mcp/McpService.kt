@@ -77,6 +77,9 @@ class McpService : Service() {
     }
 
     internal suspend fun execute(tool: String, args: JSONObject): String {
+        if (`in`.nishantapps.vesper.core.model.FeatureFlags.EXTENSIONS && "__" in tool && vesper.mcp.McpExtensionRegistry.isRegistered(tool)) {
+            return vesper.mcp.McpExtensionRegistry.execute(tool, args)
+        }
         if (tool !in playbackTools) {
             val library = connection.libraryTools ?: throw McpToolError("Open Vesper to use library and queue editing tools.", "library_unavailable")
             return library.execute(tool, args)

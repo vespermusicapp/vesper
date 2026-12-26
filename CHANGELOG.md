@@ -4,6 +4,11 @@ Notable user-facing changes to Vesper are recorded here. Versions follow the app
 
 ## [Unreleased]
 
+## [0.2.5.1] — 2026-12-24
+
+### Verification
+- Pinned Fastlane builds, release metadata validation, APK identity/signature checks and SHA-256 checksums. CI runs isolated Android instrumentation on API 29 and 35, including real MediaBrowser behavior, and captures localized Library, Search and Settings screenshots from the app.
+
 ### Account
 - Redesigned the existing YouTube Music connection as a dedicated native screen with provider origin, loading progress and contextual actions. Retains the original session verification and explicit account confirmation.
 
@@ -22,6 +27,8 @@ Notable user-facing changes to Vesper are recorded here. Versions follow the app
 - Added selectable portable JSON backup and previewable merge restore for supported preferences, native playlists, liked songs and optional song history. Account credentials, cached audio and local file paths are excluded.
 
 ### Playback
+- Added Android Auto media browser support for locally available songs, saved copies, liked songs, recent listening, playlists and local search. Reuses the existing playback session and queue; car controllers cannot supply arbitrary media URLs. Dashboard stays audio-only.
+- Prioritize foreground video preparation over speculative audio quality upgrades and queue buffering. Audio-only lookahead is metadata-only; reuse verified landmarks, bound silent fingerprint decoders, and mount the provisional video surface before preparing. Keep the current audio audible if the visible video cannot render a frame. Add a short dwell for adaptive buffer/preload targets and detailed deck-stage diagnostics.
 - Improve music-video matching using title, artist channel, duration, official-video metadata, artwork and independent audio fingerprint verification. Parallel candidate checks and reused fingerprints reduce startup work.
 - Preserve video-mode intent across navigation and background/foreground handoffs. Prepare the next video's candidate and a bounded startup buffer when possible, start at an adaptive resolution, and upgrade toward Full HD after a stable start. Keep audio playing while the video prepares and blend the handoff.
 - Added music videos: the player's video button finds the matching YouTube video for the current song, remembers it, and switches between song and video. Leaving the app continues as audio. Video playback prioritizes Full HD when supported, falls back to adaptive quality on stalls, and uses a lower resolution under metered Data Saver. The landscape player has transparent lyrics, fit/fill controls, pinch zoom, two-finger panning, and a live ambient glow in unused space.

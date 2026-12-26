@@ -1,6 +1,6 @@
 package `in`.nishantapps.vesper.ui.components
 
-import `in`.nishantapps.vesper.ui.theme.*
+import `in`.nishantapps.vesper.ui.adaptive.adaptiveFocusOutline
 
 import android.os.Build
 import androidx.annotation.RequiresApi
@@ -30,8 +30,9 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 
 /**
- * A switch with a resting solid thumb and a momentary, expanded optical lens.
- * Pressing changes the material; checked state changes only on tap or drag release.
+ * Compact Vesper glass toggle: a translucent track, quiet specular highlights
+ * and a light-refracting-looking thumb. The resting indicator and tap/drag
+ * semantics remain clear without allocating a runtime shader on every drag frame.
  */
 @Composable
 internal fun LiquidGlassSwitch(checked:Boolean,onCheckedChange:(Boolean)->Unit,modifier:Modifier=Modifier) {
@@ -39,33 +40,36 @@ internal fun LiquidGlassSwitch(checked:Boolean,onCheckedChange:(Boolean)->Unit,m
     val pressed by interaction.collectIsPressedAsState()
     val dragged by interaction.collectIsDraggedAsState()
     val active by animateFloatAsState(if(pressed || dragged)1f else 0f,
-        spring(dampingRatio=.80f,stiffness=Spring.StiffnessMedium),label="switch glass expansion")
+        spring(dampingRatio=.83f,stiffness=Spring.StiffnessMedium),label="switch glass press")
     val expansion=active.coerceIn(0f,1f)
     val rtl=LocalLayoutDirection.current==LayoutDirection.Rtl
     val target=if(checked xor rtl)1f else 0f
     val density=LocalDensity.current
-    val travel=with(density){24.dp.toPx()}
+    val travel=with(density){26.dp.toPx()}
     var dragging by remember { mutableStateOf(false) }
     var dragPosition by remember { mutableFloatStateOf(target) }
-    // A release settles from the actual finger position, not the old checked position.
     LaunchedEffect(target,dragging) {
         if(!dragging) animate(dragPosition,target,
-            animationSpec=spring(dampingRatio=.85f,stiffness=Spring.StiffnessMediumLow)) { value,_ ->
+            animationSpec=spring(dampingRatio=.82f,stiffness=Spring.StiffnessMediumLow)) { value,_ ->
             if(!dragging) dragPosition=value.coerceIn(0f,1f)
         }
     }
-    val position=dragPosition
     val accent=Accent
-    val trackColor by animateColorAsState(if(checked)artworkTrackColor(accent) else Color(0xff464149),tween(220),label="switch track")
-    val thumbColor=artworkThumbColor(accent)
+    val selected by animateFloatAsState(if(checked)1f else 0f,tween(200),label="switch selection")
+    val amount=selected.coerceIn(0f,1f)
+    val trackColor by animateColorAsState(if(checked)accent.copy(alpha=.25f) else Ink.copy(alpha=.075f),
+        tween(200),label="switch track tint")
+    val thumbColor by animateColorAsState(if(checked)lerp(accent,Ink,.37f) else lerp(Ink,Night,.24f),
+        tween(200),label="switch thumb tint")
     val currentChecked by rememberUpdatedState(checked)
     val currentChange by rememberUpdatedState(onCheckedChange)
     val currentRtl by rememberUpdatedState(rtl)
     val dragState=rememberDraggableState { delta ->
         dragPosition=(dragPosition+delta/travel).coerceIn(0f,1f)
     }
-    // Keep an accessible switch role and keyboard/tap handling, with horizontal dragging.
-    Box(modifier.size(width=82.dp,height=48.dp)
+    // 68 x 48 dp hit area despite a narrower visible track.
+    Box(modifier.size(width=68.dp,height=48.dp)
+        .adaptiveFocusOutline(26)
         .toggleable(value=checked,interactionSource=interaction,indication=null,
             role=Role.Switch,onValueChange=onCheckedChange)
         .draggable(state=dragState,orientation=Orientation.Horizontal,interactionSource=interaction,
@@ -75,54 +79,57 @@ internal fun LiquidGlassSwitch(checked:Boolean,onCheckedChange:(Boolean)->Unit,m
                 if(next!=currentChecked)currentChange(next)
                 dragging=false
             }),contentAlignment=Alignment.Center) {
-        val lensWidth=32.dp+14.dp*expansion
-        val lensHeight=24.dp+12.dp*expansion
-        val centerX=29.dp+24.dp*position
-        // The source layer contains the track only. AGSL samples this actual layer;
-        // the transparent region beyond the track remains transparent.
-        val opticalEffect=rememberSwitchLens(centerX.value,lensWidth.value,lensHeight.value,expansion)
-        Canvas(Modifier.fillMaxSize().graphicsLayer { renderEffect=opticalEffect }) {
-            val w=60.dp.toPx(); val h=28.dp.toPx()
-            val origin=Offset((size.width-w)/2,(size.height-h)/2)
-            drawRoundRect(Brush.verticalGradient(
-                listOf(lerp(trackColor,Color.White,.06f),trackColor,lerp(trackColor,Color.Black,.09f)),
-                startY=origin.y,endY=origin.y+h),
-                origin,Size(w,h),CornerRadius(h/2))
-            drawRoundRect(Color.White.copy(alpha=.12f),origin,Size(w,h),CornerRadius(h/2),
-                style=Stroke(.65.dp.toPx()))
-        }
         Canvas(Modifier.fillMaxSize()) {
-            val w=lensWidth.toPx(); val h=lensHeight.toPx()
-            val x=centerX.toPx(); val y=size.height/2f
-            val start=Offset(x-w/2,y-h/2)
-            val dimensions=Size(w,h)
+            val trackW=56.dp.toPx()
+            val trackH=28.dp.toPx()
+            val origin=Offset((size.width-trackW)/2,(size.height-trackH)/2)
+            val dims=Size(trackW,trackH)
+            val corner=CornerRadius(trackH/2)
+            // Dark glass underlayer makes the switch legible on moving album backgrounds.
+            drawRoundRect(Night.copy(alpha=.36f),origin,dims,corner)
+            drawRoundRect(Brush.verticalGradient(listOf(
+                lerp(trackColor,Color.White.copy(alpha=.17f),.29f),
+                trackColor,lerp(trackColor,Color.Black.copy(alpha=.20f),.22f)),
+                startY=origin.y,endY=origin.y+trackH),origin,dims,corner)
+            drawRoundRect(Brush.linearGradient(listOf(
+                Color.White.copy(alpha=.42f),accent.copy(alpha=.14f+.20f*amount),
+                Color.White.copy(alpha=.09f)),start=origin,end=origin+Offset(trackW,trackH)),
+                origin,dims,corner,style=Stroke(.85.dp.toPx()))
+            val inner=1.6.dp.toPx()
+            drawRoundRect(Color.White.copy(alpha=.065f),origin+Offset(inner,inner),
+                Size(trackW-inner*2,trackH-inner*2),CornerRadius(trackH/2-inner),
+                style=Stroke(.7.dp.toPx()))
+
+            val w=(22f+5f*expansion).dp.toPx()
+            val h=(22f+2f*expansion).dp.toPx()
+            val x=size.width/2+(dragPosition-.5f)*travel
+            val y=size.height/2
+            val thumb=Offset(x-w/2,y-h/2)
+            val thumbSize=Size(w,h)
             val radius=CornerRadius(h/2)
-            val rest=1f-expansion
-            if(rest>.001f) {
-                drawRoundRect(Color.Black.copy(alpha=.16f*rest),
-                    start+Offset(0f,1.dp.toPx()),dimensions,radius)
-                drawRoundRect(Brush.verticalGradient(listOf(lerp(thumbColor,Color.White,.12f),thumbColor),
-                    startY=start.y,endY=start.y+h),start,dimensions,radius,alpha=rest)
-            }
-            if(expansion>.001f) {
-                // A transparent lens tint, not a solid thumb. The track shines through it.
-                drawRoundRect(Brush.verticalGradient(listOf(
-                    Color.White.copy(alpha=.16f),Color.White.copy(alpha=.025f),
-                    Color.Black.copy(alpha=.09f)),startY=start.y,endY=start.y+h),
-                    start,dimensions,radius,alpha=expansion)
-                val rim=Brush.linearGradient(
-                    0f to Color.White.copy(alpha=.92f),
-                    .34f to Color.White.copy(alpha=.23f),
-                    .58f to Color.White.copy(alpha=.13f),
-                    1f to Color.White.copy(alpha=.72f),
-                    start=Offset(start.x,start.y),end=Offset(start.x+w,start.y+h))
-                drawRoundRect(rim,start,dimensions,radius,alpha=expansion,
-                    style=Stroke(1.dp.toPx()))
-                val inset=1.5.dp.toPx()
-                drawRoundRect(Brush.verticalGradient(listOf(Color.White.copy(alpha=.30f),Color.Transparent,Color.White.copy(alpha=.17f)),
-                    startY=start.y,endY=start.y+h),
-                    start+Offset(inset,inset),Size(w-2*inset,h-2*inset),CornerRadius(h/2-inset),
-                    alpha=expansion,style=Stroke(.65.dp.toPx()))
+            drawRoundRect(Color.Black.copy(alpha=.32f),thumb+Offset(0f,1.6.dp.toPx()),thumbSize,radius)
+            drawRoundRect(Brush.verticalGradient(listOf(
+                lerp(thumbColor,Color.White,.64f),thumbColor,lerp(thumbColor,Night,.13f)),
+                startY=thumb.y,endY=thumb.y+h),thumb,thumbSize,radius)
+            drawRoundRect(Brush.linearGradient(listOf(
+                Color.White.copy(alpha=.94f),Color.White.copy(alpha=.28f),
+                lerp(accent,Color.White,.35f).copy(alpha=.65f)),
+                start=thumb,end=thumb+Offset(w,h)),thumb,thumbSize,radius,style=Stroke(.85.dp.toPx()))
+            val shine=2.dp.toPx()
+            drawRoundRect(Brush.verticalGradient(listOf(Color.White.copy(alpha=.42f),
+                Color.Transparent,Color.Transparent),startY=thumb.y+shine,endY=thumb.y+h-shine),
+                thumb+Offset(shine,shine),Size(w-shine*2,h-shine*2),CornerRadius(h/2-shine),
+                style=Stroke(.7.dp.toPx()))
+
+            // Check and dash encode the state independently of the artwork hue.
+            val sw=1.7.dp.toPx()
+            val glyph=Night.copy(alpha=.82f)
+            if(amount<.999f)drawLine(glyph.copy(alpha=.55f*(1f-amount)),
+                Offset(x-3.dp.toPx(),y),Offset(x+3.dp.toPx(),y),sw,StrokeCap.Round)
+            if(amount>.001f) {
+                val mark=glyph.copy(alpha=.85f*amount)
+                drawLine(mark,Offset(x-4.dp.toPx(),y-.1.dp.toPx()),Offset(x-1.dp.toPx(),y+3.dp.toPx()),sw,StrokeCap.Round)
+                drawLine(mark,Offset(x-1.dp.toPx(),y+3.dp.toPx()),Offset(x+4.3.dp.toPx(),y-3.dp.toPx()),sw,StrokeCap.Round)
             }
         }
     }

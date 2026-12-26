@@ -1,0 +1,3 @@
+Android Auto: browse local music, saved copies, favorites, recent listening and playlists from your car display.
+Improved audio/video transitions, buffering, and MCP setup.
+Added isolated device verification and automated screenshot tooling.

@@ -294,10 +294,10 @@ private fun SearchHeading(label:String) {
 
 @Composable
 internal fun SearchFilterChip(label:String,active:Boolean,onClick:()->Unit) {
-    Row(Modifier.height(40.dp).glass(20,if(active)1.55f else .65f)
+    Row(Modifier.height(40.dp).clip(RoundedCornerShape(20.dp)).background(Accent.copy(alpha=if(active).17f else 0f))
         .clickable(role=Role.Tab,onClick=onClick).semantics { selected=active }.padding(horizontal=15.dp),
         verticalAlignment=Alignment.CenterVertically) {
-        Text(uiText(label),color=if(active)Accent else Ink,fontWeight=if(active)FontWeight.SemiBold else FontWeight.Normal,
+        Text(uiText(label),color=if(active)Accent else Muted,fontWeight=if(active)FontWeight.SemiBold else FontWeight.Normal,
             fontSize=13.sp,maxLines=1)
     }
 }

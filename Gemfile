@@ -1,3 +1,4 @@
 source "https://rubygems.org"
 
-gem "fastlane", "~> 2.0"
+ruby ">= 3.3", "< 4.0"
+gem "fastlane", "2.243.0"

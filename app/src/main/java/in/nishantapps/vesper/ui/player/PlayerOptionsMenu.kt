@@ -53,6 +53,8 @@ internal fun PlayerOptionsMenu(m:RoomModel,record:Record?,onOpen:(String)->Unit,
             PlayerOptionRow(RecordIcons.Album,stringResource(R.string.ui_player_layout),m.playerLayout.label){onOpen("Player layout")}
             PlayerOptionDivider()
             PlayerOptionRow(RecordIcons.Lyrics,stringResource(R.string.ui_lyrics_appearance),stringResource(R.string.ui_font_size_highlight)){onOpen("Lyrics appearance")}
+            PlayerOptionDivider()
+            PlayerOptionRow(RecordIcons.Cast,"Cast","Speakers, TVs & audio output"){onOpen("Cast")}
             if (BuildConfig.DEBUG) {
                 val imported by DebugHapticTracks.track.collectAsState()
                 val recording by DebugHapticRecording.active.collectAsState()

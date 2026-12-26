@@ -48,6 +48,7 @@ import `in`.nishantapps.vesper.playback.PlaybackOrigin
 import `in`.nishantapps.vesper.playback.PlaybackQualitySelection
 import `in`.nishantapps.vesper.playback.StreamChoice
 import `in`.nishantapps.vesper.playback.StreamOption
+import `in`.nishantapps.vesper.ui.components.rememberHapticSliderChange
 import `in`.nishantapps.vesper.ui.components.Cover
 import `in`.nishantapps.vesper.ui.components.RecordIcons
 import `in`.nishantapps.vesper.core.model.SongMenuTarget
@@ -321,7 +322,7 @@ private fun UiPackNode(node: UiNode, scope: UiScope, row: UiRow?, placement: Mod
             }
         }
         is UiNode.Seek -> scope.playback?.let {
-            if (node.arc) PackSeekArc(it) else Slider(value = it.progress, onValueChange = it.seek, enabled = it.canSeek)
+            if (node.arc) PackSeekArc(it) else Slider(value = it.progress, onValueChange = rememberHapticSliderChange(it.progress,onValueChange=it.seek), enabled = it.canSeek)
         }
         is UiNode.Artwork -> {
             val artwork = if (node.player) scope.playback?.artwork else row?.artwork
@@ -398,7 +399,7 @@ private fun UiPackButton(node: UiNode.Button, scope: UiScope, row: UiRow?) {
 
 @Composable
 private fun PackSeekArc(playback: UiPlayback) {
-    val onSeek by rememberUpdatedState(playback.seek)
+    val onSeek=rememberHapticSliderChange(playback.progress,onValueChange=playback.seek)
     val modifier = if (!playback.canSeek) Modifier else Modifier
         .pointerInput(Unit) {
             detectTapGestures { onSeek((it.x / size.width).coerceIn(0f, 1f)) }

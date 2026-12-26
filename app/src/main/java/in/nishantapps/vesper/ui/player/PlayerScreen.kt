@@ -72,6 +72,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -126,7 +127,9 @@ internal fun PlayerScreen(m:RoomModel,more:(String)->Unit,artHandoff:Modifier=Mo
     var ringDraft by remember(track.id){mutableStateOf<Float?>(null)}
     var ringRotation by remember(track.id){mutableFloatStateOf(0f)}
     var ringStartRotation by remember(track.id){mutableFloatStateOf(0f)}
+    val ringHaptics=rememberSliderHapticTick()
     val previewRing:(Float)->Unit={ value ->
+        ringHaptics(ringDraft ?: smoothState.value,value,0f..1f,0)
         if(ringDraft==null)ringStartRotation=ringRotation
         ringRotation+=vinylSeekDelta(ringDraft ?: smoothState.value,value)
         ringDraft=value
@@ -219,6 +222,19 @@ internal fun PlayerScreen(m:RoomModel,more:(String)->Unit,artHandoff:Modifier=Mo
                     if(embedded && !m.videoModeSelected)m.showPlayer()
                     m.toggleMusicVideo(displayedLyrics=lyricsMode || immersive)
                 }
+                val castContext = LocalContext.current
+                val castController = remember(castContext) { `in`.nishantapps.vesper.playback.CastOutputController(castContext.applicationContext) }
+                DisposableEffect(castController) {
+                    castController.start()
+                    onDispose { castController.stop() }
+                }
+                val activeCast by castController.activeRoute.collectAsState()
+                PlayerAction(
+                    if (activeCast != null) RecordIcons.CastConnected else RecordIcons.Cast,
+                    if (activeCast != null) "Casting to ${activeCast!!.name}" else "Cast",
+                    selected = activeCast != null,
+                    size = if (embedded) 40 else 48
+                ) { more("Cast") }
                 if(embedded)PlayerAction(RecordIcons.Album,stringResource(R.string.ui_open_full_player),size=40,onClick=m::showPlayer)
                 PlayerAction(RecordIcons.More,stringResource(R.string.ui_song_options),size=if(embedded)40 else 48) { m.openSongMenu(record,track) }
             }
