@@ -4,6 +4,8 @@
 #include <string>
 #include <cstdint>
 #include <chrono>
+#include <algorithm>
+#include <cctype>
 #define DISCORDPP_IMPLEMENTATION
 #include "discordpp.h"
 
@@ -12,6 +14,14 @@ constexpr char logTag[] = "VesperDiscord";
 void logEvent(const char* stage) {
     __android_log_print(ANDROID_LOG_INFO, logTag, "%s", stage);
 }
+// Android playback estimates are in milliseconds; ActivityTimestamps expects Unix seconds.
+constexpr uint64_t unixSeconds(jlong millis) {
+    return millis > 0 ? static_cast<uint64_t>(millis / 1000) : 0;
+}
+static_assert(unixSeconds(1798266689402LL) == 1798266689ULL);
+static_assert(unixSeconds(-1) == 0);
+static_assert(unixSeconds(0) == 0);
+
 void logResult(const char* stage, const discordpp::ClientResult& result) {
     const auto type = result.Type();
     const bool http = type == discordpp::ErrorType::HTTPError;
@@ -21,6 +31,23 @@ void logResult(const char* stage, const discordpp::ClientResult& result) {
         result.Successful(), static_cast<int>(type),
         http ? static_cast<int>(result.Status()) : 0,
         http ? result.ErrorCode() : 0, result.Retryable());
+    if (type == discordpp::ErrorType::ValidationError) {
+        // Inspect locally, emitting only an allowlisted category, never the SDK message.
+        auto message = result.Error();
+        std::transform(message.begin(), message.end(), message.begin(),
+            [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        const auto has = [&message](const char* term) { return message.find(term) != std::string::npos; };
+        const char* reason = "other";
+        if (has("timestamp") || has("unix") || has("start time") || has("end time")) reason = "timestamps";
+        else if (has("activity type") || has("activitytype") || has("listening")) reason = "activity_type";
+        else if (has("asset") || has("image")) reason = "assets";
+        else if (has("details")) reason = "details";
+        else if (has("state")) reason = "state";
+        else if (has("permission") || has("scope")) reason = "permission";
+        else if (has("name")) reason = "name";
+        else if (has("length") || has("characters")) reason = "length";
+        __android_log_print(ANDROID_LOG_WARN, logTag, "%s validation_category=%s", stage, reason);
+    }
 }
 std::unique_ptr<discordpp::Client> client;
 int resultStatus = 0;
@@ -109,14 +136,15 @@ Java_in_nishantapps_vesper_integration_discord_DiscordNative_nativePublish(JNIEn
         discordpp::Activity activity;
         activity.SetType(discordpp::ActivityTypes::Listening);
         activity.SetDetails(utf8(env, title));
-        activity.SetState(utf8(env, artist));
-        discordpp::ActivityAssets assets;
-        assets.SetLargeImage("vesper");
-        activity.SetAssets(assets);
-        if (start > 0 && end > start) {
+        const auto artistName = utf8(env, artist);
+        if (!artistName.empty()) activity.SetState(artistName);
+        // Use Discord's default application art until the optional asset is verified.
+        const auto startSeconds = unixSeconds(start);
+        const auto endSeconds = unixSeconds(end);
+        if (startSeconds > 0 && endSeconds > startSeconds) {
             discordpp::ActivityTimestamps timestamps;
-            timestamps.SetStart(static_cast<uint64_t>(start));
-            timestamps.SetEnd(static_cast<uint64_t>(end));
+            timestamps.SetStart(startSeconds);
+            timestamps.SetEnd(endSeconds);
             activity.SetTimestamps(timestamps);
         }
         const auto request = ++generation;

@@ -27,7 +27,8 @@ References:
 After obtaining approval for this use case, enable Social SDK for the Vesper
 application in the Discord Developer Portal, obtain the official Android AAR
 from Downloads (1.10 or newer, supported version), and keep it outside Git.
-Upload a static Vesper application art asset with key `vesper`.
+The current validation test uses the application’s default artwork; a custom
+asset can be reintroduced after presence publishing is verified.
 In OAuth2, register `discord-YOUR_VESPER_APPLICATION_ID:/authorize/callback`
 and enable Public Client for local evaluation only. The SDK creates the PKCE
 verifier and opens Discord or an external browser. The only requested scopes
@@ -94,3 +95,9 @@ callbacks report only numeric result type, HTTP status, API error code and retry
 flag; no SDK response body, callback URL, authorization code, token, verifier,
 or track title/artist is logged by Vesper. The SDK's native verbose logging is
 not enabled.
+
+Media3 playback positions use milliseconds. The JNI bridge converts the
+calculated wall-clock timestamps to Unix seconds for ActivityTimestamps,
+omits an empty artist, and omits optional unverified artwork. Validation
+errors are classified using a fixed category list without logging the SDK
+message or payload.
