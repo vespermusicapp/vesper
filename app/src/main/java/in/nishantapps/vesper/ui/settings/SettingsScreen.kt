@@ -290,7 +290,16 @@ internal fun SettingsScreen(
             val discord = `in`.nishantapps.vesper.integration.discord.DiscordNative
             val status by discord.status.collectAsState()
             val delivery by discord.delivery.collectAsState()
-            var enabled by remember { mutableStateOf(prefs.getBoolean(key, false)) }
+            val username by discord.username.collectAsState()
+            val saved by discord.saved.collectAsState()
+            var enabled by remember(prefs) { mutableStateOf(prefs.getBoolean(key, false)) }
+            DisposableEffect(prefs) {
+                val listener=android.content.SharedPreferences.OnSharedPreferenceChangeListener { _,name ->
+                    if(name==key || name==null) enabled=prefs.getBoolean(key,false)
+                }
+                prefs.registerOnSharedPreferenceChangeListener(listener)
+                onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+            }
             val connectionLabel = stringResource(if(!online) R.string.ui_discord_offline else when (status) {
                 1 -> R.string.ui_discord_authorizing
                 2 -> R.string.ui_discord_connecting
@@ -300,12 +309,12 @@ internal fun SettingsScreen(
             })
             IntegrationProviderRow(R.drawable.ic_integration_discord, androidx.compose.ui.graphics.Color(0xff5865f2),
                 stringResource(R.string.ui_discord_presence_title), stringResource(R.string.ui_discord_presence_subtitle),
-                connectionLabel, online && status==3, onClick=null)
+                if(online && status==3 && username.isNotBlank()) "@$username" else connectionLabel, online && status==3, onClick=null)
             if(online) SettingsGroup(stringResource(R.string.ui_discord_presence_preview)) {
                 DiscordPresencePreview(m)
             } else Text(stringResource(R.string.ui_discord_offline_description),Modifier.padding(horizontal=4.dp),
                 color=Muted,fontSize=14.sp,lineHeight=20.sp)
-            if(online || status in 1..3 || enabled) SettingsGroup(stringResource(R.string.ui_connected_services)) {
+            if(online || status in 1..3 || enabled || saved) SettingsGroup(stringResource(R.string.ui_connected_services)) {
                 /* Connection actions intentionally require a tap; the preview never shares activity. */
                 if (online && (status == 0 || status == 4)) {
                     SettingsLink(stringResource(R.string.ui_discord_connect), stringResource(R.string.ui_discord_presence_requirement)) {
@@ -313,14 +322,15 @@ internal fun SettingsScreen(
                         enabled = false
                         discord.connect()
                     }
-                } else if(status in 1..3 || enabled) {
+                }
+                if(status in 1..3 || enabled || saved) {
                     SettingsLink(stringResource(R.string.ui_discord_disconnect), stringResource(R.string.ui_discord_disconnect_description)) {
                         prefs.edit().putBoolean(key, false).apply()
                         enabled = false
                         discord.disconnect()
                     }
                 }
-                if (status == 3 && (online || enabled)) {
+                if ((status == 3 && online) || enabled) {
                     SettingsToggle(stringResource(R.string.ui_discord_presence_enable),
                         stringResource(R.string.ui_discord_presence_privacy), enabled) { value ->
                         prefs.edit().putBoolean(key, value).apply()

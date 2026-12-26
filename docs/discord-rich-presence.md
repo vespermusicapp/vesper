@@ -56,9 +56,11 @@ Both properties are required. The build is intentionally restricted to local
 debug with arm64-v8a/x86_64; check the official AAR supports both or adjust the
 ABI filters to its documented distribution. Do not upload the resulting APK
 or AAR before the distribution question is resolved. No client secret or manually supplied Discord token is needed. OAuth access
-tokens are passed directly to the SDK in memory; the refresh token is discarded.
-The app does not persist or log tokens and requires reauthorization after
-process restart or token expiration. Disconnect ends the local session; users
+tokens are passed directly to the SDK in memory; the rotated application-scoped
+refresh credential is encrypted with Android Keystore AES-GCM in non-backed-up
+app storage. Vesper attempts restoration on app launch and retries transient
+connection failures with bounded backoff. Rejected credentials require explicit
+reauthorization. Disconnect deletes the saved credential and ends the local session; users
 can revoke the grant from Discord Authorized Apps. Verify the merged debug manifest:
 the SDK must not add voice, microphone, contacts, camera or unrelated permissions.
 

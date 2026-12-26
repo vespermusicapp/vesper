@@ -3,6 +3,8 @@ package `in`.nishantapps.vesper.integration.discord
 import android.app.Activity
 import android.content.Context
 import android.content.SharedPreferences
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -28,7 +30,27 @@ internal object DiscordNative {
     private var initialized = false
     private var initializedActivity = WeakReference<Activity>(null)
 
-    fun attach(activity: Activity) { this.activity = WeakReference(activity) }
+    private var appContext: Context? = null
+    private var sessionStore: DiscordSessionStore? = null
+    private var retryDelay = 15_000L
+    private var restorationAttempted = false
+    private val retry = Runnable { restore() }
+    private val _username = MutableStateFlow("")
+    val username = _username.asStateFlow()
+    private val _saved = MutableStateFlow(false)
+    val saved = _saved.asStateFlow()
+
+    fun attach(activity: Activity) {
+        this.activity = WeakReference(activity)
+        if (!BuildConfig.DISCORD_PRESENCE_AVAILABLE) return
+        appContext = activity.applicationContext
+        if (sessionStore == null) sessionStore = DiscordSessionStore(activity.applicationContext)
+        if (!restorationAttempted) {
+            restorationAttempted = true
+            _saved.value = sessionStore?.exists() == true
+            if (_saved.value) handler.postDelayed(retry,1500)
+        }
+    }
     fun detach(activity: Activity) {
         if (this.activity.get() === activity) this.activity.clear()
     }
@@ -44,14 +66,35 @@ internal object DiscordNative {
             if (!_status.value.let { it in 1..3 }) return
             val result = safely(-1) { nativePump() }
             val next = safely(4) { nativeAuthStatus() }
+            safely<ByteArray?>(null) { nativeTakeRefreshToken() }?.let { token ->
+                try {
+                    _saved.value = sessionStore?.write(token) == true
+                    if (!_saved.value) {
+                        sessionStore?.clear()
+                        Log.w(TAG, "oauth_secure_storage_failed")
+                    }
+                } finally { token.fill(0) }
+            }
             if (result != 0) _delivery.value = result
             if (next != _status.value) Log.i(TAG, "auth_state=$next")
-            if (next == 4 || (next != 3 && SystemClock.elapsedRealtime() >= deadline)) {
-                Log.w(TAG, if (next == 4) "auth_session_failed" else "auth_session_timeout")
+            if (next == 5) {
+                Log.w(TAG, "oauth_reauthorization_required")
+                clearSaved()
+                appContext?.let { DiscordPresencePreferences.get(it).edit().putBoolean(DiscordPresencePreferences.KEY,false).apply() }
                 stop(4)
                 return
             }
-            if (next == 3) deadline = SystemClock.elapsedRealtime() + 120_000
+            if (next == 4 || (next != 3 && SystemClock.elapsedRealtime() >= deadline)) {
+                Log.w(TAG, if (next == 4) "auth_session_failed" else "auth_session_timeout")
+                stop(4)
+                if (sessionStore?.exists() == true) scheduleRetry()
+                return
+            }
+            if (next == 3) {
+                deadline = SystemClock.elapsedRealtime() + 120_000
+                retryDelay = 15_000L
+                if (_username.value.isEmpty()) _username.value = safely<ByteArray?>(null) { nativeUsername() }?.toString(Charsets.UTF_8).orEmpty()
+            }
             _status.value = next
             handler.postDelayed(this, 250)
         }
@@ -59,20 +102,50 @@ internal object DiscordNative {
 
     fun connect() {
         stop()
+        clearSaved()
+        retryDelay = 15_000L
         Log.i(TAG, "connect_requested")
         _status.value = 1
         deadline = SystemClock.elapsedRealtime() + 180_000
-        if (start()) handler.post(callbacks) else { Log.w(TAG, "sdk_init_failed"); stop(4) }
+        if (start(null)) handler.post(callbacks) else { Log.w(TAG, "sdk_init_failed"); stop(4) }
     }
-    fun disconnect() { Log.i(TAG, "disconnect_requested"); stop() }
+    fun disconnect() {
+        Log.i(TAG, "disconnect_requested")
+        stop()
+        clearSaved()
+        appContext?.let { DiscordPresencePreferences.get(it).edit().putBoolean(DiscordPresencePreferences.KEY,false).apply() }
+    }
+    private fun clearSaved() { sessionStore?.clear(); _saved.value = false }
     private fun stop(status: Int = 0) {
         handler.removeCallbacks(callbacks)
+        handler.removeCallbacks(retry)
         if (loaded) safely(false) { nativeClose(); true }
         _delivery.value = 0
+        _username.value = ""
         _status.value = status
     }
-
-    private fun start(): Boolean {
+    private fun online(): Boolean = runCatching {
+        val cm = appContext?.getSystemService(ConnectivityManager::class.java) ?: return false
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+        caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }.getOrDefault(false)
+    private fun scheduleRetry() {
+        handler.removeCallbacks(retry)
+        handler.postDelayed(retry,retryDelay)
+        retryDelay = (retryDelay * 2).coerceAtMost(120_000L)
+    }
+    private fun restore() {
+        if (_status.value in 1..3 || sessionStore?.exists() != true) return
+        if (!online()) { scheduleRetry(); return }
+        val token = sessionStore?.read()
+        if (token == null) { clearSaved(); appContext?.let { DiscordPresencePreferences.get(it).edit().putBoolean(DiscordPresencePreferences.KEY,false).apply() }; stop(4); return }
+        Log.i(TAG, "oauth_restore_start")
+        _status.value = 2
+        deadline = SystemClock.elapsedRealtime() + 90_000
+        val started = try { start(token) } finally { token.fill(0) }
+        if (started) handler.post(callbacks) else { stop(4); scheduleRetry() }
+    }
+    private fun start(refresh: ByteArray?): Boolean {
         if (!BuildConfig.DISCORD_PRESENCE_AVAILABLE) { Log.w(TAG, "sdk_not_available"); return false }
         val current = activity.get()?.takeUnless { it.isDestroyed || it.isFinishing }
         if (current == null && !initialized) { Log.w(TAG, "sdk_missing_activity"); return false }
@@ -89,7 +162,7 @@ internal object DiscordNative {
                 initialized = true
                 Log.i(TAG, "sdk_engine_activity_initialized")
             }
-            nativeStart(BuildConfig.DISCORD_APPLICATION_ID)
+            nativeStart(BuildConfig.DISCORD_APPLICATION_ID, refresh)
         }
     }
     fun safelyClear() {
@@ -111,7 +184,9 @@ internal object DiscordNative {
         Log.w(TAG, "sdk_bridge_linkage_error type=${error.javaClass.simpleName}")
         fallback
     }
-    private external fun nativeStart(appId: String): Boolean
+    private external fun nativeStart(appId: String, refresh: ByteArray?): Boolean
+    private external fun nativeTakeRefreshToken(): ByteArray?
+    private external fun nativeUsername(): ByteArray?
     private external fun nativePublish(title: ByteArray, artist: ByteArray, start: Long, end: Long): Boolean
     private external fun nativeClear()
     private external fun nativePump(): Int
