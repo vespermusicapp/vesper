@@ -1,4 +1,5 @@
 #include <jni.h>
+#include <android/log.h>
 #include <memory>
 #include <string>
 #include <cstdint>
@@ -7,6 +8,20 @@
 #include "discordpp.h"
 
 namespace {
+constexpr char logTag[] = "VesperDiscord";
+void logEvent(const char* stage) {
+    __android_log_print(ANDROID_LOG_INFO, logTag, "%s", stage);
+}
+void logResult(const char* stage, const discordpp::ClientResult& result) {
+    const auto type = result.Type();
+    const bool http = type == discordpp::ErrorType::HTTPError;
+    // Never log SDK error messages, response bodies, URLs, tokens or metadata.
+    __android_log_print(result.Successful() ? ANDROID_LOG_INFO : ANDROID_LOG_WARN,
+        logTag, "%s success=%d type=%d http=%d error_code=%d retryable=%d", stage,
+        result.Successful(), static_cast<int>(type),
+        http ? static_cast<int>(result.Status()) : 0,
+        http ? result.ErrorCode() : 0, result.Retryable());
+}
 std::unique_ptr<discordpp::Client> client;
 int resultStatus = 0;
 uint64_t generation = 0;
@@ -34,13 +49,17 @@ Java_in_nishantapps_vesper_integration_discord_DiscordNative_nativeStart(JNIEnv*
         env->ReleaseStringUTFChars(id, chars);
         const auto appId = std::stoull(value);
         if (!appId) return JNI_FALSE;
+        logEvent("sdk_client_create");
         client = std::make_unique<discordpp::Client>();
         client->SetApplicationId(appId);
         const auto request = ++authGeneration;
         authStatus = 1;
         tokenExpiry = Clock::time_point::max();
-        client->SetStatusChangedCallback([request](auto status, auto error, int32_t) {
+        client->SetStatusChangedCallback([request](auto status, auto error, int32_t detail) {
             if (!currentAuth(request) || authStatus == 4) return;
+            __android_log_print(ANDROID_LOG_INFO, logTag,
+                "sdk_connection status=%d error=%d detail=%d",
+                static_cast<int>(status), static_cast<int>(error), detail);
             using Status = discordpp::Client::Status;
             if (status == Status::Ready) authStatus = 3;
             else if (status == Status::Disconnected && authStatus != 1) authStatus = 4;
@@ -51,25 +70,35 @@ Java_in_nishantapps_vesper_integration_discord_DiscordNative_nativeStart(JNIEnv*
         args.SetClientId(appId);
         args.SetScopes(discordpp::Client::GetDefaultPresenceScopes());
         args.SetCodeChallenge(verifier.Challenge());
+        logEvent("oauth_authorize_start");
         client->Authorize(args, [request, appId, verifier](auto result, auto code, auto redirect) {
             if (!currentAuth(request)) return;
+            logResult("oauth_authorize_result", result);
             if (!result.Successful()) { authStatus = 4; return; }
             authStatus = 2;
+            logEvent("oauth_token_exchange_start");
             client->GetToken(appId, code, verifier.Verifier(), redirect,
                 [request](auto result, auto access, auto /*refresh*/, auto type, int32_t expires, auto /*scope*/) {
                     if (!currentAuth(request)) return;
-                    if (!result.Successful() || access.empty() || expires <= 0) { authStatus = 4; return; }
+                    logResult("oauth_token_exchange_result", result);
+                    if (!result.Successful() || access.empty() || expires <= 0) {
+                        logEvent("oauth_token_invalid_or_rejected");
+                        authStatus = 4; return;
+                    }
                     tokenExpiry = Clock::now() + std::chrono::seconds(expires);
+                    logEvent("sdk_update_token_start");
                     client->UpdateToken(type, access, [request](auto result) {
                         if (!currentAuth(request)) return;
+                        logResult("sdk_update_token_result", result);
                         if (!result.Successful()) { authStatus = 4; return; }
+                        logEvent("sdk_connect_start");
                         client->Connect();
                     });
                 });
         });
         resultStatus = 0;
         return JNI_TRUE;
-    } catch (...) { ++authGeneration; client.reset(); authStatus = 4; return JNI_FALSE; }
+    } catch (...) { logEvent("native_start_exception"); ++authGeneration; client.reset(); authStatus = 4; return JNI_FALSE; }
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
@@ -91,28 +120,32 @@ Java_in_nishantapps_vesper_integration_discord_DiscordNative_nativePublish(JNIEn
             activity.SetTimestamps(timestamps);
         }
         const auto request = ++generation;
+        logEvent("presence_publish_start");
         client->UpdateRichPresence(activity, [request](const discordpp::ClientResult& result) {
-            if (request == generation) resultStatus = result.Successful() ? 1 : -1;
+            if (request == generation) {
+                logResult("presence_publish_result", result);
+                resultStatus = result.Successful() ? 1 : -1;
+            }
         });
         return JNI_TRUE;
-    } catch (...) { return JNI_FALSE; }
+    } catch (...) { logEvent("presence_publish_exception"); return JNI_FALSE; }
 }
 
 extern "C" JNIEXPORT void JNICALL
 Java_in_nishantapps_vesper_integration_discord_DiscordNative_nativeClear(JNIEnv*, jobject) {
     ++generation;
-    try { if (client) client->ClearRichPresence(); } catch (...) {}
+    try { if (client) { logEvent("presence_clear"); client->ClearRichPresence(); } } catch (...) { logEvent("presence_clear_exception"); }
 }
 
 extern "C" JNIEXPORT jint JNICALL
 Java_in_nishantapps_vesper_integration_discord_DiscordNative_nativePump(JNIEnv*, jobject) {
     try {
         if (client) discordpp::RunCallbacks();
-        if (Clock::now() >= tokenExpiry) authStatus = 4;
+        if (Clock::now() >= tokenExpiry && authStatus != 4) { logEvent("oauth_session_expired"); authStatus = 4; }
         int status = resultStatus;
         resultStatus = 0;
         return status;
-    } catch (...) { return -1; }
+    } catch (...) { logEvent("native_pump_exception"); authStatus = 4; return -1; }
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -121,12 +154,13 @@ Java_in_nishantapps_vesper_integration_discord_DiscordNative_nativeClose(JNIEnv*
     ++authGeneration;
     try {
         if (client) {
+            logEvent("sdk_session_close");
             if (authStatus == 1) client->AbortAuthorize();
             if (authStatus == 3) client->ClearRichPresence();
             client->Disconnect();
             discordpp::RunCallbacks();
         }
-    } catch (...) {}
+    } catch (...) { logEvent("sdk_close_exception"); }
     client.reset();
     authStatus = 0;
     tokenExpiry = Clock::time_point::max();

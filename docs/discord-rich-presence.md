@@ -81,3 +81,16 @@ Normal build/test (no SDK):
 ./gradlew :app:testDebugUnitTest --tests vesper.discord.PresencePayloadTest \
   --tests 'in.nishantapps.vesper.ui.settings.SettingsCategoryTest' :app:assembleDebug
 ```
+
+## Android diagnostic logs
+
+For SDK-enabled debug builds, capture only the Vesper integration tag:
+```sh
+adb logcat -v time -s VesperDiscord
+```
+Events identify SDK loading, OAuth authorization, code exchange, token update,
+connection status, presence publication/clearing, and timeouts. Failed SDK
+callbacks report only numeric result type, HTTP status, API error code and retry
+flag; no SDK response body, callback URL, authorization code, token, verifier,
+or track title/artist is logged by Vesper. The SDK's native verbose logging is
+not enabled.

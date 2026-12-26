@@ -6,6 +6,7 @@ import android.content.SharedPreferences
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.util.Log
 import androidx.media3.common.Player
 import `in`.nishantapps.vesper.BuildConfig
 import java.lang.ref.WeakReference
@@ -21,6 +22,7 @@ internal object DiscordPresencePreferences {
 
 /** SDK is not present in ordinary builds. Initialization is deferred until explicit opt-in. */
 internal object DiscordNative {
+    private const val TAG = "VesperDiscord"
     private var activity = WeakReference<Activity>(null)
     private var loaded = false
     private var initialized = false
@@ -43,7 +45,9 @@ internal object DiscordNative {
             val result = safely(-1) { nativePump() }
             val next = safely(4) { nativeAuthStatus() }
             if (result != 0) _delivery.value = result
+            if (next != _status.value) Log.i(TAG, "auth_state=$next")
             if (next == 4 || (next != 3 && SystemClock.elapsedRealtime() >= deadline)) {
+                Log.w(TAG, if (next == 4) "auth_session_failed" else "auth_session_timeout")
                 stop(4)
                 return
             }
@@ -55,11 +59,12 @@ internal object DiscordNative {
 
     fun connect() {
         stop()
+        Log.i(TAG, "connect_requested")
         _status.value = 1
         deadline = SystemClock.elapsedRealtime() + 180_000
-        if (start()) handler.post(callbacks) else stop(4)
+        if (start()) handler.post(callbacks) else { Log.w(TAG, "sdk_init_failed"); stop(4) }
     }
-    fun disconnect() = stop()
+    fun disconnect() { Log.i(TAG, "disconnect_requested"); stop() }
     private fun stop(status: Int = 0) {
         handler.removeCallbacks(callbacks)
         if (loaded) safely(false) { nativeClose(); true }
@@ -68,19 +73,21 @@ internal object DiscordNative {
     }
 
     private fun start(): Boolean {
-        if (!BuildConfig.DISCORD_PRESENCE_AVAILABLE) return false
+        if (!BuildConfig.DISCORD_PRESENCE_AVAILABLE) { Log.w(TAG, "sdk_not_available"); return false }
         val current = activity.get()?.takeUnless { it.isDestroyed || it.isFinishing }
-        if (current == null && !initialized) return false
+        if (current == null && !initialized) { Log.w(TAG, "sdk_missing_activity"); return false }
         return safely(false) {
             if (!loaded) {
                 System.loadLibrary("vesper_discord_presence")
                 loaded = true
+                Log.i(TAG, "native_library_loaded")
             }
             if (current != null && initializedActivity.get() !== current) {
                 val init = Class.forName("com.discord.socialsdk.DiscordSocialSdkInit")
                 init.getMethod("setEngineActivity", Activity::class.java).invoke(null, current)
                 initializedActivity = WeakReference(current)
                 initialized = true
+                Log.i(TAG, "sdk_engine_activity_initialized")
             }
             nativeStart(BuildConfig.DISCORD_APPLICATION_ID)
         }
@@ -97,9 +104,11 @@ internal object DiscordNative {
     }
     private inline fun <T> safely(fallback: T, block: () -> T): T = try {
         block()
-    } catch (_: Exception) {
+    } catch (error: Exception) {
+        Log.w(TAG, "sdk_bridge_exception type=${error.javaClass.simpleName}")
         fallback
-    } catch (_: LinkageError) {
+    } catch (error: LinkageError) {
+        Log.w(TAG, "sdk_bridge_linkage_error type=${error.javaClass.simpleName}")
         fallback
     }
     private external fun nativeStart(appId: String): Boolean
@@ -121,6 +130,7 @@ internal class DiscordPresenceManager(context: Context, private val player: Play
     private var nextRetry = 0L
     private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == DiscordPresencePreferences.KEY || key == null) handler.post {
+            Log.i("VesperDiscord", "sharing_enabled=${prefs.getBoolean(DiscordPresencePreferences.KEY, false)}")
             nextRetry = 0
             refresh()
         }
@@ -129,6 +139,7 @@ internal class DiscordPresenceManager(context: Context, private val player: Play
         override fun run() {
             if (closed) return
             if (active && DiscordNative.delivery.value < 0 && last != null) {
+                Log.w("VesperDiscord", "presence_retry_scheduled")
                 last = null
                 nextRetry = SystemClock.elapsedRealtime() + 30_000
             }
