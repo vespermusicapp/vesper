@@ -249,15 +249,41 @@ internal fun SettingsScreen(
                 `in`.nishantapps.vesper.integration.discord.DiscordPresencePreferences.get(context)
             }
             val key = `in`.nishantapps.vesper.integration.discord.DiscordPresencePreferences.KEY
+            val discord = `in`.nishantapps.vesper.integration.discord.DiscordNative
+            val status by discord.status.collectAsState()
+            val delivery by discord.delivery.collectAsState()
             var enabled by remember { mutableStateOf(prefs.getBoolean(key, false)) }
             SettingsGroup(stringResource(R.string.ui_discord_presence_title)) {
-                SettingsToggle(stringResource(R.string.ui_discord_presence_enable),
-                    stringResource(R.string.ui_discord_presence_privacy), enabled) { value ->
-                    prefs.edit().putBoolean(key, value).apply()
-                    enabled = value
+                Text(stringResource(when (status) {
+                    1 -> R.string.ui_discord_authorizing
+                    2 -> R.string.ui_discord_connecting
+                    3 -> R.string.ui_discord_connected
+                    4 -> R.string.ui_discord_connection_failed
+                    else -> R.string.ui_discord_disconnected
+                }), Modifier.padding(15.dp), color=Muted, fontSize=12.sp)
+                if (status == 0 || status == 4) {
+                    SettingsLink(stringResource(R.string.ui_discord_connect), stringResource(R.string.ui_discord_presence_requirement)) {
+                        prefs.edit().putBoolean(key, false).apply()
+                        enabled = false
+                        discord.connect()
+                    }
+                } else {
+                    SettingsLink(stringResource(R.string.ui_discord_disconnect), stringResource(R.string.ui_discord_disconnect_description)) {
+                        prefs.edit().putBoolean(key, false).apply()
+                        enabled = false
+                        discord.disconnect()
+                    }
                 }
-                Text(stringResource(R.string.ui_discord_presence_requirement),
-                    Modifier.padding(15.dp),color=Muted,fontSize=12.sp)
+                if (status == 3) {
+                    SettingsToggle(stringResource(R.string.ui_discord_presence_enable),
+                        stringResource(R.string.ui_discord_presence_privacy), enabled) { value ->
+                        prefs.edit().putBoolean(key, value).apply()
+                        enabled = value
+                    }
+                    if (enabled && delivery != 0) Text(
+                        stringResource(if (delivery > 0) R.string.ui_discord_presence_sent else R.string.ui_discord_presence_failed),
+                        Modifier.padding(15.dp), color=Muted, fontSize=12.sp)
+                }
             }
         }
         SettingsCategory.EXTENSIONS -> if (FeatureFlags.EXTENSIONS) SettingsGroup(stringResource(R.string.ui_native_ui_extensions)) {

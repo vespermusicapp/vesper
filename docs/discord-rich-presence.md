@@ -2,9 +2,11 @@
 
 ## Eligibility and licensing (release blocker)
 
-Discord documents Android local RPC without authentication in Social SDK 1.10+.
-The installed Discord app must be signed in and Vesper must have its own registered
-Discord application ID. This path uses no OAuth, user credentials or server.
+Discord documents Android local RPC in Social SDK 1.10+, and authenticated
+account linking via OAuth2 PKCE on Android. Vesper now uses the latter for this
+experimental build. Vesper must have an authorized registered application ID.
+The SDK exchanges a short-lived authorization code for a scoped OAuth access
+token; it never requests a Discord account password or raw session token.
 
 Discord's SDK terms grant limited rights to integrate and distribute the SDK in
 an authorized application; they do not grant an open-source redistribution or
@@ -26,6 +28,11 @@ After obtaining approval for this use case, enable Social SDK for the Vesper
 application in the Discord Developer Portal, obtain the official Android AAR
 from Downloads (1.10 or newer, supported version), and keep it outside Git.
 Upload a static Vesper application art asset with key `vesper`.
+In OAuth2, register `discord-YOUR_VESPER_APPLICATION_ID:/authorize/callback`
+and enable Public Client for local evaluation only. The SDK creates the PKCE
+verifier and opens Discord or an external browser. The only requested scopes
+are the SDK default presence scopes (openid and sdk.social_layer_presence).
+Do not request guild membership, voice or messaging access.
 Install a current Android NDK with C++20 support and CMake 3.22.1. Vesper's minSdk 26 exceeds the SDK's minimum Android 7.0 (API 24).
 
 ```sh
@@ -47,18 +54,23 @@ does not load or include the SDK, even if local configuration exists.
 Both properties are required. The build is intentionally restricted to local
 debug with arm64-v8a/x86_64; check the official AAR supports both or adjust the
 ABI filters to its documented distribution. Do not upload the resulting APK
-or AAR before the distribution question is resolved. No client secret or
-Discord access token should be supplied. Verify the merged debug manifest:
+or AAR before the distribution question is resolved. No client secret or manually supplied Discord token is needed. OAuth access
+tokens are passed directly to the SDK in memory; the refresh token is discarded.
+The app does not persist or log tokens and requires reauthorization after
+process restart or token expiration. Disconnect ends the local session; users
+can revoke the grant from Discord Authorized Apps. Verify the merged debug manifest:
 the SDK must not add voice, microphone, contacts, camera or unrelated permissions.
 
-Open Vesper, then Settings → Discord. Enable Rich Presence only if you meet
-Discord's age and account requirements and want your activity visible.
-Play a track while Discord is installed and signed in. Verify the profile
+Open Vesper, then Settings → Discord → Connect Discord. Authorize only if
+you meet Discord’s age/account requirements and applicable guardian consent
+requirements. Once connected, explicitly enable Rich Presence and play a track.
+The settings page reports connection and presence-delivery status separately. Verify the profile
 displays the title, artist, logo and time where supported. Some Discord clients
 may display a different activity type; confirm Listening behavior on-device.
 
 Test: enable during playback, skip, seek, pause/resume, stop, disable while
 playing, close UI with background playback, stop the service, play local music,
+cancel OAuth, deny authorization, verify reconnect after process restart,
 and test with Discord missing or signed out. Music must remain unaffected.
 Activity is not shared during buffering/paused playback. SDK and Android
 can affect asynchronous clearing and delivery; verify with a second account

@@ -12,7 +12,14 @@
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" tools:node="remove"/>
     <queries><package android:name="com.discord"/></queries>
     <uses-permission android:name="android.permission.VIBRATE"/>
-    <application android:networkSecurityConfig="@xml/diagnostics_network_security"><activity android:name=".data.session.SessionDebugActivity" android:exported="true" android:label="Session token (debug)"/><activity android:name="com.discord.socialsdk.AuthenticationActivity" tools:node="remove"/>
+    <application android:networkSecurityConfig="@xml/diagnostics_network_security"><activity android:name=".data.session.SessionDebugActivity" android:exported="true" android:label="Session token (debug)"/><activity android:name="com.discord.socialsdk.AuthenticationActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="discord-${discordApplicationId}"/>
+            </intent-filter>
+        </activity>
         <service android:name="com.discord.socialsdk.ForegroundService" tools:node="remove"/>
     </application>
 </manifest>

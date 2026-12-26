@@ -57,6 +57,7 @@ android {
         buildConfigField("boolean", "DISCORD_PRESENCE_AVAILABLE", discordEnabled.toString())
         buildConfigField("String", "DISCORD_APPLICATION_ID", "\"${discordAppId.orEmpty()}\"")
         if (discordEnabled) {
+            manifestPlaceholders["discordApplicationId"] = requireNotNull(discordAppId)
             ndk.abiFilters.addAll(listOf("arm64-v8a", "x86_64"))
             externalNativeBuild.cmake.arguments.add("-DANDROID_STL=c++_shared")
         }
@@ -109,7 +110,10 @@ androidComponents.beforeVariants(androidComponents.selector().withBuildType("rel
     if (discordEnabled) variant.enable = false
 }
 dependencies {
-    if (discordEnabled) implementation(files(requireNotNull(discordAar)))
+    if (discordEnabled) {
+        implementation(files(requireNotNull(discordAar)))
+        implementation("androidx.browser:browser:1.8.0")
+    }
     constraints {
         implementation("com.google.guava:guava:33.7.2-android") {
             because("CVE-2026-102554")

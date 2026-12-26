@@ -10,9 +10,11 @@ import androidx.media3.common.Player
 import `in`.nishantapps.vesper.BuildConfig
 import java.lang.ref.WeakReference
 import kotlin.math.abs
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 internal object DiscordPresencePreferences {
-    const val KEY = "enabled"
+    const val KEY = "oauth_enabled"
     fun get(context: Context): SharedPreferences =
         context.getSharedPreferences("discord_presence", Context.MODE_PRIVATE)
 }
@@ -29,7 +31,43 @@ internal object DiscordNative {
         if (this.activity.get() === activity) this.activity.clear()
     }
 
-    fun start(): Boolean {
+    private val handler = Handler(Looper.getMainLooper())
+    private val _status = MutableStateFlow(0)
+    val status = _status.asStateFlow()
+    private val _delivery = MutableStateFlow(0)
+    val delivery = _delivery.asStateFlow()
+    private var deadline = 0L
+    private val callbacks = object : Runnable {
+        override fun run() {
+            if (!_status.value.let { it in 1..3 }) return
+            val result = safely(-1) { nativePump() }
+            val next = safely(4) { nativeAuthStatus() }
+            if (result != 0) _delivery.value = result
+            if (next == 4 || (next != 3 && SystemClock.elapsedRealtime() >= deadline)) {
+                stop(4)
+                return
+            }
+            if (next == 3) deadline = SystemClock.elapsedRealtime() + 120_000
+            _status.value = next
+            handler.postDelayed(this, 250)
+        }
+    }
+
+    fun connect() {
+        stop()
+        _status.value = 1
+        deadline = SystemClock.elapsedRealtime() + 180_000
+        if (start()) handler.post(callbacks) else stop(4)
+    }
+    fun disconnect() = stop()
+    private fun stop(status: Int = 0) {
+        handler.removeCallbacks(callbacks)
+        if (loaded) safely(false) { nativeClose(); true }
+        _delivery.value = 0
+        _status.value = status
+    }
+
+    private fun start(): Boolean {
         if (!BuildConfig.DISCORD_PRESENCE_AVAILABLE) return false
         val current = activity.get()?.takeUnless { it.isDestroyed || it.isFinishing }
         if (current == null && !initialized) return false
@@ -47,10 +85,13 @@ internal object DiscordNative {
             nativeStart(BuildConfig.DISCORD_APPLICATION_ID)
         }
     }
-    fun safelyClear() { if (loaded) safely(false) { nativeClear(); true } }
-    fun safelyClose() { if (loaded) safely(false) { nativeClose(); true } }
-    fun pump(): Int = if (loaded) safely(-1) { nativePump() } else -1
+    fun safelyClear() {
+        _delivery.value = 0
+        if (loaded) safely(false) { nativeClear(); true }
+    }
     fun publish(payload: PresencePayload): Boolean = safely(false) {
+        if (_status.value != 3) return false
+        _delivery.value = 0
         nativePublish(payload.title.toByteArray(Charsets.UTF_8), payload.artist.toByteArray(Charsets.UTF_8),
             payload.startMs, payload.endMs)
     }
@@ -65,6 +106,7 @@ internal object DiscordNative {
     private external fun nativePublish(title: ByteArray, artist: ByteArray, start: Long, end: Long): Boolean
     private external fun nativeClear()
     private external fun nativePump(): Int
+    private external fun nativeAuthStatus(): Int
     private external fun nativeClose()
 }
 
@@ -86,7 +128,7 @@ internal class DiscordPresenceManager(context: Context, private val player: Play
     private val tick = object : Runnable {
         override fun run() {
             if (closed) return
-            if (active && DiscordNative.pump() < 0) {
+            if (active && DiscordNative.delivery.value < 0 && last != null) {
                 last = null
                 nextRetry = SystemClock.elapsedRealtime() + 30_000
             }
@@ -112,7 +154,6 @@ internal class DiscordPresenceManager(context: Context, private val player: Play
         if (!prefs.getBoolean(DiscordPresencePreferences.KEY, false) || !player.isPlaying) {
             if (active) {
                 DiscordNative.safelyClear()
-                DiscordNative.safelyClose()
                 active = false
             }
             last = null
@@ -126,16 +167,18 @@ internal class DiscordPresenceManager(context: Context, private val player: Play
         if (payload == null) {
             if (active) {
                 DiscordNative.safelyClear()
-                DiscordNative.safelyClose()
                 active = false
             }
             last = null
             return
         }
-        if (!active && now >= nextRetry) {
-            active = DiscordNative.start()
-            if (!active) nextRetry = now + 30_000
+        if (DiscordNative.status.value != 3) {
+            active = false
+            last = null
+            handler.postDelayed(tick, 1000)
+            return
         }
+        active = true
         if (active && now >= nextRetry) {
             val previous = last
             val changed = previous == null || previous.title != payload.title ||
@@ -164,7 +207,6 @@ internal class DiscordPresenceManager(context: Context, private val player: Play
         }
         if (active) {
             DiscordNative.safelyClear()
-            DiscordNative.safelyClose()
         }
         active = false
         last = null
