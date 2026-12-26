@@ -9,14 +9,18 @@ class SettingsCategoryTest {
         assertEquals(listOf(SettingsCategory.DISCORD), matchingSettingsCategories("discord", discordEnabled = true))
     }
     @Test fun emptySearchListsEveryCategoryInDirectoryOrder() {
-        assertEquals(SettingsCategory.entries.filter { it != SettingsCategory.EXTENSIONS && it != SettingsCategory.DISCORD },
+        assertEquals(SettingsCategory.entries.filter { it != SettingsCategory.EXTENSIONS && it != SettingsCategory.DISCORD && it != SettingsCategory.DISCORD_DETAILS && it != SettingsCategory.LASTFM_DETAILS },
             matchingSettingsCategories("  ", extensionsEnabled = false, discordEnabled = false))
-        assertEquals(SettingsCategory.entries.filter { it != SettingsCategory.DISCORD }, matchingSettingsCategories("  ", extensionsEnabled = true, discordEnabled = false))
+        assertEquals(SettingsCategory.entries.filter { it != SettingsCategory.DISCORD && it != SettingsCategory.DISCORD_DETAILS && it != SettingsCategory.LASTFM_DETAILS }, matchingSettingsCategories("  ", extensionsEnabled = true, discordEnabled = false))
     }
     @Test fun integrationsAreNestedAndReturnToAccount() {
         assertFalse(matchingSettingsCategories("", discordEnabled = true).contains(SettingsCategory.DISCORD))
         assertEquals(listOf(SettingsCategory.DISCORD), matchingSettingsCategories("integrations", discordEnabled = true))
         assertEquals(SettingsCategory.ACCOUNT, parentSettingsCategory(SettingsCategory.DISCORD))
+        assertEquals(SettingsCategory.DISCORD, parentSettingsCategory(SettingsCategory.DISCORD_DETAILS))
+        assertEquals(SettingsCategory.DISCORD, parentSettingsCategory(SettingsCategory.LASTFM_DETAILS))
+        assertEquals(listOf(SettingsCategory.DISCORD), matchingSettingsCategories("last.fm", discordEnabled = true))
+        assertFalse(matchingSettingsCategories("", discordEnabled = true).any { it == SettingsCategory.DISCORD_DETAILS || it == SettingsCategory.LASTFM_DETAILS })
         assertNull(parentSettingsCategory(SettingsCategory.ACCOUNT))
     }
     @Test fun disabledExtensionsAreNotDiscoverableEvenBySearch() {

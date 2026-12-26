@@ -254,6 +254,25 @@ internal fun SettingsScreen(
         SettingsCategory.MCP ->
             `in`.nishantapps.vesper.integration.mcp.McpSettings(m.mcp)
         SettingsCategory.DISCORD -> {
+            val discordStatus by `in`.nishantapps.vesper.integration.discord.DiscordNative.status.collectAsState()
+            Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                IntegrationProviderRow(R.drawable.ic_integration_discord, androidx.compose.ui.graphics.Color(0xff5865f2),
+                    stringResource(R.string.ui_discord_presence_title), stringResource(R.string.ui_discord_presence_subtitle),
+                    stringResource(if(discordStatus==3) R.string.ui_connected else R.string.ui_not_connected),
+                    discordStatus==3) { onCategory(SettingsCategory.DISCORD_DETAILS) }
+                IntegrationProviderRow(R.drawable.ic_integration_lastdotfm, androidx.compose.ui.graphics.Color(0xffd51007),
+                    stringResource(R.string.ui_integration_lastfm), stringResource(R.string.ui_integration_lastfm_description),
+                    stringResource(R.string.ui_integration_setup_required), false) { onCategory(SettingsCategory.LASTFM_DETAILS) }
+            }
+        }
+        SettingsCategory.LASTFM_DETAILS -> {
+            IntegrationProviderRow(R.drawable.ic_integration_lastdotfm, androidx.compose.ui.graphics.Color(0xffd51007),
+                stringResource(R.string.ui_integration_lastfm), stringResource(R.string.ui_integration_lastfm_description),
+                stringResource(R.string.ui_integration_setup_required), false, onClick=null)
+            Text(stringResource(R.string.ui_integration_lastfm_unavailable),Modifier.padding(horizontal=4.dp),
+                color=Muted,fontSize=14.sp,lineHeight=20.sp)
+        }
+        SettingsCategory.DISCORD_DETAILS -> {
             val context = LocalContext.current
             val prefs = remember(context) {
                 `in`.nishantapps.vesper.integration.discord.DiscordPresencePreferences.get(context)
@@ -263,15 +282,23 @@ internal fun SettingsScreen(
             val status by discord.status.collectAsState()
             val delivery by discord.delivery.collectAsState()
             var enabled by remember { mutableStateOf(prefs.getBoolean(key, false)) }
-            SettingsGroup(stringResource(R.string.ui_discord_presence_title)) {
-                Text(stringResource(when (status) {
-                    1 -> R.string.ui_discord_authorizing
-                    2 -> R.string.ui_discord_connecting
-                    3 -> R.string.ui_discord_connected
-                    4 -> R.string.ui_discord_connection_failed
-                    else -> R.string.ui_discord_disconnected
-                }), Modifier.padding(15.dp), color=Muted, fontSize=12.sp)
+            val connectionLabel = stringResource(when (status) {
+                1 -> R.string.ui_discord_authorizing
+                2 -> R.string.ui_discord_connecting
+                3 -> R.string.ui_discord_connected
+                4 -> R.string.ui_discord_connection_failed
+                else -> R.string.ui_discord_disconnected
+            })
+            IntegrationProviderRow(R.drawable.ic_integration_discord, androidx.compose.ui.graphics.Color(0xff5865f2),
+                stringResource(R.string.ui_discord_presence_title), stringResource(R.string.ui_discord_presence_subtitle),
+                connectionLabel, status==3, onClick=null)
+            SettingsGroup(stringResource(R.string.ui_discord_presence_preview)) {
+                DiscordPresencePreview(m)
+            }
+            SettingsGroup(stringResource(R.string.ui_connected_services)) {
+                /* Connection actions intentionally require a tap; the preview never shares activity. */
                 if (status == 0 || status == 4) {
+
                     SettingsLink(stringResource(R.string.ui_discord_connect), stringResource(R.string.ui_discord_presence_requirement)) {
                         prefs.edit().putBoolean(key, false).apply()
                         enabled = false
@@ -377,16 +404,16 @@ internal fun SettingsScreen(
                     .padding(horizontal=12.dp).padding(top=(topClearance-panelTop+8.dp).coerceAtLeast(16.dp)),
                     verticalArrangement=Arrangement.spacedBy(12.dp)) {
                     SettingsDirectory(query,{query=it},onCategory={onCategory(it)},compact=true,
-                        selected=if(selected==SettingsCategory.DISCORD && query.isBlank()) SettingsCategory.ACCOUNT else selected,
+                        selected=if(selected.isIntegrationPage()) { if(query.isBlank()) SettingsCategory.ACCOUNT else SettingsCategory.DISCORD } else selected,
                         listScroll=scrolls.getValue(null),listBottom=scrollBottom)
                 }
                 Column(Modifier.weight(1f).fillMaxHeight()
                     .clip(RoundedCornerShape(22.dp)).background(Night.copy(alpha=.20f))
                     .padding(horizontal=20.dp).padding(top=(topClearance-panelTop+8.dp).coerceAtLeast(16.dp))) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        if (selected == SettingsCategory.DISCORD) {
-                            IconButton(onClick={onCategory(SettingsCategory.ACCOUNT)}) {
-                                Icon(SettingsIcons.Back,stringResource(R.string.ui_back_to_account),Modifier.size(24.dp),tint=Ink)
+                        if (selected.isIntegrationPage()) {
+                            IconButton(onClick={onCategory(parentSettingsCategory(selected))}) {
+                                Icon(SettingsIcons.Back,stringResource(if(selected==SettingsCategory.DISCORD) R.string.ui_back_to_account else R.string.ui_back_to_integrations),Modifier.size(24.dp),tint=Ink)
                             }
                         }
                         Text(uiText(selected.title), Modifier.weight(1f), color=Ink,fontSize=28.sp,
@@ -441,7 +468,7 @@ internal fun SettingsScreen(
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,
                 horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 IconButton(onClick={if(current)onCategory(parentSettingsCategory(category))},enabled=current) {
-                    Icon(SettingsIcons.Back,stringResource(if(category==SettingsCategory.DISCORD) R.string.ui_back_to_account else R.string.ui_back_to_settings),Modifier.size(24.dp),tint=Ink)
+                    Icon(SettingsIcons.Back,stringResource(when { category==SettingsCategory.DISCORD -> R.string.ui_back_to_account; category.isIntegrationPage() -> R.string.ui_back_to_integrations; else -> R.string.ui_back_to_settings }),Modifier.size(24.dp),tint=Ink)
                 }
                 Text(uiText(category.title),Modifier.weight(1f),color=Ink,fontSize=30.sp,fontWeight=FontWeight.SemiBold,letterSpacing=(-.8).sp,lineHeight=34.sp)
                 if (category == SettingsCategory.MCP && current && m.mcp.active)
@@ -463,14 +490,14 @@ private fun SettingsCategory.icon():ImageVector=when(this) {
     SettingsCategory.STORAGE->SettingsIcons.Storage
     SettingsCategory.CUSTOMIZATION->SettingsIcons.Customization
     SettingsCategory.EXTENSIONS->SettingsIcons.Extensions
-    SettingsCategory.MCP,SettingsCategory.DISCORD->SettingsIcons.Integrations
+    SettingsCategory.MCP,SettingsCategory.DISCORD,SettingsCategory.DISCORD_DETAILS,SettingsCategory.LASTFM_DETAILS->SettingsIcons.Integrations
     SettingsCategory.LIBRARY->SettingsIcons.Library
     SettingsCategory.ABOUT->SettingsIcons.About
 }
 
 private fun SettingsCategory.section():Int=when(this) {
     SettingsCategory.ACCOUNT,SettingsCategory.APPEARANCE,SettingsCategory.PLAYBACK,SettingsCategory.STORAGE->0
-    SettingsCategory.CUSTOMIZATION,SettingsCategory.EXTENSIONS,SettingsCategory.MCP,SettingsCategory.DISCORD->1
+    SettingsCategory.CUSTOMIZATION,SettingsCategory.EXTENSIONS,SettingsCategory.MCP,SettingsCategory.DISCORD,SettingsCategory.DISCORD_DETAILS,SettingsCategory.LASTFM_DETAILS->1
     SettingsCategory.LIBRARY,SettingsCategory.ABOUT->2
 }
 
@@ -608,6 +635,50 @@ private fun AudioCacheSettings() {
                 if(!busy){busy=true;scope.launch{try{stats=withContext(Dispatchers.IO){cache.clear();cache.stats()}}finally{busy=false}}}
             }
         }
+    }
+}
+
+@Composable
+private fun IntegrationProviderRow(logo:Int,brand:androidx.compose.ui.graphics.Color,title:String,description:String,status:String,connected:Boolean,onClick:(()->Unit)?) {
+    val shape=RoundedCornerShape(18.dp)
+    Row(Modifier.fillMaxWidth().clip(shape).background(Ink.copy(alpha=.045f))
+        .then(if(onClick!=null) Modifier.adaptiveFocusOutline(18).clickable(role=Role.Button,onClick=onClick) else Modifier)
+        .padding(14.dp),verticalAlignment=Alignment.CenterVertically,
+        horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.size(46.dp).clip(RoundedCornerShape(14.dp)).background(brand),contentAlignment=Alignment.Center) {
+            androidx.compose.foundation.Image(painterResource(logo),null,Modifier.size(27.dp))
+        }
+        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
+            Text(title,color=Ink,fontSize=17.sp,fontWeight=FontWeight.SemiBold)
+            Text(description,color=Muted,fontSize=12.sp,lineHeight=16.sp)
+            Text(status,color=if(connected) Accent else Muted,fontSize=12.sp,fontWeight=FontWeight.Medium)
+        }
+        if(onClick!=null) Icon(SettingsIcons.Chevron,null,Modifier.size(18.dp),tint=Muted)
+    }
+}
+
+@Composable
+private fun DiscordPresencePreview(m:RoomModel) {
+    val record=m.currentRecord
+    val track=if(m.playing) record?.tracks?.getOrNull(m.trackIndex) else null
+    val title=track?.title ?: stringResource(R.string.ui_integration_example_track)
+    val artist=track?.artist?.takeIf { it.isNotBlank() } ?: if(track!=null) record?.artist.orEmpty() else stringResource(R.string.ui_integration_example_artist)
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Ink.copy(alpha=.055f)).padding(16.dp),
+        verticalArrangement=Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+            Icon(painterResource(R.drawable.ic_integration_discord),null,Modifier.size(18.dp),tint=androidx.compose.ui.graphics.Color(0xff5865f2))
+            Text(stringResource(R.string.ui_discord_listening_to_vesper),color=Ink,fontSize=14.sp,fontWeight=FontWeight.SemiBold)
+        }
+        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(14.dp)) {
+            Box(Modifier.size(62.dp).clip(RoundedCornerShape(13.dp)).background(Ink.copy(alpha=.07f)),contentAlignment=Alignment.Center) {
+                androidx.compose.foundation.Image(painterResource(R.drawable.ic_vesper),null,Modifier.size(52.dp))
+            }
+            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                Text(title,color=Ink,fontSize=16.sp,fontWeight=FontWeight.SemiBold,maxLines=2,overflow=TextOverflow.Ellipsis)
+                if(artist.isNotBlank()) Text(artist,color=Muted,fontSize=13.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+            }
+        }
+        Text(stringResource(if(track==null) R.string.ui_discord_preview_example else R.string.ui_discord_preview_current),color=Muted,fontSize=12.sp)
     }
 }
 

@@ -1323,7 +1323,18 @@
     <string name="ui_discord_connection_failed">Connection unsuccessful or expired. Try connecting again.</string>
     <string name="ui_discord_presence_sent">Discord accepted the presence update.</string>
     <string name="ui_discord_presence_failed">Discord rejected the presence update. Retrying shortly.</string>
-    <string name="ui_account_integrations_subtitle">Connect Discord and share listening activity</string>
+    <string name="ui_account_integrations_subtitle">Connect music and activity services</string>
     <string name="ui_account_integrations_group">Connected apps</string>
     <string name="ui_back_to_account">Back to account</string>
+    <string name="ui_integration_lastfm">Last.fm</string>
+    <string name="ui_integration_lastfm_description">Scrobble your listening history</string>
+    <string name="ui_integration_setup_required">Setup required</string>
+    <string name="ui_integration_lastfm_unavailable">Last.fm linking is not available yet. The service must be configured before you can authorize your account.</string>
+    <string name="ui_back_to_integrations">Back to integrations</string>
+    <string name="ui_discord_presence_preview">Rich Presence preview</string>
+    <string name="ui_discord_listening_to_vesper">Listening to Vesper</string>
+    <string name="ui_integration_example_track">Example track</string>
+    <string name="ui_integration_example_artist">Example artist</string>
+    <string name="ui_discord_preview_example">Example only. Play a track to preview your current listening activity.</string>
+    <string name="ui_discord_preview_current">Local preview of your current track.</string>
 </resources>

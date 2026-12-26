@@ -62,7 +62,7 @@ process restart or token expiration. Disconnect ends the local session; users
 can revoke the grant from Discord Authorized Apps. Verify the merged debug manifest:
 the SDK must not add voice, microphone, contacts, camera or unrelated permissions.
 
-Open Vesper, then Settings → Account → Integrations → Connect Discord. Authorize only if
+Open Vesper, then Settings → Account → Integrations → Discord → Connect Discord. Authorize only if
 you meet Discord’s age/account requirements and applicable guardian consent
 requirements. Once connected, explicitly enable Rich Presence and play a track.
 The settings page reports connection and presence-delivery status separately. Verify the profile
@@ -101,3 +101,11 @@ calculated wall-clock timestamps to Unix seconds for ActivityTimestamps,
 omits an empty artist, and omits optional unverified artwork. Validation
 errors are classified using a fixed category list without logging the SDK
 message or payload.
+
+## Provider list
+The integrations page lists Discord and Last.fm with locally bundled provider
+marks from Simple Icons v16 (https://simpleicons.org/; CC0 icon data, subject
+to each owner's trademark rules). Last.fm is shown as setup required until a
+registered API application and secure authentication/session exchange are
+implemented. Discord's local preview is illustrative and does not publish
+an activity or imply an active connection.

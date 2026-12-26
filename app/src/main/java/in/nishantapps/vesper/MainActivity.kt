@@ -419,7 +419,7 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
     var settingsCategory by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<SettingsCategory?>(null) }
     LaunchedEffect(settingsCategory) {
         if (!FeatureFlags.EXTENSIONS && settingsCategory == SettingsCategory.EXTENSIONS) settingsCategory = null
-        if (!BuildConfig.DISCORD_PRESENCE_AVAILABLE && settingsCategory == SettingsCategory.DISCORD) settingsCategory = SettingsCategory.ACCOUNT
+        if (!BuildConfig.DISCORD_PRESENCE_AVAILABLE && settingsCategory in listOf(SettingsCategory.DISCORD, SettingsCategory.DISCORD_DETAILS, SettingsCategory.LASTFM_DETAILS)) settingsCategory = SettingsCategory.ACCOUNT
     }
     val openMcpSettingsRequested = m.mcp.openSettingsRequested
     LaunchedEffect(openMcpSettingsRequested) {
