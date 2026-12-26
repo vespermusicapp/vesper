@@ -26,7 +26,7 @@ After obtaining approval for this use case, enable Social SDK for the Vesper
 application in the Discord Developer Portal, obtain the official Android AAR
 from Downloads (1.10 or newer, supported version), and keep it outside Git.
 Upload a static Vesper application art asset with key `vesper`.
-Install Android NDK and CMake 3.22.1.
+Install a current Android NDK with C++20 support and CMake 3.22.1. Vesper's minSdk 26 exceeds the SDK's minimum Android 7.0 (API 24).
 
 ```sh
 ./gradlew :app:assembleDebug \
