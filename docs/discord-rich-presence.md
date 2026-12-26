@@ -27,8 +27,7 @@ References:
 After obtaining approval for this use case, enable Social SDK for the Vesper
 application in the Discord Developer Portal, obtain the official Android AAR
 from Downloads (1.10 or newer, supported version), and keep it outside Git.
-The current validation test uses the application’s default artwork; a custom
-asset can be reintroduced after presence publishing is verified.
+The default remains the application artwork. An optional public-thumbnail mode uses the SDK’s documented external image support.
 In OAuth2, register `discord-YOUR_VESPER_APPLICATION_ID:/authorize/callback`
 and enable Public Client for local evaluation only. The SDK creates the PKCE
 verifier and opens Discord or an external browser. The only requested scopes
@@ -77,7 +76,7 @@ cancel OAuth, deny authorization, verify reconnect after process restart,
 and test with Discord missing or signed out. Music must remain unaffected.
 Activity is not shared during buffering/paused playback. SDK and Android
 can affect asynchronous clearing and delivery; verify with a second account
-and Discord privacy settings. No raw artwork URLs or file paths are forwarded.
+and Discord privacy settings. Only if the user opts into album artwork, allowlisted public thumbnails from remote tracks are forwarded. Local files, arbitrary hosts, query-bearing URLs and signed/private URLs are excluded. Rejected artwork falls back to the application icon. Artist and playback progress can be hidden independently; the local preview reflects the selected options. The connected account avatar is fetched from Discord’s CDN in memory only.
 
 Normal build/test (no SDK):
 ```sh

@@ -46,6 +46,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.foundation.shape.CircleShape
+import `in`.nishantapps.vesper.integration.discord.DiscordPresencePreferences
+import `in`.nishantapps.vesper.integration.discord.publicDiscordArtwork
+import `in`.nishantapps.vesper.integration.discord.loadDiscordAvatar
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.platform.LocalDensity
@@ -291,11 +297,22 @@ internal fun SettingsScreen(
             val status by discord.status.collectAsState()
             val delivery by discord.delivery.collectAsState()
             val username by discord.username.collectAsState()
+            val avatarUrl by discord.avatar.collectAsState()
+            val avatar by produceState<ImageBitmap?>(null,avatarUrl,online,status) {
+                value=null
+                if(online && status==3 && avatarUrl!=null) value=withContext(Dispatchers.IO) { loadDiscordAvatar(avatarUrl)?.asImageBitmap() }
+            }
             val saved by discord.saved.collectAsState()
             var enabled by remember(prefs) { mutableStateOf(prefs.getBoolean(key, false)) }
+            var showArtist by remember(prefs) { mutableStateOf(prefs.getBoolean(DiscordPresencePreferences.ARTIST,true)) }
+            var showProgress by remember(prefs) { mutableStateOf(prefs.getBoolean(DiscordPresencePreferences.PROGRESS,true)) }
+            var showArtwork by remember(prefs) { mutableStateOf(prefs.getBoolean(DiscordPresencePreferences.ARTWORK,false)) }
             DisposableEffect(prefs) {
                 val listener=android.content.SharedPreferences.OnSharedPreferenceChangeListener { _,name ->
                     if(name==key || name==null) enabled=prefs.getBoolean(key,false)
+                    if(name==DiscordPresencePreferences.ARTIST || name==null) showArtist=prefs.getBoolean(DiscordPresencePreferences.ARTIST,true)
+                    if(name==DiscordPresencePreferences.PROGRESS || name==null) showProgress=prefs.getBoolean(DiscordPresencePreferences.PROGRESS,true)
+                    if(name==DiscordPresencePreferences.ARTWORK || name==null) showArtwork=prefs.getBoolean(DiscordPresencePreferences.ARTWORK,false)
                 }
                 prefs.registerOnSharedPreferenceChangeListener(listener)
                 onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
@@ -309,9 +326,9 @@ internal fun SettingsScreen(
             })
             IntegrationProviderRow(R.drawable.ic_integration_discord, androidx.compose.ui.graphics.Color(0xff5865f2),
                 stringResource(R.string.ui_discord_presence_title), stringResource(R.string.ui_discord_presence_subtitle),
-                if(online && status==3 && username.isNotBlank()) "@$username" else connectionLabel, online && status==3, onClick=null)
+                if(online && status==3 && username.isNotBlank()) "@$username" else connectionLabel, online && status==3, avatar=avatar.takeIf { online && status==3 }, onClick=null)
             if(online) SettingsGroup(stringResource(R.string.ui_discord_presence_preview)) {
-                DiscordPresencePreview(m)
+                DiscordPresencePreview(m,showArtist,showProgress,showArtwork)
             } else Text(stringResource(R.string.ui_discord_offline_description),Modifier.padding(horizontal=4.dp),
                 color=Muted,fontSize=14.sp,lineHeight=20.sp)
             if(online || status in 1..3 || enabled || saved) SettingsGroup(stringResource(R.string.ui_connected_services)) {
@@ -339,6 +356,19 @@ internal fun SettingsScreen(
                     if (online && enabled && delivery != 0) Text(
                         stringResource(if (delivery > 0) R.string.ui_discord_presence_sent else R.string.ui_discord_presence_failed),
                         Modifier.padding(15.dp), color=Muted, fontSize=12.sp)
+                }
+            }
+            if(online) SettingsGroup(stringResource(R.string.ui_discord_customize)) {
+                SettingsToggle(stringResource(R.string.ui_discord_show_artist),stringResource(R.string.ui_discord_show_artist_description),showArtist) {
+                    showArtist=it; prefs.edit().putBoolean(DiscordPresencePreferences.ARTIST,it).apply()
+                }
+                SettingsDivider()
+                SettingsToggle(stringResource(R.string.ui_discord_show_progress),stringResource(R.string.ui_discord_show_progress_description),showProgress) {
+                    showProgress=it; prefs.edit().putBoolean(DiscordPresencePreferences.PROGRESS,it).apply()
+                }
+                SettingsDivider()
+                SettingsToggle(stringResource(R.string.ui_discord_show_artwork),stringResource(R.string.ui_discord_show_artwork_description),showArtwork) {
+                    showArtwork=it; prefs.edit().putBoolean(DiscordPresencePreferences.ARTWORK,it).apply()
                 }
             }
         }
@@ -658,7 +688,7 @@ private fun AudioCacheSettings() {
 }
 
 @Composable
-private fun IntegrationProviderRow(logo:Int,brand:androidx.compose.ui.graphics.Color,title:String,description:String,status:String,connected:Boolean,onClick:(()->Unit)?) {
+private fun IntegrationProviderRow(logo:Int,brand:androidx.compose.ui.graphics.Color,title:String,description:String,status:String,connected:Boolean,avatar:ImageBitmap?=null,onClick:(()->Unit)?) {
     val shape=RoundedCornerShape(18.dp)
     Row(Modifier.fillMaxWidth().clip(shape).background(Ink.copy(alpha=.045f))
         .then(if(onClick!=null) Modifier.adaptiveFocusOutline(18).clickable(role=Role.Button,onClick=onClick) else Modifier)
@@ -672,6 +702,7 @@ private fun IntegrationProviderRow(logo:Int,brand:androidx.compose.ui.graphics.C
             Text(description,color=Muted,fontSize=12.sp,lineHeight=16.sp)
             Text(status,color=if(connected) Accent else Muted,fontSize=12.sp,fontWeight=FontWeight.Medium)
         }
+        if(avatar!=null) Image(avatar,null,Modifier.size(36.dp).clip(CircleShape),contentScale=androidx.compose.ui.layout.ContentScale.Crop)
         if(onClick!=null) Icon(SettingsIcons.Chevron,null,Modifier.size(18.dp),tint=Muted)
     }
 }
@@ -705,7 +736,7 @@ private fun rememberValidatedInternet():Boolean {
 }
 
 @Composable
-private fun DiscordPresencePreview(m:RoomModel) {
+private fun DiscordPresencePreview(m:RoomModel,showArtist:Boolean,showProgress:Boolean,showArtwork:Boolean) {
     val record=m.currentRecord
     val track=if(m.playing) record?.tracks?.getOrNull(m.trackIndex) else null
     val title=track?.title ?: stringResource(R.string.ui_integration_example_track)
@@ -713,6 +744,7 @@ private fun DiscordPresencePreview(m:RoomModel) {
     val duration=if(track==null) 183_000L else m.duration.takeIf { it>0 } ?: (track.seconds*1000L).coerceAtLeast(0L)
     val elapsed=if(track==null) 47_000L else m.position.coerceIn(0L,duration)
     val progress=if(duration>0) (elapsed.toDouble()/duration).toFloat().coerceIn(0f,1f) else 0f
+    val art=if(showArtwork && track!=null && record!=null) publicDiscordArtwork(track.id,track.artUri ?: track.queueOrigin(record).artUri) else null
     Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
             .background(Ink.copy(alpha=.055f)).border(1.dp,Ink.copy(alpha=.08f),RoundedCornerShape(20.dp)).padding(15.dp),
@@ -723,12 +755,13 @@ private fun DiscordPresencePreview(m:RoomModel) {
             }
             Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                 Box(Modifier.size(54.dp).clip(RoundedCornerShape(14.dp)).background(Ink.copy(alpha=.045f)),contentAlignment=Alignment.Center) {
-                    Image(painterResource(R.drawable.ic_vesper),null,Modifier.size(48.dp))
+                    if(art!=null && record!=null) Cover(record.copy(art=0,artUri=art),Modifier.fillMaxSize(),decodeSize=54.dp)
+                    else Image(painterResource(R.drawable.ic_vesper),null,Modifier.size(48.dp))
                 }
                 Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)) {
                     Text(title,color=Ink,fontSize=15.sp,fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Ellipsis)
-                    if(artist.isNotBlank()) Text(artist,color=Muted,fontSize=12.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
-                    if(duration>0) {
+                    if(showArtist && artist.isNotBlank()) Text(artist,color=Muted,fontSize=12.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+                    if(showProgress && duration>0) {
                         Row(Modifier.fillMaxWidth().padding(top=3.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(7.dp)) {
                             Text(`in`.nishantapps.vesper.playback.time(elapsed),color=Muted,fontSize=11.sp)
                             Box(Modifier.weight(1f).height(4.dp).clip(RoundedCornerShape(50)).background(Ink.copy(alpha=.13f))

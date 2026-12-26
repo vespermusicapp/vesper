@@ -151,7 +151,7 @@ Java_in_nishantapps_vesper_integration_discord_DiscordNative_nativeStart(JNIEnv*
 
 extern "C" JNIEXPORT jboolean JNICALL
 Java_in_nishantapps_vesper_integration_discord_DiscordNative_nativePublish(JNIEnv* env, jobject,
- jbyteArray title, jbyteArray artist, jlong start, jlong end) {
+ jbyteArray title, jbyteArray artist, jlong start, jlong end, jbyteArray artwork) {
     try {
         if (!client || authStatus != 3) return JNI_FALSE;
         discordpp::Activity activity;
@@ -159,7 +159,13 @@ Java_in_nishantapps_vesper_integration_discord_DiscordNative_nativePublish(JNIEn
         activity.SetDetails(utf8(env, title));
         const auto artistName = utf8(env, artist);
         if (!artistName.empty()) activity.SetState(artistName);
-        // Use Discord's default application art until the optional asset is verified.
+        // Kotlin permits only explicitly opted-in, public thumbnail URLs.
+        const auto art = utf8(env, artwork);
+        if (!art.empty()) {
+            discordpp::ActivityAssets assets;
+            assets.SetLargeImage(art);
+            activity.SetAssets(assets);
+        }
         const auto startSeconds = unixSeconds(start);
         const auto endSeconds = unixSeconds(end);
         if (startSeconds > 0 && endSeconds > startSeconds) {
@@ -236,5 +242,16 @@ Java_in_nishantapps_vesper_integration_discord_DiscordNative_nativeUsername(JNIE
             if (user) return bytes(env, user->Username());
         }
     } catch (...) { logEvent("sdk_profile_unavailable"); }
+    return nullptr;
+}
+
+extern "C" JNIEXPORT jbyteArray JNICALL
+Java_in_nishantapps_vesper_integration_discord_DiscordNative_nativeAvatar(JNIEnv* env, jobject) {
+    try {
+        if (client && authStatus == 3) {
+            auto user = client->GetCurrentUserV2();
+            if (user) return bytes(env, user->AvatarUrl(discordpp::UserHandle::AvatarType::Png, discordpp::UserHandle::AvatarType::Png));
+        }
+    } catch (...) { logEvent("sdk_avatar_unavailable"); }
     return nullptr;
 }

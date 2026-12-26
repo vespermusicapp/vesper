@@ -18,6 +18,9 @@ import kotlinx.coroutines.flow.asStateFlow
 
 internal object DiscordPresencePreferences {
     const val KEY = "oauth_enabled"
+    const val ARTIST = "show_artist"
+    const val PROGRESS = "show_progress"
+    const val ARTWORK = "show_public_album_art"
     fun get(context: Context): SharedPreferences =
         context.getSharedPreferences("discord_presence", Context.MODE_PRIVATE)
 }
@@ -37,6 +40,8 @@ internal object DiscordNative {
     private val retry = Runnable { restore() }
     private val _username = MutableStateFlow("")
     val username = _username.asStateFlow()
+    private val _avatar = MutableStateFlow<String?>(null)
+    val avatar = _avatar.asStateFlow()
     private val _saved = MutableStateFlow(false)
     val saved = _saved.asStateFlow()
 
@@ -94,6 +99,7 @@ internal object DiscordNative {
                 deadline = SystemClock.elapsedRealtime() + 120_000
                 retryDelay = 15_000L
                 if (_username.value.isEmpty()) _username.value = safely<ByteArray?>(null) { nativeUsername() }?.toString(Charsets.UTF_8).orEmpty()
+                if (_avatar.value == null) _avatar.value = safeDiscordAvatar(safely<ByteArray?>(null) { nativeAvatar() }?.toString(Charsets.UTF_8))
             }
             _status.value = next
             handler.postDelayed(this, 250)
@@ -122,6 +128,7 @@ internal object DiscordNative {
         if (loaded) safely(false) { nativeClose(); true }
         _delivery.value = 0
         _username.value = ""
+        _avatar.value = null
         _status.value = status
     }
     private fun online(): Boolean = runCatching {
@@ -173,7 +180,7 @@ internal object DiscordNative {
         if (_status.value != 3) return false
         _delivery.value = 0
         nativePublish(payload.title.toByteArray(Charsets.UTF_8), payload.artist.toByteArray(Charsets.UTF_8),
-            payload.startMs, payload.endMs)
+            payload.startMs, payload.endMs, payload.artwork.toByteArray(Charsets.UTF_8))
     }
     private inline fun <T> safely(fallback: T, block: () -> T): T = try {
         block()
@@ -187,7 +194,8 @@ internal object DiscordNative {
     private external fun nativeStart(appId: String, refresh: ByteArray?): Boolean
     private external fun nativeTakeRefreshToken(): ByteArray?
     private external fun nativeUsername(): ByteArray?
-    private external fun nativePublish(title: ByteArray, artist: ByteArray, start: Long, end: Long): Boolean
+    private external fun nativeAvatar(): ByteArray?
+    private external fun nativePublish(title: ByteArray, artist: ByteArray, start: Long, end: Long, artwork: ByteArray): Boolean
     private external fun nativeClear()
     private external fun nativePump(): Int
     private external fun nativeAuthStatus(): Int
@@ -203,10 +211,12 @@ internal class DiscordPresenceManager(context: Context, private val player: Play
     private var last: PresencePayload? = null
     private var lastUpdate = -3_000L
     private var nextRetry = 0L
+    private var rejectedArtwork: String? = null
     private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (key == DiscordPresencePreferences.KEY || key == null) handler.post {
+        if (key == null || key in setOf(DiscordPresencePreferences.KEY,DiscordPresencePreferences.ARTIST,DiscordPresencePreferences.PROGRESS,DiscordPresencePreferences.ARTWORK)) handler.post {
             Log.i("VesperDiscord", "sharing_enabled=${prefs.getBoolean(DiscordPresencePreferences.KEY, false)}")
             nextRetry = 0
+            rejectedArtwork = null
             refresh()
         }
     }
@@ -215,8 +225,10 @@ internal class DiscordPresenceManager(context: Context, private val player: Play
             if (closed) return
             if (active && DiscordNative.delivery.value < 0 && last != null) {
                 Log.w("VesperDiscord", "presence_retry_scheduled")
+                val art=last?.artwork.orEmpty()
+                if(art.isNotEmpty()) rejectedArtwork=art
                 last = null
-                nextRetry = SystemClock.elapsedRealtime() + 30_000
+                nextRetry = SystemClock.elapsedRealtime() + if(art.isNotEmpty()) 3_000 else 30_000
             }
             refresh()
         }
@@ -248,8 +260,13 @@ internal class DiscordPresenceManager(context: Context, private val player: Play
         }
         val now = SystemClock.elapsedRealtime()
         val metadata = player.mediaMetadata
+        val publicArt=if(prefs.getBoolean(DiscordPresencePreferences.ARTWORK,false)) publicDiscordArtwork(
+            player.currentMediaItem?.mediaId,metadata.artworkUri?.toString()) else null
+        if(publicArt!=rejectedArtwork) rejectedArtwork=null
         val payload = PresencePayload.create(metadata.title?.toString(), metadata.artist?.toString(),
-            player.currentPosition, player.duration, player.playbackParameters.speed, System.currentTimeMillis())
+            player.currentPosition, player.duration, player.playbackParameters.speed, System.currentTimeMillis())?.withOptions(
+            prefs.getBoolean(DiscordPresencePreferences.ARTIST,true),prefs.getBoolean(DiscordPresencePreferences.PROGRESS,true),
+            publicArt?.takeUnless { it==rejectedArtwork })
         if (payload == null) {
             if (active) {
                 DiscordNative.safelyClear()
@@ -268,7 +285,7 @@ internal class DiscordPresenceManager(context: Context, private val player: Play
         if (active && now >= nextRetry) {
             val previous = last
             val changed = previous == null || previous.title != payload.title ||
-                previous.artist != payload.artist || abs(previous.startMs - payload.startMs) > 1500 ||
+                previous.artist != payload.artist || previous.artwork != payload.artwork || abs(previous.startMs - payload.startMs) > 1500 ||
                 abs(previous.endMs - payload.endMs) > 1500
             // Bound rapid skips/seeks; do not send periodic position updates.
             if ((changed || now - lastUpdate >= 60_000) && now - lastUpdate >= 3_000) {
