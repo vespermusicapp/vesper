@@ -78,6 +78,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -663,22 +665,38 @@ private fun DiscordPresencePreview(m:RoomModel) {
     val track=if(m.playing) record?.tracks?.getOrNull(m.trackIndex) else null
     val title=track?.title ?: stringResource(R.string.ui_integration_example_track)
     val artist=track?.artist?.takeIf { it.isNotBlank() } ?: if(track!=null) record?.artist.orEmpty() else stringResource(R.string.ui_integration_example_artist)
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Ink.copy(alpha=.055f)).padding(16.dp),
-        verticalArrangement=Arrangement.spacedBy(12.dp)) {
-        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-            Icon(painterResource(R.drawable.ic_integration_discord),null,Modifier.size(18.dp),tint=androidx.compose.ui.graphics.Color(0xff5865f2))
-            Text(stringResource(R.string.ui_discord_listening_to_vesper),color=Ink,fontSize=14.sp,fontWeight=FontWeight.SemiBold)
-        }
-        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(14.dp)) {
-            Box(Modifier.size(62.dp).clip(RoundedCornerShape(13.dp)).background(Ink.copy(alpha=.07f)),contentAlignment=Alignment.Center) {
-                androidx.compose.foundation.Image(painterResource(R.drawable.ic_vesper),null,Modifier.size(52.dp))
+    val duration=if(track==null) 183_000L else m.duration.takeIf { it>0 } ?: (track.seconds*1000L).coerceAtLeast(0L)
+    val elapsed=if(track==null) 47_000L else m.position.coerceIn(0L,duration)
+    val progress=if(duration>0) (elapsed.toDouble()/duration).toFloat().coerceIn(0f,1f) else 0f
+    Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+            .background(Ink.copy(alpha=.055f)).border(1.dp,Ink.copy(alpha=.08f),RoundedCornerShape(20.dp)).padding(15.dp),
+            verticalArrangement=Arrangement.spacedBy(14.dp)) {
+            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.ui_discord_listening_to_vesper),Modifier.weight(1f),color=Ink,fontSize=13.sp,fontWeight=FontWeight.Medium)
+                Icon(painterResource(R.drawable.ic_integration_discord),null,Modifier.size(18.dp),tint=androidx.compose.ui.graphics.Color(0xff5865f2))
             }
-            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-                Text(title,color=Ink,fontSize=16.sp,fontWeight=FontWeight.SemiBold,maxLines=2,overflow=TextOverflow.Ellipsis)
-                if(artist.isNotBlank()) Text(artist,color=Muted,fontSize=13.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.size(54.dp).clip(RoundedCornerShape(14.dp)).background(Ink.copy(alpha=.045f)),contentAlignment=Alignment.Center) {
+                    Image(painterResource(R.drawable.ic_vesper),null,Modifier.size(48.dp))
+                }
+                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                    Text(title,color=Ink,fontSize=15.sp,fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Ellipsis)
+                    if(artist.isNotBlank()) Text(artist,color=Muted,fontSize=12.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+                    if(duration>0) {
+                        Row(Modifier.fillMaxWidth().padding(top=3.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(7.dp)) {
+                            Text(`in`.nishantapps.vesper.playback.time(elapsed),color=Muted,fontSize=11.sp)
+                            Box(Modifier.weight(1f).height(4.dp).clip(RoundedCornerShape(50)).background(Ink.copy(alpha=.13f))
+                                .semantics { progressBarRangeInfo=ProgressBarRangeInfo(progress,0f..1f) }) {
+                                Box(Modifier.fillMaxWidth(progress).fillMaxHeight().background(Accent))
+                            }
+                            Text(`in`.nishantapps.vesper.playback.time(duration),color=Muted,fontSize=11.sp)
+                        }
+                    }
+                }
             }
         }
-        Text(stringResource(if(track==null) R.string.ui_discord_preview_example else R.string.ui_discord_preview_current),color=Muted,fontSize=12.sp)
+        Text(stringResource(if(track==null) R.string.ui_discord_preview_example else R.string.ui_discord_preview_current),Modifier.padding(horizontal=4.dp),color=Muted,fontSize=12.sp)
     }
 }
 

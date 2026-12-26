@@ -1332,7 +1332,7 @@
     <string name="ui_integration_lastfm_unavailable">Last.fm linking is not available yet. The service must be configured before you can authorize your account.</string>
     <string name="ui_back_to_integrations">Back to integrations</string>
     <string name="ui_discord_presence_preview">Rich Presence preview</string>
-    <string name="ui_discord_listening_to_vesper">Listening to Vesper</string>
+    <string name="ui_discord_listening_to_vesper">Listening to Vesper Music</string>
     <string name="ui_integration_example_track">Example track</string>
     <string name="ui_integration_example_artist">Example artist</string>
     <string name="ui_discord_preview_example">Example only. Play a track to preview your current listening activity.</string>
