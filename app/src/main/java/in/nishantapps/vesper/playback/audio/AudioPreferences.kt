@@ -23,7 +23,8 @@ internal data class AudioPreferences(
     /** Seconds of overlap between tracks; 0 uses native Media3 playlist transitions. */
     val crossfadeSeconds:Int=0,
     val adaptiveCrossfade:Boolean=false,
-    val levelingTarget:LevelingTarget=LevelingTarget.BALANCED
+    val levelingTarget:LevelingTarget=LevelingTarget.BALANCED,
+    val parametric:ParametricEq=ParametricEq()
 ) {
     companion object {
         fun read(prefs:SharedPreferences):AudioPreferences {
@@ -34,7 +35,8 @@ internal data class AudioPreferences(
                 prefs.getBoolean("eq_enabled",false),preset,bands,prefs.getBoolean("normalize",false),prefs.getBoolean("skip_silence",false),
                 prefs.getInt("stereo_balance",0).coerceIn(-100,100),
                 prefs.getInt("crossfade_seconds",0).coerceIn(0,MAX_CROSSFADE_SECONDS),prefs.getBoolean("adaptive_crossfade",false),
-                runCatching{LevelingTarget.valueOf(prefs.getString("leveling_target","BALANCED")!!)}.getOrDefault(LevelingTarget.BALANCED))
+                runCatching{LevelingTarget.valueOf(prefs.getString("leveling_target","BALANCED")!!)}.getOrDefault(LevelingTarget.BALANCED),
+                ParametricEq.decode(prefs.getString("parametric_eq",null)) ?: ParametricEq())
         }
     }
     fun save(prefs:SharedPreferences) {
@@ -45,6 +47,7 @@ internal data class AudioPreferences(
             .putInt("crossfade_seconds",crossfadeSeconds.coerceIn(0,MAX_CROSSFADE_SECONDS))
             .putBoolean("adaptive_crossfade",adaptiveCrossfade)
             .putString("leveling_target",levelingTarget.name)
+            .putString("parametric_eq",parametric.encode())
             .apply()
     }
 }

@@ -83,7 +83,7 @@ internal object VesperBackupCodec {
             .put("preset",s.audio.preset.name).put("bands",JSONArray(s.audio.bands))
             .put("normalize",s.audio.normalization).put("skipSilence",s.audio.skipSilence)
             .put("balance",s.audio.balance).put("crossfade",s.audio.crossfadeSeconds)
-            .put("adaptiveCrossfade",s.audio.adaptiveCrossfade).put("leveling",s.audio.levelingTarget.name))
+            .put("adaptiveCrossfade",s.audio.adaptiveCrossfade).put("leveling",s.audio.levelingTarget.name).put("parametric",s.audio.parametric.encode()))
     fun encode(backup:VesperBackup,selection:BackupSelection=BackupSelection()):String {
         val doc=JSONObject().put("format","vesper-backup").put("version",1).put("createdAt",backup.createdAt)
         if(selection.settings && backup.settings!=null)doc.put("settings",settings(backup.settings))
@@ -147,7 +147,8 @@ internal object VesperBackupCodec {
             boolean(a,"equalizer"),EqPreset.valueOf(text(a,"preset",32)),gains,
             boolean(a,"normalize"),boolean(a,"skipSilence"),integer(a,"balance",-100,100),
             integer(a,"crossfade",0,MAX_CROSSFADE_SECONDS),boolean(a,"adaptiveCrossfade"),
-            LevelingTarget.valueOf(text(a,"leveling",32)))
+            LevelingTarget.valueOf(text(a,"leveling",32)),
+            if(a.has("parametric")) requireNotNull(ParametricEq.decode(text(a,"parametric",128))) else ParametricEq())
         return BackupSettings(PlayerLayout.valueOf(text(o,"player",32)),MiniPlayerStyle.valueOf(text(o,"mini",32)),
             boolean(o,"motion"),boolean(o,"hideNavigation"),decimal(o,"speed",.5f,2f),decimal(o,"pitch",.75f,1.25f),
             audio,boolean(o,"adaptive"),boolean(o,"recovery"),boolean(o,"dataSaver"),boolean(o,"lowerQuality"),

@@ -817,7 +817,7 @@
     <string name="ui_selected_output_is_disconnected_default_eq_is_active">Selected output is disconnected. Default EQ is active.</string>
     <string name="ui_android_did_not_expose_a_stable_device_identifier_similar_outp">Android did not expose a stable device identifier. Similar outputs share this profile.</string>
     <string name="ui_forget_this_device_eq">Forget this device EQ</string>
-    <string name="ui_only_eq_enablement_preset_and_bands_are_device_specific_balanc">Only EQ enablement, preset and bands are device-specific. Balance, normalization and crossfade remain global.</string>
+    <string name="ui_only_eq_enablement_preset_and_bands_are_device_specific_balanc">EQ enablement, preset, bands and parametric settings are device-specific. Balance, normalization and crossfade remain global.</string>
     <string name="ui_swipe_left">Swipe left</string>
     <string name="ui_next_song_artwork_or_song_details">Next song · artwork or song details</string>
     <string name="ui_swipe_right">Swipe right</string>
@@ -1310,4 +1310,16 @@
     <string name="ui_mcp_pair_again">Connection expired. Connect from the browser again.</string>
     <string name="car_liked_songs">Liked songs</string>
     <string name="car_song_range">Songs %1$d–%2$d</string>
+    <string name="ui_parametric_eq">Parametric EQ</string>
+    <string name="ui_parametric_eq_detail">Adjust the center frequency, gain and bandwidth of five bands</string>
+    <string name="ui_eq_band_frequency">Frequency: %1$d Hz</string>
+    <string name="ui_eq_band_gain">Gain: %1$+d dB</string>
+    <string name="ui_eq_band_q">Q: %1$.2f</string>
+    <string name="ui_eq_preamp">Preamp: %1$d dB</string>
+    <string name="ui_eq_frequency">Band frequency</string>
+    <string name="ui_eq_gain">Band gain</string>
+    <string name="ui_eq_bandwidth">Band Q (higher is narrower)</string>
+    <string name="ui_eq_preamp_label">Preamp attenuation</string>
+    <string name="ui_eq_reset_parametric">Reset parametric EQ</string>
+    <string name="ui_eq_parametric_headroom">Extra headroom and linked sample-peak protection reduce clipping. Bands above the usable sample-rate range are skipped.</string>
 </resources>

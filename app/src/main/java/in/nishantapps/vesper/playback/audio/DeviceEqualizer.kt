@@ -15,10 +15,10 @@ import java.util.Locale
 
 internal data class DeviceEqRoute(val key:String,val label:String,val shared:Boolean)
 internal data class EqRouteSnapshot(val automatic:DeviceEqRoute?=null,val connected:List<DeviceEqRoute> = emptyList())
-internal data class DeviceEqProfile(val enabled:Boolean,val preset:EqPreset,val bands:List<Int>) {
-    fun applyTo(base:AudioPreferences)=base.copy(equalizer=enabled,preset=preset,bands=bands)
+internal data class DeviceEqProfile(val enabled:Boolean,val preset:EqPreset,val bands:List<Int>,val parametric:ParametricEq=ParametricEq()) {
+    fun applyTo(base:AudioPreferences)=base.copy(equalizer=enabled,preset=preset,bands=bands,parametric=parametric)
     companion object {
-        fun from(audio:AudioPreferences)=DeviceEqProfile(audio.equalizer,audio.preset,audio.bands.map{it.coerceIn(-6,6)})
+        fun from(audio:AudioPreferences)=DeviceEqProfile(audio.equalizer,audio.preset,audio.bands.map{it.coerceIn(-6,6)},audio.parametric)
     }
 }
 internal const val DEFAULT_EQ_ROUTE="default"
@@ -38,7 +38,8 @@ internal object DeviceEqCodec {
     fun encode(profiles:Map<String,DeviceEqProfile>):String=JSONObject().apply {
         profiles.entries.take(DEVICE_EQ_LIMIT).forEach{(k,v)->
             if(keyPattern.matches(k) && v.bands.size==5)put(k,JSONObject().put("enabled",v.enabled)
-                .put("preset",v.preset.name).put("bands",v.bands.joinToString(",")))
+                .put("preset",v.preset.name).put("bands",v.bands.joinToString(","))
+                .put("parametric",v.parametric.encode()))
         }
     }.toString()
     fun decode(raw:String?):Map<String,DeviceEqProfile> = runCatching {
@@ -51,7 +52,8 @@ internal object DeviceEqCodec {
             val parts=obj.optString("bands").split(',')
             if(parts.size!=5)return@mapNotNull null
             val bands=parts.map{it.toIntOrNull()?.coerceIn(-6,6) ?: return@mapNotNull null}
-            k to DeviceEqProfile(obj.optBoolean("enabled",false),preset,bands)
+            val parametric=ParametricEq.decode(if(obj.has("parametric"))obj.optString("parametric") else null) ?: return@mapNotNull null
+            k to DeviceEqProfile(obj.optBoolean("enabled",false),preset,bands,parametric)
         }.toMap()
     }.getOrDefault(emptyMap())
 }

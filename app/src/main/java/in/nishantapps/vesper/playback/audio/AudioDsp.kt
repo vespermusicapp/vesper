@@ -48,10 +48,10 @@ internal class StereoBalance(private val sampleRate:Int,initial:Int) {
 /** Stable peaking filters with per-channel state. Positive bands are relative to
  *  compensating headroom; output is limited and never intentionally amplified above full scale. */
 internal class PcmToneEngine(private val sampleRate:Int,private val channels:Int,preferences:AudioPreferences,previous:PcmToneEngine?=null) {
-    private class Filter(frequency:Int,db:Int,rate:Int) {
+    private class Filter(frequency:Int,db:Int,rate:Int,q:Double) {
         private val a=dbGain(db/2.0)
-        private val w=2*PI*frequency.coerceAtMost((rate*.45).toInt())/rate
-        private val alpha=sin(w)/(2*1.0)
+        private val w=2*PI*frequency/rate
+        private val alpha=sin(w)/(2*q)
         private val a0=1+alpha/a
         private val b0=(1+alpha*a)/a0
         private val b1=-2*cos(w)/a0
@@ -68,18 +68,26 @@ internal class PcmToneEngine(private val sampleRate:Int,private val channels:Int
         }
     }
     private val activeBands=preferences.bands.map{it.coerceIn(-6,6)}
-    private val enabled=preferences.equalizer && activeBands.any{it!=0}
+    private val shape=preferences.parametric.takeIf{it.enabled} ?: ParametricEq()
+    private val usableBands=activeBands.mapIndexedNotNull { i,g ->
+        val frequency=shape.frequencies.getOrElse(i){1000}
+        if(g==0 || (shape.enabled && frequency>=sampleRate*.49)) null
+        else Triple(if(shape.enabled)frequency else frequency.coerceAtMost((sampleRate*.45).toInt()),
+            g,shape.qHundredths.getOrElse(i){100}/100.0)
+    }
+    private val enabled=preferences.equalizer && (usableBands.isNotEmpty() || shape.preampDb<0)
+    private val protect=preferences.equalizer && shape.enabled && enabled
     private val leveling=preferences.normalization
     private val filters=Array(channels) {
-        if(enabled)eqFrequencies.zip(activeBands).filter{it.second!=0}.map { (f,g)->Filter(f,g,sampleRate) }
+        if(enabled)usableBands.map{(f,g,q)->Filter(f,g,sampleRate,q)}
         else emptyList()
     }
-    private val headroom=if(enabled)dbGain(-activeBands.sumOf{max(0,it)}.toDouble()) else 1.0
+    private val headroom=if(enabled)dbGain(shape.preampDb-usableBands.sumOf{max(0,it.second)}.toDouble()) else 1.0
     private val target=preferences.levelingTarget
     // Device EQ swaps should not restart an unrelated loudness envelope.
     private val leveler:LoudnessLeveler?=if(leveling)previous?.takeIf{it.sampleRate==sampleRate && it.channels==channels && it.leveling && it.target==target}?.leveler
         ?: LoudnessLeveler(sampleRate,channels,target) else null
-    private val peakGuard:LinkedPeakGuard?=if(leveling)previous?.takeIf{it.sampleRate==sampleRate && it.channels==channels && it.leveling}?.peakGuard ?: LinkedPeakGuard(sampleRate) else null
+    private val peakGuard:LinkedPeakGuard?=if(leveling || protect)previous?.takeIf{it.sampleRate==sampleRate && it.channels==channels}?.peakGuard ?: LinkedPeakGuard(sampleRate) else null
     private val frame=DoubleArray(channels)
     private var channel=0
     private val stereo=if(channels==2)StereoBalance(sampleRate,preferences.balance) else null
@@ -105,7 +113,7 @@ internal class PcmToneEngine(private val sampleRate:Int,private val channels:Int
         return pcm(x*(peakGuard?.gainForPeak(abs(x)) ?: 1.0))
     }
     fun processFrame(input:ByteBuffer,output:ByteBuffer) {
-        if(!leveling) {
+        if(peakGuard==null) {
             repeat(channels){output.putShort(sample(input.short))}
             return
         }
@@ -143,7 +151,8 @@ internal class ToneProcessor(initial:AudioPreferences):BaseAudioProcessor() {
         val output=replaceOutputBuffer(count).order(ByteOrder.nativeOrder())
         val config=preferences
         // Moving the balance slider must not reset the EQ filters or loudness envelope.
-        val toneConfig=config.copy(balance=0,quality=QualityPreference.HIGH,skipSilence=false,crossfadeSeconds=0,adaptiveCrossfade=false,levelingTarget=if(config.normalization)config.levelingTarget else LevelingTarget.BALANCED)
+        val toneConfig=config.copy(balance=0,quality=QualityPreference.HIGH,skipSilence=false,crossfadeSeconds=0,adaptiveCrossfade=false,levelingTarget=if(config.normalization)config.levelingTarget else LevelingTarget.BALANCED,
+            parametric=if(config.equalizer && config.parametric.enabled)config.parametric else ParametricEq())
         if(applied!=toneConfig || engine==null) {
             engine=PcmToneEngine(inputAudioFormat.sampleRate,inputAudioFormat.channelCount,config,engine)
             applied=toneConfig
