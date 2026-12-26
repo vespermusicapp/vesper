@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -6,9 +8,19 @@ plugins {
 val extensionsEnabled = providers.gradleProperty("vesperExtensions").orNull == "true"
 val sdkHomeDirectory = if (extensionsEnabled) providers.gradleProperty("vesperSdkHomeDir").orNull else null
 // Proprietary SDK is deliberately absent from ordinary builds and all releases.
+// A local.properties configuration is only read when explicitly requested.
+val discordLocal = providers.gradleProperty("vesperDiscordLocal").orNull == "true"
+val discordProperties = Properties().apply {
+    if (discordLocal) {
+        val localConfig = providers.fileContents(rootProject.layout.projectDirectory.file("local.properties")).asText.orNull
+        if (localConfig != null) load(localConfig.reader())
+    }
+}
 val discordSdkPath = providers.gradleProperty("vesperDiscordSdk").orNull
+    ?: discordProperties.getProperty("vesperDiscordSdk")
 val discordAppId = providers.gradleProperty("vesperDiscordAppId").orNull
-val discordEnabled = discordSdkPath != null || discordAppId != null
+    ?: discordProperties.getProperty("vesperDiscordAppId")
+val discordEnabled = discordLocal || discordSdkPath != null || discordAppId != null
 val discordAar = discordSdkPath?.let { rootProject.file(it) }
 if (discordEnabled) {
     require(discordAar?.isFile == true && discordAar.extension == "aar") {

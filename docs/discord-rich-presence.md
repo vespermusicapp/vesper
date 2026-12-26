@@ -34,6 +34,16 @@ Install a current Android NDK with C++20 support and CMake 3.22.1. Vesper's minS
   -PvesperDiscordAppId=YOUR_VESPER_APPLICATION_ID
 ```
 
+Alternatively, put both values in the ignored worktree-root `local.properties`
+using `vesperDiscordSdk` and `vesperDiscordAppId`, then explicitly opt in:
+
+```sh
+./gradlew :app:assembleDebug -PvesperDiscordLocal=true
+```
+
+Without that flag or the command-line SDK properties, the ordinary build
+does not load or include the SDK, even if local configuration exists.
+
 Both properties are required. The build is intentionally restricted to local
 debug with arm64-v8a/x86_64; check the official AAR supports both or adjust the
 ABI filters to its documented distribution. Do not upload the resulting APK
