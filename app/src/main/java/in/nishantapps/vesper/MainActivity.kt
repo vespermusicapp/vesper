@@ -419,6 +419,7 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
     var settingsCategory by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<SettingsCategory?>(null) }
     LaunchedEffect(settingsCategory) {
         if (!FeatureFlags.EXTENSIONS && settingsCategory == SettingsCategory.EXTENSIONS) settingsCategory = null
+        if (!BuildConfig.DISCORD_PRESENCE_AVAILABLE && settingsCategory == SettingsCategory.DISCORD) settingsCategory = SettingsCategory.ACCOUNT
     }
     val openMcpSettingsRequested = m.mcp.openSettingsRequested
     LaunchedEffect(openMcpSettingsRequested) {
@@ -459,7 +460,7 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
     LaunchedEffect(m.message) { m.message?.let { message=it; m.message=null } }
     LaunchedEffect(message) { if(message!=null) { delay(2800);message=null } }
     BackHandler(m.screen!=Screen.HOME || sheet!=null || m.songMenu!=null || m.qualityDetails!=null || homeEditing || confirmHomeReset) {
-        if(m.qualityDetails!=null)m.closeQualityDetails() else if(m.songMenu!=null) m.closeSongMenu() else if(confirmHomeReset) confirmHomeReset=false else if(sheet!=null) sheet=null else if(homePicker) homePicker=false else if(homeEditing) homeEditing=false else if(m.screen==Screen.SETTINGS && settingsCategory!=null) settingsCategory=null else m.back()
+        if(m.qualityDetails!=null)m.closeQualityDetails() else if(m.songMenu!=null) m.closeSongMenu() else if(confirmHomeReset) confirmHomeReset=false else if(sheet!=null) sheet=null else if(homePicker) homePicker=false else if(homeEditing) homeEditing=false else if(m.screen==Screen.SETTINGS && settingsCategory!=null) settingsCategory=`in`.nishantapps.vesper.ui.settings.parentSettingsCategory(settingsCategory) else m.back()
     }
     val showChrome=m.screen in listOf(Screen.HOME,Screen.SEARCH,Screen.LIBRARY,Screen.BROWSE,Screen.SETTINGS)
     val bottomModalOpen = sheet!=null || m.songMenu!=null || showAccountLogin || confirmHomeReset || homePicker || homeMenu!=null

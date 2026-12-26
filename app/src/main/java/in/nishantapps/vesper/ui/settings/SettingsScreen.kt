@@ -95,7 +95,8 @@ internal fun SettingsScreen(
     var query by rememberSaveable { mutableStateOf("") }
     val detail:@Composable (SettingsCategory)->Unit = { category ->
             when(category) {
-        SettingsCategory.ACCOUNT -> SettingsGroup(stringResource(R.string.ui_connected_services)) {
+        SettingsCategory.ACCOUNT -> {
+            SettingsGroup(stringResource(R.string.ui_connected_services)) {
             val info=m.youtubeAccountInfo
             Row(Modifier.fillMaxWidth().padding(14.dp),verticalAlignment=Alignment.CenterVertically) {
                 Box(Modifier.size(52.dp).glass(26),contentAlignment=Alignment.Center) {
@@ -124,6 +125,15 @@ internal fun SettingsScreen(
             SettingsDivider()
             SettingsLink(if(m.youtubeAccountSaved || m.youtubeAccountConnected)stringResource(R.string.ui_manage_account) else stringResource(R.string.ui_sign_in),
                 stringResource(R.string.ui_youtube_music_8f8af6c32),account)
+            }
+            if (BuildConfig.DISCORD_PRESENCE_AVAILABLE) {
+                SettingsGroup(stringResource(R.string.ui_account_integrations_group)) {
+                    SettingsLink(stringResource(R.string.ui_integrations),
+                        stringResource(R.string.ui_account_integrations_subtitle)) {
+                        onCategory(SettingsCategory.DISCORD)
+                    }
+                }
+            }
         }
         SettingsCategory.CUSTOMIZATION -> {
         SettingsGroup(stringResource(R.string.ui_home)) {
@@ -367,12 +377,18 @@ internal fun SettingsScreen(
                     .padding(horizontal=12.dp).padding(top=(topClearance-panelTop+8.dp).coerceAtLeast(16.dp)),
                     verticalArrangement=Arrangement.spacedBy(12.dp)) {
                     SettingsDirectory(query,{query=it},onCategory={onCategory(it)},compact=true,
-                        selected=selected,listScroll=scrolls.getValue(null),listBottom=scrollBottom)
+                        selected=if(selected==SettingsCategory.DISCORD && query.isBlank()) SettingsCategory.ACCOUNT else selected,
+                        listScroll=scrolls.getValue(null),listBottom=scrollBottom)
                 }
                 Column(Modifier.weight(1f).fillMaxHeight()
                     .clip(RoundedCornerShape(22.dp)).background(Night.copy(alpha=.20f))
                     .padding(horizontal=20.dp).padding(top=(topClearance-panelTop+8.dp).coerceAtLeast(16.dp))) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        if (selected == SettingsCategory.DISCORD) {
+                            IconButton(onClick={onCategory(SettingsCategory.ACCOUNT)}) {
+                                Icon(SettingsIcons.Back,stringResource(R.string.ui_back_to_account),Modifier.size(24.dp),tint=Ink)
+                            }
+                        }
                         Text(uiText(selected.title), Modifier.weight(1f), color=Ink,fontSize=28.sp,
                             fontWeight=FontWeight.SemiBold,letterSpacing=(-.6).sp,lineHeight=34.sp)
                         if (selected == SettingsCategory.MCP && m.mcp.active)
@@ -399,7 +415,7 @@ internal fun SettingsScreen(
     val direction=if(LocalLayoutDirection.current==LayoutDirection.Ltr)1 else -1
     AnimatedContent(targetState=currentCategory,modifier=Modifier.fillMaxSize().imePadding().clipToBounds(),
         transitionSpec={
-            val forward=targetState!=null
+            val forward=targetState!=null && parentSettingsCategory(initialState)!=targetState
             val sign=if(forward)direction else -direction
             val enterFraction=if(forward).10f else .06f
             val exitFraction=if(forward).06f else .10f
@@ -424,8 +440,8 @@ internal fun SettingsScreen(
         } else {
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,
                 horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                IconButton(onClick={if(current)onCategory(null)},enabled=current) {
-                    Icon(SettingsIcons.Back,stringResource(R.string.ui_back_to_settings),Modifier.size(24.dp),tint=Ink)
+                IconButton(onClick={if(current)onCategory(parentSettingsCategory(category))},enabled=current) {
+                    Icon(SettingsIcons.Back,stringResource(if(category==SettingsCategory.DISCORD) R.string.ui_back_to_account else R.string.ui_back_to_settings),Modifier.size(24.dp),tint=Ink)
                 }
                 Text(uiText(category.title),Modifier.weight(1f),color=Ink,fontSize=30.sp,fontWeight=FontWeight.SemiBold,letterSpacing=(-.8).sp,lineHeight=34.sp)
                 if (category == SettingsCategory.MCP && current && m.mcp.active)

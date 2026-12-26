@@ -62,7 +62,7 @@ process restart or token expiration. Disconnect ends the local session; users
 can revoke the grant from Discord Authorized Apps. Verify the merged debug manifest:
 the SDK must not add voice, microphone, contacts, camera or unrelated permissions.
 
-Open Vesper, then Settings → Discord → Connect Discord. Authorize only if
+Open Vesper, then Settings → Account → Integrations → Connect Discord. Authorize only if
 you meet Discord’s age/account requirements and applicable guardian consent
 requirements. Once connected, explicitly enable Rich Presence and play a track.
 The settings page reports connection and presence-delivery status separately. Verify the profile

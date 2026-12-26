@@ -16,7 +16,8 @@ internal enum class SettingsCategory(val titleRes:Int,val subtitleRes:Int,val ke
     CUSTOMIZATION(R.string.ui_customization,R.string.ui_home_shelves_and_player_gestures,"customize home reset layout compact cards artist names subtitles play buttons widgets swipe left swipe right swipe down swipe up double-tap artwork gestures"),
     EXTENSIONS(R.string.ui_extensions,R.string.ui_manage_installed_extensions,"import file install extension enable disable native UI"),
     MCP(R.string.ui_mcp,R.string.ui_connect_a_gateway_or_view_another_vesper_device,"mcp connect gateway chatgpt pairing admin client code"),
-    DISCORD(R.string.ui_discord_presence_title,R.string.ui_discord_presence_subtitle,"discord rich presence activity listening share"),
+    // Keep the legacy enum ID for Android saved-state compatibility; this is the Account integrations subpage.
+    DISCORD(R.string.ui_integrations,R.string.ui_account_integrations_subtitle,"integrations discord rich presence activity listening share"),
     LIBRARY(R.string.ui_library_insights,R.string.ui_saved_music_and_listening_statistics,"saved records imported songs music on device listening time top songs artists albums vesper insights history automatic music scan index mediastore permissions device audio"),
     ABOUT(R.string.ui_about,R.string.ui_updates_changelog_and_version,"app information source code github open source license privacy acknowledgements report bug feature check for updates software update release notes changelog replay introduction spotlight tour version")
 ;
@@ -29,11 +30,16 @@ internal fun matchingSettingsCategories(query:String,localizedLabels:Map<Setting
     val words=query.trim().lowercase(Locale.ROOT).split(Regex("""\s+""")).filter{it.isNotEmpty()}
     return SettingsCategory.entries.filter{category->
         if (!extensionsEnabled && category == SettingsCategory.EXTENSIONS) return@filter false
-        if (!discordEnabled && category == SettingsCategory.DISCORD) return@filter false
+        // Nested integrations are reached from Account; direct search still works.
+        if (category == SettingsCategory.DISCORD && (!discordEnabled || words.isEmpty())) return@filter false
         val searchable=(category.keywords+" "+localizedLabels[category].orEmpty()).lowercase(Locale.ROOT)
         words.all{it in searchable}
     }
 }
+
+/** Integrations is an Account subpage; all other categories return to the directory. */
+internal fun parentSettingsCategory(category:SettingsCategory?):SettingsCategory? =
+    if (category == SettingsCategory.DISCORD) SettingsCategory.ACCOUNT else null
 
 /** Use the actual available window width, not the physical device. */
 internal fun useSettingsPanels(widthDp:Float):Boolean=widthDp>=700f
