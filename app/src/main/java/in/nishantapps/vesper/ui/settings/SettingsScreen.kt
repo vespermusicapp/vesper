@@ -4,6 +4,11 @@ import `in`.nishantapps.vesper.ui.localization.uiText
 
 import `in`.nishantapps.vesper.ui.localization.appText
 
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.ui.res.stringResource
 import `in`.nishantapps.vesper.ui.localization.*
 
@@ -257,11 +262,12 @@ internal fun SettingsScreen(
             `in`.nishantapps.vesper.integration.mcp.McpSettings(m.mcp)
         SettingsCategory.DISCORD -> {
             val discordStatus by `in`.nishantapps.vesper.integration.discord.DiscordNative.status.collectAsState()
+            val online=rememberValidatedInternet()
             Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(10.dp)) {
                 IntegrationProviderRow(R.drawable.ic_integration_discord, androidx.compose.ui.graphics.Color(0xff5865f2),
                     stringResource(R.string.ui_discord_presence_title), stringResource(R.string.ui_discord_presence_subtitle),
-                    stringResource(if(discordStatus==3) R.string.ui_connected else R.string.ui_not_connected),
-                    discordStatus==3) { onCategory(SettingsCategory.DISCORD_DETAILS) }
+                    stringResource(if(!online) R.string.ui_discord_offline else if(discordStatus==3) R.string.ui_connected else R.string.ui_not_connected),
+                    online && discordStatus==3) { onCategory(SettingsCategory.DISCORD_DETAILS) }
                 IntegrationProviderRow(R.drawable.ic_integration_lastdotfm, androidx.compose.ui.graphics.Color(0xffd51007),
                     stringResource(R.string.ui_integration_lastfm), stringResource(R.string.ui_integration_lastfm_description),
                     stringResource(R.string.ui_integration_setup_required), false) { onCategory(SettingsCategory.LASTFM_DETAILS) }
@@ -276,6 +282,7 @@ internal fun SettingsScreen(
         }
         SettingsCategory.DISCORD_DETAILS -> {
             val context = LocalContext.current
+            val online=rememberValidatedInternet()
             val prefs = remember(context) {
                 `in`.nishantapps.vesper.integration.discord.DiscordPresencePreferences.get(context)
             }
@@ -284,7 +291,7 @@ internal fun SettingsScreen(
             val status by discord.status.collectAsState()
             val delivery by discord.delivery.collectAsState()
             var enabled by remember { mutableStateOf(prefs.getBoolean(key, false)) }
-            val connectionLabel = stringResource(when (status) {
+            val connectionLabel = stringResource(if(!online) R.string.ui_discord_offline else when (status) {
                 1 -> R.string.ui_discord_authorizing
                 2 -> R.string.ui_discord_connecting
                 3 -> R.string.ui_discord_connected
@@ -293,33 +300,33 @@ internal fun SettingsScreen(
             })
             IntegrationProviderRow(R.drawable.ic_integration_discord, androidx.compose.ui.graphics.Color(0xff5865f2),
                 stringResource(R.string.ui_discord_presence_title), stringResource(R.string.ui_discord_presence_subtitle),
-                connectionLabel, status==3, onClick=null)
-            SettingsGroup(stringResource(R.string.ui_discord_presence_preview)) {
+                connectionLabel, online && status==3, onClick=null)
+            if(online) SettingsGroup(stringResource(R.string.ui_discord_presence_preview)) {
                 DiscordPresencePreview(m)
-            }
-            SettingsGroup(stringResource(R.string.ui_connected_services)) {
+            } else Text(stringResource(R.string.ui_discord_offline_description),Modifier.padding(horizontal=4.dp),
+                color=Muted,fontSize=14.sp,lineHeight=20.sp)
+            if(online || status in 1..3 || enabled) SettingsGroup(stringResource(R.string.ui_connected_services)) {
                 /* Connection actions intentionally require a tap; the preview never shares activity. */
-                if (status == 0 || status == 4) {
-
+                if (online && (status == 0 || status == 4)) {
                     SettingsLink(stringResource(R.string.ui_discord_connect), stringResource(R.string.ui_discord_presence_requirement)) {
                         prefs.edit().putBoolean(key, false).apply()
                         enabled = false
                         discord.connect()
                     }
-                } else {
+                } else if(status in 1..3 || enabled) {
                     SettingsLink(stringResource(R.string.ui_discord_disconnect), stringResource(R.string.ui_discord_disconnect_description)) {
                         prefs.edit().putBoolean(key, false).apply()
                         enabled = false
                         discord.disconnect()
                     }
                 }
-                if (status == 3) {
+                if (status == 3 && (online || enabled)) {
                     SettingsToggle(stringResource(R.string.ui_discord_presence_enable),
                         stringResource(R.string.ui_discord_presence_privacy), enabled) { value ->
                         prefs.edit().putBoolean(key, value).apply()
                         enabled = value
                     }
-                    if (enabled && delivery != 0) Text(
+                    if (online && enabled && delivery != 0) Text(
                         stringResource(if (delivery > 0) R.string.ui_discord_presence_sent else R.string.ui_discord_presence_failed),
                         Modifier.padding(15.dp), color=Muted, fontSize=12.sp)
                 }
@@ -657,6 +664,34 @@ private fun IntegrationProviderRow(logo:Int,brand:androidx.compose.ui.graphics.C
         }
         if(onClick!=null) Icon(SettingsIcons.Chevron,null,Modifier.size(18.dp),tint=Muted)
     }
+}
+
+@Composable
+private fun rememberValidatedInternet():Boolean {
+    val context=LocalContext.current.applicationContext
+    val connectivity=remember(context) { context.getSystemService(ConnectivityManager::class.java) }
+    fun isOnline():Boolean=runCatching {
+        val caps=connectivity?.getNetworkCapabilities(connectivity.activeNetwork)
+        caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)==true &&
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }.getOrDefault(false)
+    var online by remember(connectivity) { mutableStateOf(isOnline()) }
+    DisposableEffect(connectivity) {
+        val handler=Handler(Looper.getMainLooper())
+        val refresh=Runnable { online=isOnline() }
+        val callback=object:ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network:Network) { handler.post(refresh) }
+            override fun onLost(network:Network) { handler.post(refresh) }
+            override fun onCapabilitiesChanged(network:Network,caps:NetworkCapabilities) { handler.post(refresh) }
+        }
+        val registered=runCatching { connectivity?.registerDefaultNetworkCallback(callback) }.isSuccess
+        online=isOnline()
+        onDispose {
+            if(registered) runCatching { connectivity?.unregisterNetworkCallback(callback) }
+            handler.removeCallbacks(refresh)
+        }
+    }
+    return online
 }
 
 @Composable

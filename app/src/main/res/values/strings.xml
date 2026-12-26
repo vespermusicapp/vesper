@@ -1331,6 +1331,8 @@
     <string name="ui_integration_setup_required">Setup required</string>
     <string name="ui_integration_lastfm_unavailable">Last.fm linking is not available yet. The service must be configured before you can authorize your account.</string>
     <string name="ui_back_to_integrations">Back to integrations</string>
+    <string name="ui_discord_offline">Offline</string>
+    <string name="ui_discord_offline_description">Connect to the internet to use Discord Rich Presence.</string>
     <string name="ui_discord_presence_preview">Rich Presence preview</string>
     <string name="ui_discord_listening_to_vesper">Listening to Vesper Music</string>
     <string name="ui_integration_example_track">Example track</string>
