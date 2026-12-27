@@ -123,19 +123,31 @@ internal object DiscordAccountOAuth {
         }
     }
 
-    fun callback(context:Context,uri:Uri?) {
-        val request=pending ?: return
+    fun cancelAuthorization(context:Context) {
+        if(_state.value.status !in setOf(DiscordAccountStatus.AUTHORIZING,DiscordAccountStatus.CONNECTING))return
+        ++generation
+        pending=null
+        timeoutJob?.cancel()
+        job?.cancel()
+        access=null
+        val saved=DiscordSessionStore(context.applicationContext,accountOnly=true).exists()
+        _state.value=DiscordAccountState(saved=saved)
+    }
+
+    /** Returns true only for a callback matching a pending, unexpired PKCE request. */
+    fun callback(context:Context,uri:Uri?):Boolean {
+        val request=pending ?: return false
         if(uri==null || uri.scheme!=DiscordAccountConfig.SCHEME || uri.authority!=null ||
             uri.path!="/authorize/callback" || uri.fragment!=null ||
-            SystemClock.elapsedRealtime()>request.expires)return
+            SystemClock.elapsedRealtime()>request.expires)return false
         val states=uri.getQueryParameters("state")
-        if(states.size!=1 || !MessageDigest.isEqual(states.single().toByteArray(),request.state.toByteArray()))return
+        if(states.size!=1 || !MessageDigest.isEqual(states.single().toByteArray(),request.state.toByteArray()))return false
         pending=null
         timeoutJob?.cancel()
         val codes=uri.getQueryParameters("code")
         if(uri.getQueryParameter("error")!=null || codes.size!=1 || codes.single().isBlank() || codes.single().length>2048) {
             _state.value=_state.value.copy(status=DiscordAccountStatus.ERROR)
-            return
+            return true
         }
         val id=generation
         _state.value=_state.value.copy(status=DiscordAccountStatus.CONNECTING)
@@ -148,6 +160,7 @@ internal object DiscordAccountOAuth {
             } catch(e:CancellationException){throw e}
               catch(_:Exception){if(id==generation)_state.value=_state.value.copy(status=DiscordAccountStatus.ERROR)}
         }
+        return true
     }
 
     private suspend fun complete(context:Context,id:Long,token:Token,stats:DiscordListeningStats?) {
@@ -276,7 +289,11 @@ class DiscordAccountCallbackActivity:Activity() {
             // Navigation only: opening a verification link never authorizes or publishes anything.
             DiscordAccountOAuth.requestSettings()
             startActivity(Intent(this,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
-        } else DiscordAccountOAuth.callback(applicationContext,uri)
+        } else if(DiscordAccountOAuth.callback(applicationContext,uri)) {
+            // A validated return opens Vesper, not its Discord detail page. Only a successful
+            // token exchange and account profile can advance the integration directory.
+            startActivity(Intent(this,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+        }
         finish()
     }
 }

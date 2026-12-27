@@ -39,6 +39,8 @@ import kotlinx.coroutines.withContext
 
 @Composable
 internal fun DiscordRichPresenceSection(m:RoomModel) {
+    // Defense in depth for stale navigation state; never render the preview or controls before auth.
+    if(observeDiscordIntegrationStatus()!=DiscordAccountStatus.CONNECTED)return
     val context=LocalContext.current.applicationContext
     val online=rememberValidatedInternet()
     val available=BuildConfig.DISCORD_PRESENCE_AVAILABLE

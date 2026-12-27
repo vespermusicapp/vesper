@@ -92,7 +92,8 @@ import androidx.compose.ui.unit.sp
 internal fun SettingsScreen(
     m:RoomModel, scrolls:Map<SettingsCategory?,ScrollState>, topClearance:Dp,bottomClearance:Dp,
     currentCategory:SettingsCategory?,onCategory:(SettingsCategory?)->Unit,
-    account:()->Unit,customize:()->Unit,resetHome:()->Unit,background:()->Unit,openInsights:()->Unit,playerAppearance:()->Unit,miniAppearance:()->Unit,lyricsAppearance:()->Unit,replayTour:()->Unit,checkUpdates:()->Unit,changelog:()->Unit,playerSettings:()->Unit,downloads:()->Unit,extensions:()->Unit,appFont:()->Unit,language:()->Unit,feedback:()->Unit
+    account:()->Unit,customize:()->Unit,resetHome:()->Unit,background:()->Unit,openInsights:()->Unit,playerAppearance:()->Unit,miniAppearance:()->Unit,lyricsAppearance:()->Unit,replayTour:()->Unit,checkUpdates:()->Unit,changelog:()->Unit,playerSettings:()->Unit,downloads:()->Unit,extensions:()->Unit,appFont:()->Unit,language:()->Unit,feedback:()->Unit,
+    pageContent:@Composable (SettingsCategory)->Unit
 ) {
     val options=m.homePreferences
     val holder=rememberSaveableStateHolder()
@@ -127,15 +128,20 @@ internal fun SettingsScreen(
                 }
             }
             SettingsDivider()
-            SettingsLink(if(m.youtubeAccountSaved || m.youtubeAccountConnected)stringResource(R.string.ui_manage_account) else stringResource(R.string.ui_sign_in),
+            SettingsPageLink(SettingsCategory.YOUTUBE_ACCOUNT,if(m.youtubeAccountSaved || m.youtubeAccountConnected)stringResource(R.string.ui_manage_account) else stringResource(R.string.ui_sign_in),
                 stringResource(R.string.ui_youtube_music_8f8af6c32),account)
         }
-        SettingsLink(stringResource(R.string.ui_integrations),stringResource(R.string.ui_integration_services_summary)) {
+        SettingsPageLink(SettingsCategory.INTEGRATIONS,stringResource(R.string.ui_integrations),stringResource(R.string.ui_integration_services_summary)) {
             onCategory(SettingsCategory.INTEGRATIONS)
         }
         }
         SettingsCategory.INTEGRATIONS -> IntegrationsDirectory(onOpenDiscord={onCategory(SettingsCategory.DISCORD)})
         SettingsCategory.DISCORD -> DiscordRichPresenceSection(m)
+        SettingsCategory.APP_LANGUAGE,SettingsCategory.APP_FONT,SettingsCategory.PLAYER_SETTINGS,
+        SettingsCategory.PLAYER_LAYOUT,SettingsCategory.MINI_PLAYER_STYLE,SettingsCategory.LYRICS_APPEARANCE,
+        SettingsCategory.BACKGROUND,SettingsCategory.YOUTUBE_ACCOUNT,SettingsCategory.DOWNLOADS,
+        SettingsCategory.MANAGE_EXTENSIONS,SettingsCategory.INSIGHTS,SettingsCategory.SOFTWARE_UPDATE,
+        SettingsCategory.CHANGELOG,SettingsCategory.FEEDBACK -> pageContent(category)
         SettingsCategory.CUSTOMIZATION -> {
         SettingsGroup(stringResource(R.string.ui_home)) {
             SettingsLink(stringResource(R.string.ui_customize_home),stringResource(R.string.ui_reorder_shelves_change_layouts_and_manage_widgets),customize)
@@ -170,22 +176,22 @@ internal fun SettingsScreen(
         SettingsGroup(stringResource(R.string.ui_language)) {
             val context=LocalContext.current
             val selected=AppLanguages.selected(context)
-            SettingsLink(stringResource(R.string.ui_app_language),selected.nativeName,language)
+            SettingsPageLink(SettingsCategory.APP_LANGUAGE,stringResource(R.string.ui_app_language),selected.nativeName,language)
         }
         SettingsGroup(stringResource(R.string.ui_typography)) {
             val font by `in`.nishantapps.vesper.data.fonts.GoogleFontStore.active.collectAsState()
-            SettingsLink(stringResource(R.string.ui_app_font),font?.name ?: stringResource(R.string.ui_system_default),appFont)
+            SettingsPageLink(SettingsCategory.APP_FONT,stringResource(R.string.ui_app_font),font?.name ?: stringResource(R.string.ui_system_default),appFont)
         }
         SettingsGroup(stringResource(R.string.ui_player_background)) {
-            SettingsLink(stringResource(R.string.ui_player_settings),stringResource(R.string.ui_player_appearance_and_additional_controls),playerSettings)
+            SettingsPageLink(SettingsCategory.PLAYER_SETTINGS,stringResource(R.string.ui_player_settings),stringResource(R.string.ui_player_appearance_and_additional_controls),playerSettings)
             SettingsDivider()
-            SettingsLink(stringResource(R.string.ui_player_layout),m.playerLayout.label,playerAppearance)
+            SettingsPageLink(SettingsCategory.PLAYER_LAYOUT,stringResource(R.string.ui_player_layout),m.playerLayout.label,playerAppearance)
             SettingsDivider()
-            SettingsLink(stringResource(R.string.ui_mini_player_style),m.miniPlayerStyle.label,miniAppearance)
+            SettingsPageLink(SettingsCategory.MINI_PLAYER_STYLE,stringResource(R.string.ui_mini_player_style),m.miniPlayerStyle.label,miniAppearance)
             SettingsDivider()
-            SettingsLink(stringResource(R.string.ui_lyrics_appearance),stringResource(R.string.ui_font_size_alignment_blur_and_highlight),lyricsAppearance)
+            SettingsPageLink(SettingsCategory.LYRICS_APPEARANCE,stringResource(R.string.ui_lyrics_appearance),stringResource(R.string.ui_font_size_alignment_blur_and_highlight),lyricsAppearance)
             SettingsDivider()
-            SettingsLink(stringResource(R.string.ui_background),m.backgroundPreferences.mode.label,background)
+            SettingsPageLink(SettingsCategory.BACKGROUND,stringResource(R.string.ui_background),m.backgroundPreferences.mode.label,background)
             SettingsDivider()
             SettingsToggle(stringResource(R.string.ui_motion_reactive_fluid),stringResource(R.string.ui_respond_to_the_movement_of_your_phone),m.motionBackground,m::updateMotionBackground)
             SettingsDivider()
@@ -236,7 +242,7 @@ internal fun SettingsScreen(
         }
         AudioCacheSettings()
         SettingsGroup(stringResource(R.string.ui_downloads)) {
-            SettingsLink(stringResource(R.string.ui_manage_downloads),
+            SettingsPageLink(SettingsCategory.DOWNLOADS,stringResource(R.string.ui_manage_downloads),
                 m.downloadedRecords.size.toString()+stringResource(R.string.ui_saved_3494a2be6)+formatBytes(m.downloadStorage.total),downloads)
             SettingsDivider()
             Row(Modifier.fillMaxWidth().padding(horizontal=15.dp,vertical=12.dp),
@@ -258,14 +264,14 @@ internal fun SettingsScreen(
         SettingsCategory.MCP ->
             `in`.nishantapps.vesper.integration.mcp.McpSettings(m.mcp)
         SettingsCategory.EXTENSIONS -> if (FeatureFlags.EXTENSIONS) SettingsGroup(stringResource(R.string.ui_native_ui_extensions)) {
-            SettingsLink(stringResource(R.string.ui_manage_extensions),stringResource(R.string.ui_install_and_arrange_native_ui_extensions),extensions)
+            SettingsPageLink(SettingsCategory.MANAGE_EXTENSIONS,stringResource(R.string.ui_manage_extensions),stringResource(R.string.ui_install_and_arrange_native_ui_extensions),extensions)
         }
         SettingsCategory.LIBRARY -> {
         SettingsGroup(stringResource(R.string.ui_device_music)) {
             `in`.nishantapps.vesper.ui.library.DeviceMusicControls(m)
         }
         SettingsGroup(stringResource(R.string.ui_listening_insights)) {
-            SettingsLink(stringResource(R.string.ui_vesper_insights),stringResource(R.string.ui_listening_time_top_songs_artists_and_albums),openInsights)
+            SettingsPageLink(SettingsCategory.INSIGHTS,stringResource(R.string.ui_vesper_insights),stringResource(R.string.ui_listening_time_top_songs_artists_and_albums),openInsights)
         }
         SettingsGroup(stringResource(R.string.ui_library)) {
             Row(Modifier.fillMaxWidth().padding(16.dp),horizontalArrangement=Arrangement.SpaceBetween) {
@@ -296,7 +302,7 @@ internal fun SettingsScreen(
                     lineHeight=21.sp,textAlign=TextAlign.Center)
             }
             SettingsGroup(stringResource(R.string.ui_project)) {
-                SettingsLink(stringResource(R.string.ui_send_feedback),stringResource(R.string.ui_share_your_experience),feedback)
+                SettingsPageLink(SettingsCategory.FEEDBACK,stringResource(R.string.ui_send_feedback),stringResource(R.string.ui_share_your_experience),feedback)
                 SettingsDivider()
                 SettingsLink(stringResource(R.string.ui_source_code),stringResource(R.string.ui_explore_vesper_on_github)){openProjectLink()}
                 SettingsDivider()
@@ -309,9 +315,9 @@ internal fun SettingsScreen(
                 SettingsLink(stringResource(R.string.ui_acknowledgements),stringResource(R.string.ui_open_source_libraries_and_contributors)){openProjectLink("/blob/main/ACKNOWLEDGEMENTS.md")}
             }
             SettingsGroup(stringResource(R.string.ui_updates)) {
-                SettingsLink(stringResource(R.string.ui_check_for_updates),stringResource(R.string.ui_find_the_latest_stable_vesper_release),checkUpdates)
+                SettingsPageLink(SettingsCategory.SOFTWARE_UPDATE,stringResource(R.string.ui_check_for_updates),stringResource(R.string.ui_find_the_latest_stable_vesper_release),checkUpdates)
                 SettingsDivider()
-                SettingsLink(stringResource(R.string.ui_changelog),if(BuildConfig.DEBUG)stringResource(R.string.ui_preview_the_previous_release) else stringResource(R.string.ui_see_what_is_new_in_vesper),changelog)
+                SettingsPageLink(SettingsCategory.CHANGELOG,stringResource(R.string.ui_changelog),if(BuildConfig.DEBUG)stringResource(R.string.ui_preview_the_previous_release) else stringResource(R.string.ui_see_what_is_new_in_vesper),changelog)
                 SettingsDivider()
                 SettingsLink(stringResource(R.string.ui_replay_introduction),stringResource(R.string.ui_see_the_vesper_spotlight_tour_again),replayTour)
             }
@@ -347,8 +353,13 @@ internal fun SettingsScreen(
                         if(settingsParent(selected)!=null)IconButton(onClick={onCategory(settingsParent(selected))}) {
                             Icon(SettingsIcons.Back,stringResource(R.string.ui_back),tint=Ink)
                         }
-                        Text(uiText(selected.title), Modifier.weight(1f), color=Ink,fontSize=28.sp,
-                            fontWeight=FontWeight.SemiBold,letterSpacing=(-.6).sp,lineHeight=34.sp)
+                        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)) {
+                            settingsParent(selected)?.let { parent ->
+                                Text(uiText(parent.title),color=Muted,fontSize=12.sp,fontWeight=FontWeight.Medium)
+                            }
+                            Text(uiText(selected.title),color=Ink,fontSize=28.sp,
+                                fontWeight=FontWeight.SemiBold,letterSpacing=(-.6).sp,lineHeight=34.sp)
+                        }
                         if (selected == SettingsCategory.MCP && m.mcp.active)
                             `in`.nishantapps.vesper.integration.mcp.McpDisconnectAction(m.mcp)
                     }
@@ -363,7 +374,8 @@ internal fun SettingsScreen(
                                     awaitPointerEventScope {
                                         while(true)awaitPointerEvent(PointerEventPass.Initial).changes.forEach{it.consume()}
                                     }
-                                }).verticalScroll(scrolls.getValue(category)).padding(bottom=scrollBottom),
+                                }).then(if(settingsPageOwnsScroll(category)) Modifier.padding(bottom=scrollBottom)
+                                    else Modifier.verticalScroll(scrolls.getValue(category)).padding(bottom=scrollBottom)),
                                 verticalArrangement=Arrangement.spacedBy(20.dp)) { detail(category) }
                         }
                     }
@@ -390,7 +402,8 @@ internal fun SettingsScreen(
                 awaitPointerEventScope {
                     while(true)awaitPointerEvent(PointerEventPass.Initial).changes.forEach{it.consume()}
                 }
-            }).verticalScroll(scrolls.getValue(category)).padding(horizontal=20.dp)
+            }).then(if(category!=null) Modifier
+                else Modifier.verticalScroll(scrolls.getValue(category))).padding(horizontal=20.dp)
         .padding(top=topClearance+8.dp,bottom=bottomClearance+24.dp),
         verticalArrangement=Arrangement.spacedBy(20.dp)) {
         if(category==null) {
@@ -401,11 +414,21 @@ internal fun SettingsScreen(
                 IconButton(onClick={if(current)onCategory(settingsParent(category))},enabled=current) {
                     Icon(SettingsIcons.Back,stringResource(if(settingsParent(category)!=null)R.string.ui_back else R.string.ui_back_to_settings),Modifier.size(24.dp),tint=Ink)
                 }
-                Text(uiText(category.title),Modifier.weight(1f),color=Ink,fontSize=30.sp,fontWeight=FontWeight.SemiBold,letterSpacing=(-.8).sp,lineHeight=34.sp)
+                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)) {
+                    settingsParent(category)?.let { parent ->
+                        Text(uiText(parent.title),color=Muted,fontSize=12.sp,fontWeight=FontWeight.Medium)
+                    }
+                    Text(uiText(category.title),color=Ink,fontSize=30.sp,fontWeight=FontWeight.SemiBold,letterSpacing=(-.8).sp,lineHeight=34.sp)
+                }
                 if (category == SettingsCategory.MCP && current && m.mcp.active)
                     `in`.nishantapps.vesper.integration.mcp.McpDisconnectAction(m.mcp)
             }
-            detail(category)
+            if(settingsPageOwnsScroll(category)) {
+                Box(Modifier.weight(1f).fillMaxWidth()) { detail(category) }
+            } else {
+                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scrolls.getValue(category)),
+                    verticalArrangement=Arrangement.spacedBy(20.dp)) { detail(category) }
+            }
         }
         }
         }
@@ -426,12 +449,26 @@ private fun SettingsCategory.icon():ImageVector=when(this) {
     SettingsCategory.MCP->SettingsIcons.Integrations
     SettingsCategory.LIBRARY->SettingsIcons.Library
     SettingsCategory.ABOUT->SettingsIcons.About
+    SettingsCategory.APP_LANGUAGE->RecordIcons.Language
+    SettingsCategory.APP_FONT->RecordIcons.Typography
+    SettingsCategory.PLAYER_LAYOUT->RecordIcons.Album
+    SettingsCategory.MINI_PLAYER_STYLE->RecordIcons.Play
+    SettingsCategory.LYRICS_APPEARANCE->RecordIcons.Lyrics
+    SettingsCategory.BACKGROUND->SettingsIcons.Appearance
+    SettingsCategory.PLAYER_SETTINGS->RecordIcons.Settings
+    SettingsCategory.DOWNLOADS->RecordIcons.Download
+    SettingsCategory.INSIGHTS->RecordIcons.History
+    SettingsCategory.SOFTWARE_UPDATE->RecordIcons.Sync
+    SettingsCategory.CHANGELOG->RecordIcons.History
+    SettingsCategory.FEEDBACK->RecordIcons.Info
+    else->settingsRoot(this).icon()
 }
 
 private fun SettingsCategory.section():Int=when(this) {
     SettingsCategory.ACCOUNT,SettingsCategory.INTEGRATIONS,SettingsCategory.DISCORD,SettingsCategory.APPEARANCE,SettingsCategory.PLAYBACK,SettingsCategory.EQUALIZER,SettingsCategory.STORAGE->0
     SettingsCategory.CUSTOMIZATION,SettingsCategory.EXTENSIONS,SettingsCategory.MCP->1
     SettingsCategory.LIBRARY,SettingsCategory.ABOUT->2
+    else->settingsRoot(this).section()
 }
 
 @Composable
@@ -444,7 +481,10 @@ private fun ColumnScope.SettingsDirectory(query:String,onQuery:(String)->Unit,on
     val localizedLabels=SettingsCategory.entries.associateWith { entry ->
         uiText(entry.title)+" "+uiText(entry.subtitle)
     }.toMutableMap()
-    localizedLabels[SettingsCategory.APPEARANCE]=localizedLabels.getValue(SettingsCategory.APPEARANCE)+" "+stringResource(R.string.ui_app_language)+" "+stringResource(R.string.ui_language)+" "+stringResource(R.string.ui_app_font)
+    SettingsCategory.entries.filter{settingsParent(it)!=null}.forEach { child ->
+        val root=settingsRoot(child)
+        localizedLabels[root]=localizedLabels.getValue(root)+" "+localizedLabels.getValue(child)
+    }
     localizedLabels[SettingsCategory.ACCOUNT]=localizedLabels.getValue(SettingsCategory.ACCOUNT)+" "+stringResource(R.string.ui_integrations)+" "+stringResource(R.string.ui_integration_discord)+" "+stringResource(R.string.ui_integration_lastfm)
     localizedLabels[SettingsCategory.CUSTOMIZATION]=localizedLabels.getValue(SettingsCategory.CUSTOMIZATION)+" "+stringResource(R.string.ui_slider_haptics)+" "+stringResource(R.string.ui_slider_haptics_scope)
     val categories=matchingSettingsCategories(query,localizedLabels)
@@ -621,17 +661,29 @@ private fun SettingsDivider() {
 
 @Composable
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
-private fun SettingsLink(title:String,subtitle:String,onClick:()->Unit) {
-    val integrations=title==stringResource(R.string.ui_integrations)
+private fun SettingsLink(title:String,subtitle:String,onClick:()->Unit) = SettingsLink(title,subtitle,null,null,onClick)
+
+@Composable
+private fun SettingsPageLink(category:SettingsCategory,title:String,subtitle:String,onClick:()->Unit) =
+    SettingsLink(title,subtitle,category.icon(),if(category==SettingsCategory.INTEGRATIONS)"vesper_settings_integrations" else "vesper_settings_page_${category.name}",onClick)
+
+@Composable
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+private fun SettingsLink(title:String,subtitle:String,icon:ImageVector?,tag:String?,onClick:()->Unit) {
+    val automationTag=tag ?: if(title==stringResource(R.string.ui_integrations))"vesper_settings_integrations" else null
     val interaction=remember{MutableInteractionSource()}
     val pressed by interaction.collectIsPressedAsState()
     val amount by animateFloatAsState(if(pressed)1f else 0f,
         spring(dampingRatio=.85f,stiffness=450f),label="settings option press")
-    Row(Modifier.fillMaxWidth().then(if(integrations) Modifier.semantics { testTagsAsResourceId=true; testTag="vesper_settings_integrations" } else Modifier).adaptiveFocusOutline(16).clip(RoundedCornerShape(16.dp))
+    Row(Modifier.fillMaxWidth().then(if(automationTag!=null) Modifier.semantics { testTagsAsResourceId=true; testTag=automationTag } else Modifier).adaptiveFocusOutline(16).clip(RoundedCornerShape(16.dp))
         .background(Ink.copy(alpha=.055f*amount))
         .clickable(interactionSource=interaction,indication=null,role=Role.Button,onClick=onClick)
         .padding(horizontal=15.dp,vertical=14.dp),
         verticalAlignment=Alignment.CenterVertically) {
+        if(icon!=null) {
+            Icon(icon,null,Modifier.size(22.dp),tint=Accent)
+            Spacer(Modifier.width(12.dp))
+        }
         Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)) {
             Text(uiText(title),color=Ink,fontSize=16.sp,fontWeight=FontWeight.SemiBold)
             Text(uiText(subtitle),color=Muted,fontSize=12.sp,lineHeight=16.sp)

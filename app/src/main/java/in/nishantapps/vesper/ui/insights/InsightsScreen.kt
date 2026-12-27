@@ -32,7 +32,7 @@ private fun duration(ms:Long):String {
     return if(minutes>=60)"${minutes/60}h ${minutes%60}m" else if(minutes>0)"${minutes}m" else "${ms/1000}s"
 }
 @Composable
-internal fun InsightsContent(accountRevision:Long,period:InsightPeriod,onPeriod:(InsightPeriod)->Unit,onClear:()->Unit) {
+internal fun InsightsContent(accountRevision:Long,period:InsightPeriod,onPeriod:(InsightPeriod)->Unit,onClear:()->Unit,asPage:Boolean=false) {
     val context=LocalContext.current
     val store=remember(context){InsightsStore.get(context)}
     var data by remember(period,accountRevision){mutableStateOf<InsightSummary?>(null)}
@@ -44,9 +44,9 @@ internal fun InsightsContent(accountRevision:Long,period:InsightPeriod,onPeriod:
             delay(5000)
         }
     }
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=20.dp).padding(bottom=24.dp),
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=if(asPage)0.dp else 20.dp).padding(bottom=24.dp),
         verticalArrangement=Arrangement.spacedBy(16.dp)) {
-        Headline(stringResource(R.string.ui_vesper_insights),30)
+        if(!asPage)Headline(stringResource(R.string.ui_vesper_insights),30)
         Text(stringResource(R.string.ui_your_listening_on_this_device),color=Muted,fontSize=13.sp)
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
             InsightPeriod.entries.forEach { p ->

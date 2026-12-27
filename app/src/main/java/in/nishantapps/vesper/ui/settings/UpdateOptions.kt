@@ -26,7 +26,7 @@ import androidx.compose.ui.unit.sp
 import java.util.Locale
 
 @Composable
-internal fun UpdateOptions(controller:UpdateController,onChangelog:()->Unit,onDone:()->Unit) {
+internal fun UpdateOptions(controller:UpdateController,onChangelog:()->Unit,asPage:Boolean=false,onDone:()->Unit) {
     val context=LocalContext.current
     val result by controller.state.collectAsState()
     var message by remember{mutableStateOf<String?>(null)}
@@ -38,11 +38,11 @@ internal fun UpdateOptions(controller:UpdateController,onChangelog:()->Unit,onDo
     val download=result as? AppUpdateState.Downloading
     val release=ready?.update?.release ?: download?.release
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        Column(Modifier.fillMaxWidth().heightIn(max=maxHeight).padding(horizontal=16.dp).padding(bottom=12.dp),
+        Column(Modifier.fillMaxWidth().heightIn(max=maxHeight).padding(horizontal=if(asPage)0.dp else 16.dp).padding(bottom=12.dp),
             verticalArrangement=Arrangement.spacedBy(8.dp)) {
             Column(Modifier.weight(1f,fill=false).verticalScroll(rememberScrollState()),
                 verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                Headline(stringResource(R.string.ui_software_update),26)
+                if(!asPage)Headline(stringResource(R.string.ui_software_update),26)
                 Text(stringResource(R.string.ui_installed_v)+BuildConfig.VERSION_NAME,color=Muted,fontSize=13.sp)
                 when(val status=result) {
                     AppUpdateState.Checking->Row(Modifier.fillMaxWidth().glass(20).padding(16.dp),

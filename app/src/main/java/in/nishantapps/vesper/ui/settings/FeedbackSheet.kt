@@ -74,7 +74,7 @@ private suspend fun submitFeedback(values: List<String>): Boolean = withContext(
 }
 
 @Composable
-internal fun FeedbackSheet(prompt: FeedbackPrompt, onClose: () -> Unit) {
+internal fun FeedbackSheet(prompt: FeedbackPrompt, asPage: Boolean = false, onClose: () -> Unit) {
     var overall by rememberSaveable { mutableIntStateOf(0) }
     var design by rememberSaveable { mutableIntStateOf(0) }
     var playback by rememberSaveable { mutableIntStateOf(0) }
@@ -87,7 +87,7 @@ internal fun FeedbackSheet(prompt: FeedbackPrompt, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
     Column(
         modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 18.dp),
+            .padding(horizontal = if(asPage)0.dp else 20.dp, vertical = if(asPage)0.dp else 18.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text(

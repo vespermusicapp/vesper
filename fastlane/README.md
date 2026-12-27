@@ -19,7 +19,7 @@ bundle exec fastlane android ci
 | `feature_test` | Run those focused suites plus Android Auto in one Gradle invocation |
 | `build_debug` / `ci` | Check, test, lint, build debug and instrumentation APKs; verify package, version and debug signature; write SHA-256 |
 | `device_test` | Run deep Android instrumentation on a disposable emulator using the isolated `.cachecheck` package |
-| `screenshots` | Run real native UI navigation with Screengrab; capture and validate Library, Search, Settings, Integrations, Discord, Playback, Equalizer, sleep timer and haptics screens |
+| `screenshots` | Run real native UI navigation with Screengrab; capture and validate Library, Search, Settings, Integrations (disconnected Discord), Playback, Equalizer, sleep timer, haptics and App language screens |
 | `deep_test` | Combine device tests and screenshots |
 | `build_release` | Verify and build unsigned release APK and AAB; create checksums, never publish |
 
@@ -46,7 +46,7 @@ approved local debug SDK. No OAuth account, token, SDK archive, or signing secre
 the test lanes. The archive gate checks ordinary APK/AAB entries for Discord native libraries and
 AARs before release or artifact upload. Actual live activity publication and hardware haptic feel
 still require opt-in manual testing. Chromecast needs a compatible receiver, and Android Auto needs
-a head unit/DHU to validate real integration. Tests do not authorize a Discord account or share stats.
+a head unit/DHU to validate real integration. Tests do not authorize a Discord account or share stats. The authenticated Discord detail screen requires a manual account-linking test; CI captures only the disconnected integration directory.
 
 The feature lane is intended for quick local checks; `ci` runs the complete JVM suite and lint,
 and the emulator job captures the expanded screenshot set. CI remains the preferred place for

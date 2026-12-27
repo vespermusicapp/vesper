@@ -9,6 +9,32 @@ class SettingsCategoryTest {
             matchingSettingsCategories("  ", extensionsEnabled = false))
         assertEquals(SettingsCategory.entries.filter { settingsParent(it)==null }, matchingSettingsCategories("  ", extensionsEnabled = true))
     }
+    @Test fun appearanceEditorsAreDedicatedNestedDestinations() {
+        val routes=mapOf("App language" to SettingsCategory.APP_LANGUAGE,
+            "App font" to SettingsCategory.APP_FONT,"Player layout" to SettingsCategory.PLAYER_LAYOUT,
+            "Mini-player style" to SettingsCategory.MINI_PLAYER_STYLE,
+            "Lyrics appearance" to SettingsCategory.LYRICS_APPEARANCE,
+            "Background" to SettingsCategory.BACKGROUND,"Player settings" to SettingsCategory.PLAYER_SETTINGS)
+        for((route,category) in routes) {
+            assertEquals(category,settingsDestinationForRoute(route))
+            assertEquals(SettingsCategory.APPEARANCE,settingsParent(category))
+            assertFalse(category in matchingSettingsCategories(""))
+        }
+        assertNull(settingsDestinationForRoute("Playback quality"))
+        assertNull(settingsDestinationForRoute("Cast"))
+        assertTrue(settingsPageOwnsScroll(SettingsCategory.APP_LANGUAGE))
+        assertTrue(settingsPageOwnsScroll(SettingsCategory.APP_FONT))
+        assertFalse(settingsPageOwnsScroll(SettingsCategory.PLAYER_SETTINGS))
+    }
+    @Test fun managementPagesHaveTheirCorrectParents() {
+        assertEquals(SettingsCategory.ACCOUNT,settingsParent(SettingsCategory.YOUTUBE_ACCOUNT))
+        assertEquals(SettingsCategory.STORAGE,settingsParent(SettingsCategory.DOWNLOADS))
+        assertEquals(SettingsCategory.LIBRARY,settingsParent(SettingsCategory.INSIGHTS))
+        assertEquals(SettingsCategory.ABOUT,settingsParent(SettingsCategory.SOFTWARE_UPDATE))
+        assertEquals(SettingsCategory.ABOUT,settingsParent(SettingsCategory.CHANGELOG))
+        assertEquals(SettingsCategory.ABOUT,settingsParent(SettingsCategory.FEEDBACK))
+        assertEquals(SettingsCategory.EXTENSIONS,settingsParent(SettingsCategory.MANAGE_EXTENSIONS))
+    }
     @Test fun equalizerIsNestedBelowPlayback() {
         assertEquals(SettingsCategory.PLAYBACK,settingsParent(SettingsCategory.EQUALIZER))
         assertNull(settingsParent(SettingsCategory.PLAYBACK))

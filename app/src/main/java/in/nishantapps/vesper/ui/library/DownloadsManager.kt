@@ -28,12 +28,12 @@ import androidx.compose.ui.unit.sp
 
 /** Dedicated Downloads section: storage, queue control, quality, automation and saved copies. */
 @Composable
-internal fun DownloadsManagerContent(m:RoomModel,onDownloadAudio:()->Unit,onClose:(()->Unit)?=null) {
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=20.dp)
+internal fun DownloadsManagerContent(m:RoomModel,onDownloadAudio:()->Unit,onClose:(()->Unit)?=null,asPage:Boolean=false) {
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=if(asPage)0.dp else 20.dp)
         .padding(bottom=26.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Headline(stringResource(R.string.ui_downloads),30)
+                if(!asPage)Headline(stringResource(R.string.ui_downloads),30)
                 Text(downloadHeadline(m),color=Muted,fontSize=12.sp)
             }
             if(onClose!=null)GlassIcon(RecordIcons.Close,stringResource(R.string.ui_close_downloads),onClick=onClose)

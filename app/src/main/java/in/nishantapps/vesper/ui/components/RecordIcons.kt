@@ -60,6 +60,10 @@ object RecordIcons {
     val Share by lazy { icon("Share",24f,"M12 15V3 M7 8L12 3 17 8 M5 12V20Q5 21 6 21H18Q19 21 19 20V12" to false) }
     val Radio by lazy { icon("Radio",24f,"M12 10A2 2 0 1 0 12 14A2 2 0 1 0 12 10Z M8 6A7.2 7.2 0 0 0 8 18 M16 6A7.2 7.2 0 0 1 16 18 M4.5 3A11.5 11.5 0 0 0 4.5 21 M19.5 3A11.5 11.5 0 0 1 19.5 21" to false) }
     val PlaylistAdd by lazy { icon("PlaylistAdd",24f,"M3 5H18 M3 10H18 M3 15H11 M17 13V21 M13 17H21" to false) }
+    val Language by lazy { icon("Language",24f,"M12 2.5A9.5 9.5 0 1 0 12 21.5A9.5 9.5 0 1 0 12 2.5Z M3 12H21 M12 2.5Q4 12 12 21.5Q20 12 12 2.5Z" to false) }
+    val Typography by lazy { icon("Typography",24f,"M3.5 19L9 5L14.5 19 M5.5 14H12.5 M16 14Q16 11 19 11Q22 11 22 14V19 M22 16Q19 15 17 16Q15 19 19 19Q22 19 22 16" to false) }
+    val ShieldLock by lazy { icon("ShieldLock",24f,"M12 2.5L20 5.5V11.5Q20 17.5 12 21.5Q4 17.5 4 11.5V5.5Z M9.5 11V9A2.5 2.5 0 0 1 14.5 9V11 M9 11H15Q16 11 16 12V15Q16 16 15 16H9Q8 16 8 15V12Q8 11 9 11Z" to false) }
+    val VerificationAlert by lazy { icon("VerificationAlert",24f,"M12 2.5L20 5.5V11.5Q20 17.5 12 21.5Q4 17.5 4 11.5V5.5Z M12 7.5V12.5 M12 16V16.1" to false) }
     val Sync by lazy { icon("Sync",24f,"M20 10A8 8 0 0 0 5.1 7 M5 2V7H10 M4 14A8 8 0 0 0 18.9 17 M19 22V17H14" to false) }
     val RepeatOne by lazy { icon("RepeatOne",24f,"M4 10V7Q4 5 6 5H20 M16 1L20 5 16 9 M20 14V17Q20 19 18 19H4 M8 15L4 19 8 23 M11 10L12 9V15" to false) }
     val Chevron by lazy { icon("Chevron", 24f, "m9 5 7 7-7 7" to false ) }

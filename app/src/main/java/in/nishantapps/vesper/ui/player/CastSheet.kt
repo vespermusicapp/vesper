@@ -1,262 +1,148 @@
 package `in`.nishantapps.vesper.ui.player
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import `in`.nishantapps.vesper.R
 import `in`.nishantapps.vesper.playback.CastOutputController
-import `in`.nishantapps.vesper.playback.CastRouteItem
+import `in`.nishantapps.vesper.playback.cast.GoogleCastPlayback
 import `in`.nishantapps.vesper.ui.components.*
 
-/**
- * Liquid Glass themed Cast & audio output sheet matching Vesper's design language.
- */
 @Composable
 internal fun CastSheet(onDismiss: () -> Unit) {
     val context = LocalContext.current
     val controller = remember(context) { CastOutputController(context.applicationContext) }
     DisposableEffect(controller) {
         controller.start()
-        onDispose { controller.stop() }
+        GoogleCastPlayback.startDiscovery(context)
+        onDispose { controller.stop(); GoogleCastPlayback.stopDiscovery() }
     }
     val routes by controller.routes.collectAsState()
-    val active by controller.activeRoute.collectAsState()
+    val cast by GoogleCastPlayback.state.collectAsState()
 
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .glass(14, if (active != null) 1.3f else 0.9f),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = if (active != null) RecordIcons.CastConnected else RecordIcons.Cast,
-                    contentDescription = null,
-                    tint = if (active != null) Accent else Ink,
-                    modifier = Modifier.size(22.dp)
-                )
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        CastSection(stringResource(R.string.cast_google))
+        if (!cast.eligible && !cast.casting && !cast.loading && cast.connected == null && cast.youtubeVideoId != null) {
+            CastOption(RecordIcons.YouTube, stringResource(R.string.cast_open_youtube_music),
+                stringResource(R.string.cast_youtube_handoff_description)) {
+                if (GoogleCastPlayback.openYouTubeMusic(context)) onDismiss()
             }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = if (active != null) "Casting to ${active!!.name}" else "Cast to a device",
-                    color = Ink,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = if (active != null) "Tap another device or disconnect below" else "Choose a nearby speaker, TV, or Cast output",
-                    color = Muted,
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-
-        Column(modifier = Modifier.fillMaxWidth().glass(24, 1.15f)) {
-            if (routes.isEmpty()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 18.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Searching for Cast and audio output devices…",
-                        color = Muted,
-                        fontSize = 14.sp
-                    )
+            CastHint(stringResource(R.string.cast_streaming_output_hint))
+        } else if (cast.initializing) {
+            CastHint(stringResource(R.string.cast_searching))
+        } else if (!cast.available) {
+            CastHint(stringResource(R.string.cast_unavailable))
+        } else {
+            if (cast.connected == null) {
+                if (cast.devices.isEmpty()) CastHint(stringResource(R.string.cast_searching))
+                cast.devices.forEach { route ->
+                    CastOption(RecordIcons.Cast, route.name, stringResource(R.string.cast_connect)) {
+                        GoogleCastPlayback.connect(route)
+                    }
                 }
             } else {
-                routes.forEachIndexed { index, item ->
-                    if (index > 0) {
-                        Box(
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(start = 58.dp, end = 16.dp)
-                                .height(1.dp)
-                                .background(Ink.copy(alpha = 0.085f))
-                        )
-                    }
-                    CastRouteRow(
-                        item = item,
-                        onClick = {
-                            controller.selectRoute(item)
-                            if (!item.isDefault) onDismiss()
+                CastOption(RecordIcons.CastConnected, cast.connected.orEmpty(),
+                    stringResource(R.string.cast_disconnect), selected = true) { GoogleCastPlayback.disconnect() }
+                when {
+                    cast.loading -> CastHint(stringResource(R.string.cast_loading))
+                    cast.casting -> {
+                        CastOption(if (cast.playing) RecordIcons.Pause else RecordIcons.Play,
+                            stringResource(if (cast.playing) R.string.cast_pause else R.string.cast_resume),
+                            stringResource(R.string.cast_remote_control)) { GoogleCastPlayback.togglePlayback() }
+                        if (cast.duration > 0) {
+                            GlassSlider(
+                                value = (cast.position.toFloat() / cast.duration).coerceIn(0f, 1f),
+                                onValueChange = { GoogleCastPlayback.seek((it * cast.duration).toLong()) },
+                                description = stringResource(R.string.cast_seek)
+                            )
                         }
-                    )
+                    }
+                    cast.eligible -> CastOption(RecordIcons.Cast,
+                        stringResource(R.string.cast_current_track),
+                        stringResource(R.string.cast_current_track_description)) { GoogleCastPlayback.castCurrent() }
+                    else -> {
+                        CastHint(stringResource(R.string.cast_local_only))
+                        if (cast.youtubeVideoId != null) {
+                            CastOption(RecordIcons.YouTube, stringResource(R.string.cast_open_youtube_music),
+                                stringResource(R.string.cast_youtube_handoff_description)) {
+                                if (GoogleCastPlayback.openYouTubeMusic(context)) onDismiss()
+                            }
+                        }
+                    }
                 }
             }
         }
-
-        val currentVolumeTarget = active ?: routes.firstOrNull { it.isSelected }
-        if (currentVolumeTarget != null && currentVolumeTarget.maxVolume > 0) {
-            Column(
-                modifier = Modifier.fillMaxWidth().glass(20, 0.9f).padding(horizontal = 15.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+        when (cast.message) {
+            "handoff" -> CastHint(stringResource(R.string.cast_handoff_failed))
+            "connection" -> CastHint(stringResource(R.string.cast_connection_failed))
+            "source" -> CastHint(stringResource(R.string.cast_source_failed))
+            "load" -> CastHint(stringResource(R.string.cast_load_failed))
+        }
+        Spacer(Modifier.height(8.dp))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Ink.copy(alpha = .08f)))
+        CastSection(stringResource(R.string.cast_system_output))
+        routes.forEach { route ->
+            CastOption(
+                if (route.isSelected) RecordIcons.CastConnected else RecordIcons.Cast,
+                route.name, route.description, route.isSelected
             ) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Output volume", color = Muted, fontSize = 12.sp)
-                    Text(
-                        "${((currentVolumeTarget.volume.toFloat() / currentVolumeTarget.maxVolume) * 100).toInt()}%",
-                        color = Ink,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
+                if (cast.casting || cast.loading) GoogleCastPlayback.disconnect()
+                if (route.isDefault) controller.disconnectToPhone() else controller.selectRoute(route)
+            }
+        }
+        CastOption(RecordIcons.Cast, stringResource(R.string.cast_wireless_display),
+            stringResource(R.string.cast_system_settings)) {
+            controller.openSystemCastSettings()
+            onDismiss()
+        }
+        routes.firstOrNull { it.isSelected }?.let { route ->
+            if (!cast.casting && route.maxVolume > 0) {
+                Text(stringResource(R.string.cast_volume), color = Muted, fontSize = 12.sp,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
                 GlassSlider(
-                    value = (currentVolumeTarget.volume.toFloat() / currentVolumeTarget.maxVolume).coerceIn(0f, 1f),
-                    onValueChange = { controller.setVolume(currentVolumeTarget, it) },
-                    description = "Cast output volume"
+                    value = (route.volume.toFloat() / route.maxVolume).coerceIn(0f, 1f),
+                    onValueChange = { controller.setVolume(route, it) },
+                    description = stringResource(R.string.cast_volume)
                 )
             }
         }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            GlassActionButton(
-                onClick = {
-                    controller.openSystemCastSettings()
-                    onDismiss()
-                },
-                modifier = Modifier.weight(1f)
-            ) {
-                Icon(RecordIcons.Cast, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("System Cast", maxLines = 1)
-            }
-            if (active != null) {
-                GlassActionButton(
-                    onClick = {
-                        controller.disconnectToPhone()
-                        onDismiss()
-                    },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Disconnect", color = Accent, maxLines = 1)
-                }
-            }
-        }
-
-        Text(
-            text = "Uses Android's built-in Cast & audio output router for instant device switching. Direct Google Cast receiver playback requires the optional Play Services Cast SDK.",
-            color = Muted,
-            fontSize = 11.sp,
-            lineHeight = 15.sp,
-            modifier = Modifier.padding(horizontal = 4.dp)
-        )
     }
 }
 
 @Composable
-private fun CastRouteRow(item: CastRouteItem, onClick: () -> Unit) {
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val glow by animateFloatAsState(
-        targetValue = if (pressed) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMedium),
-        label = "cast row press"
-    )
-    val tint by animateColorAsState(
-        targetValue = if (item.isSelected) Accent else Ink,
-        animationSpec = tween(220),
-        label = "cast row tint"
-    )
+private fun CastSection(title: String) {
+    Text(title, color = Accent, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
+        modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp))
+}
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 64.dp)
-            .background(
-                Brush.horizontalGradient(
-                    listOf(
-                        Accent.copy(alpha = if (item.isSelected) 0.12f else 0.08f * glow),
-                        Ink.copy(alpha = 0.06f * glow)
-                    )
-                )
-            )
-            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 15.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            imageVector = when {
-                item.isSelected && item.isRemoteOrBluetooth -> RecordIcons.CastConnected
-                item.isRemoteOrBluetooth -> RecordIcons.Cast
-                else -> RecordIcons.Equalizer
-            },
-            contentDescription = null,
-            tint = tint,
-            modifier = Modifier.size(24.dp).graphicsLayer {
-                scaleX = 1f - 0.07f * glow
-                scaleY = 1f - 0.07f * glow
-            }
-        )
-        Column(
-            modifier = Modifier.weight(1f).padding(horizontal = 13.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Text(
-                text = item.name,
-                color = tint,
-                fontSize = 15.sp,
-                fontWeight = if (item.isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = item.description,
-                color = Muted,
-                fontSize = 12.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+@Composable
+private fun CastHint(text: String) {
+    Text(text, color = Muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp))
+}
+
+@Composable
+private fun CastOption(icon: ImageVector, title: String, subtitle: String, selected: Boolean = false, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp)
+        .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 8.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = Accent, modifier = Modifier.size(23.dp))
+        Column(Modifier.weight(1f).padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(title, color = Ink, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            Text(subtitle, color = Muted, fontSize = 12.sp)
         }
-        if (item.isSelected) {
-            Icon(
-                imageVector = RecordIcons.Done,
-                contentDescription = "Active output",
-                tint = Accent,
-                modifier = Modifier.size(18.dp)
-            )
-        } else {
-            Icon(
-                imageVector = RecordIcons.Chevron,
-                contentDescription = null,
-                tint = Ink.copy(alpha = 0.45f + 0.35f * glow),
-                modifier = Modifier.size(18.dp)
-            )
-        }
+        Icon(if (selected) RecordIcons.CastConnected else RecordIcons.Chevron, null,
+            tint = if (selected) Accent else Muted, modifier = Modifier.size(18.dp))
     }
 }

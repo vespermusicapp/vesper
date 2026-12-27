@@ -31,12 +31,12 @@ import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun LyricsAppearanceOptions(m:RoomModel,onDone:()->Unit) {
+internal fun LyricsAppearanceOptions(m:RoomModel,asPage:Boolean=false,onDone:()->Unit) {
     var draft by remember{mutableStateOf(m.lyricsAppearance)}
     var focused by remember{mutableStateOf(false)}
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=20.dp).padding(bottom=24.dp),
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=if(asPage)0.dp else 20.dp).padding(bottom=24.dp),
         verticalArrangement=Arrangement.spacedBy(16.dp)) {
-        Headline(stringResource(R.string.ui_lyrics_appearance),28)
+        if(!asPage)Headline(stringResource(R.string.ui_lyrics_appearance),28)
         Text(stringResource(R.string.ui_make_lyrics_your_own_preview_changes_before_applying),color=Muted,fontSize=13.sp)
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
             LyricOption(stringResource(R.string.ui_full_lyrics),!focused,Modifier.weight(1f)){focused=false}

@@ -35,7 +35,7 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 
 @Composable
-internal fun BackgroundSettings(initial:BackgroundPreferences,pigment:FluidPigment?,onApply:(BackgroundPreferences)->Unit) {
+internal fun BackgroundSettings(initial:BackgroundPreferences,pigment:FluidPigment?,asPage:Boolean=false,onApply:(BackgroundPreferences)->Unit) {
     var draft by remember { mutableStateOf(initial) }
     var selectedStop by remember { mutableIntStateOf(0) }
     val preview=remember(draft,pigment) {
@@ -49,9 +49,9 @@ internal fun BackgroundSettings(initial:BackgroundPreferences,pigment:FluidPigme
         } else staticBackgroundColors(draft,pigment)
     }
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-        .padding(horizontal=16.dp).padding(bottom=20.dp),
+        .padding(horizontal=if(asPage)0.dp else 16.dp).padding(bottom=20.dp),
         verticalArrangement=Arrangement.spacedBy(12.dp)) {
-        Text(stringResource(R.string.ui_background),color=Ink,fontSize=24.sp,fontWeight=FontWeight.Medium)
+        if(!asPage)Text(stringResource(R.string.ui_background),color=Ink,fontSize=24.sp,fontWeight=FontWeight.Medium)
         Box(Modifier.fillMaxWidth().height(108.dp).clip(RoundedCornerShape(18.dp))) {
             BackgroundPalette(preview,draft.angle,Modifier.matchParentSize())
             Row(Modifier.align(Alignment.BottomCenter).padding(10.dp).glass(18).padding(9.dp),
@@ -67,7 +67,7 @@ internal fun BackgroundSettings(initial:BackgroundPreferences,pigment:FluidPigme
                 Text(stringResource(R.string.ui_full_glass_refraction),color=Ink,fontSize=15.sp)
                 Text(stringResource(R.string.ui_original_live_backdrop_blur_and_lens_higher_gpu_usage),color=Muted,fontSize=12.sp)
             }
-            Switch(draft.fullRefraction,{draft=draft.copy(fullRefraction=it)})
+            LiquidGlassSwitch(draft.fullRefraction,{draft=draft.copy(fullRefraction=it)})
         }
         Text(stringResource(R.string.ui_color_preview),color=Muted,fontSize=11.sp)
         Column(verticalArrangement=Arrangement.spacedBy(6.dp)) {

@@ -5,6 +5,8 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 // Extensions remain experimental; only an explicitly opted-in debug build can run them.
+// Keep the experimental Google Cast SDK out of every ordinary and release build.
+val googleCastExperimental = providers.gradleProperty("vesperGoogleCastExperimental").orNull == "true"
 val extensionsEnabled = providers.gradleProperty("vesperExtensions").orNull == "true"
 val sdkHomeDirectory = if (extensionsEnabled) providers.gradleProperty("vesperSdkHomeDir").orNull else null
 // Proprietary SDK is deliberately absent from ordinary builds and all releases.
@@ -32,7 +34,16 @@ if (discordEnabled) {
         "Provide Vesper's Discord application ID via -PvesperDiscordAppId."
     }
 }
+if (googleCastExperimental) {
+    require(!discordEnabled && providers.gradleProperty("vesperCacheCheck").orNull != "true") {
+        "The experimental Google Cast source set must be tested in isolation."
+    }
+}
 android {
+    sourceSets.getByName("main").kotlin.srcDir(if (googleCastExperimental) "src/castExperimental/kotlin" else "src/castStub/kotlin")
+    if (googleCastExperimental) {
+        sourceSets.getByName("debug").manifest.srcFile("src/castExperimental/AndroidManifest.xml")
+    }
     if (discordEnabled) {
         buildFeatures.prefab = true
         externalNativeBuild.cmake {
@@ -112,7 +123,7 @@ configurations.matching { it.name == "androidLintTool" }.configureEach {
     )
 }
 androidComponents.beforeVariants(androidComponents.selector().withBuildType("release")) { variant ->
-    if (discordEnabled) variant.enable = false
+    if (discordEnabled || googleCastExperimental) variant.enable = false
 }
 dependencies {
     if (discordEnabled) {
@@ -148,6 +159,7 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-hls:1.5.1")
     implementation("androidx.media3:media3-exoplayer-dash:1.5.1")
     implementation("androidx.media3:media3-session:1.5.1")
+    if (googleCastExperimental) implementation("com.google.android.gms:play-services-cast-framework:23.0.0")
     implementation("androidx.media3:media3-transformer:1.5.1")
     implementation("androidx.media3:media3-effect:1.5.1")
     implementation("androidx.palette:palette-ktx:1.0.0")

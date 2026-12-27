@@ -20,13 +20,12 @@ internal data class CastRouteItem(
 )
 
 /**
- * Lightweight, zero-dependency Cast & audio output router backed by Android's
- * built-in [MediaRouter]. Discovers Chromecast/Wireless Display and audio output
- * routes without requiring proprietary Play Services binaries to compile.
+ * System audio output router backed by Android's
+ * built-in [MediaRouter]. Google Cast receiver playback is handled separately.
  */
 internal class CastOutputController(private val context: Context) {
     private val router = context.getSystemService(Context.MEDIA_ROUTER_SERVICE) as MediaRouter
-    private val routeTypes = MediaRouter.ROUTE_TYPE_LIVE_AUDIO or MediaRouter.ROUTE_TYPE_LIVE_VIDEO
+    private val routeTypes = MediaRouter.ROUTE_TYPE_LIVE_AUDIO
 
     private val mutableRoutes = MutableStateFlow<List<CastRouteItem>>(emptyList())
     val routes = mutableRoutes.asStateFlow()
@@ -65,6 +64,7 @@ internal class CastOutputController(private val context: Context) {
         val items = mutableListOf<CastRouteItem>()
         for (i in 0 until count) {
             val info = router.getRouteAt(i) ?: continue
+            if ((info.supportedTypes and routeTypes) == 0) continue
             val isDefault = info == defaultRoute
             val isSel = info == selected
             val label = info.getName(context)?.toString()?.takeIf { it.isNotBlank() } ?: continue

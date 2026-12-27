@@ -39,19 +39,21 @@ class VesperScreenshotTest {
         throw AssertionError("Expected visible UI element: $label")
     }
 
-    private fun scrollForward(root:AccessibilityNodeInfo?):Boolean {
+    private fun scroll(root:AccessibilityNodeInfo?,direction:Int):Boolean {
         if(root==null)return false
         if(root.isVisibleToUser && root.isScrollable &&
-            root.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD))return true
-        for(i in 0 until root.childCount)if(scrollForward(root.getChild(i)))return true
+            root.performAction(direction))return true
+        for(i in 0 until root.childCount)if(scroll(root.getChild(i),direction))return true
         return false
     }
 
     private fun reveal(label:String,clickable:Boolean=false):AccessibilityNodeInfo {
-        repeat(16) {
-            find(automation.rootInActiveWindow,label,clickable)?.let{return it}
-            scrollForward(automation.rootInActiveWindow)
-            SystemClock.sleep(500)
+        for(direction in listOf(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD,AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)) {
+            repeat(16) {
+                find(automation.rootInActiveWindow,label,clickable)?.let{return it}
+                if(!scroll(automation.rootInActiveWindow,direction))return@repeat
+                SystemClock.sleep(500)
+            }
         }
         return await(label,clickable)
     }
@@ -96,10 +98,9 @@ class VesperScreenshotTest {
                 open("vesper_settings_ACCOUNT")
                 open("vesper_settings_integrations")
                 shot("04-integrations","vesper_settings_discord")
-                open("vesper_settings_discord")
-                // Do not tap Connect or open an authorization browser.
-                shot("05-discord",activity.getString(R.string.ui_integration_discord))
-                back()
+                // The OAuth-gated detail page requires a real account. CI must never open
+                // a provider login or manufacture an authenticated session.
+                assertNull(find(automation.rootInActiveWindow,activity.getString(R.string.ui_discord_oauth_not_rpc)))
                 back()
                 back()
                 open("vesper_settings_PLAYBACK")
@@ -127,6 +128,13 @@ class VesperScreenshotTest {
                 back()
                 open("vesper_settings_CUSTOMIZATION")
                 shot("09-haptics",activity.getString(R.string.ui_slider_haptics_scope))
+                back()
+                open("vesper_settings_APPEARANCE")
+                open("vesper_settings_page_APP_LANGUAGE")
+                shot("10-app-language",activity.getString(R.string.ui_available_languages))
+                back()
+                await("vesper_settings_page_APP_LANGUAGE",true)
+
             } finally {
                 instrument.runOnMainSync{activity.finish()}
                 onboarding.edit().putString("v1",previous).commit()

@@ -332,20 +332,27 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
         if (!FeatureFlags.EXTENSIONS && sheet == "Extensions") sheet = null
     }
     var settingsCategory by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<SettingsCategory?>(null) }
+    val discordIntegrationStatus=`in`.nishantapps.vesper.ui.settings.observeDiscordIntegrationStatus()
+    val discordAuthenticated=discordIntegrationStatus==`in`.nishantapps.vesper.integration.discord.DiscordAccountStatus.CONNECTED
+    LaunchedEffect(settingsCategory,discordAuthenticated) {
+        if(settingsCategory==SettingsCategory.DISCORD &&
+            `in`.nishantapps.vesper.ui.settings.currentDiscordIntegrationStatus()!=`in`.nishantapps.vesper.integration.discord.DiscordAccountStatus.CONNECTED)settingsCategory=SettingsCategory.INTEGRATIONS
+    }
     val discordSettingsRequested by `in`.nishantapps.vesper.integration.discord.DiscordAccountOAuth.openSettings.collectAsState()
     LaunchedEffect(discordSettingsRequested) {
         if(discordSettingsRequested) {
             sheet=null
             m.navigate(Screen.SETTINGS)
-            settingsCategory=SettingsCategory.DISCORD
+            settingsCategory=if(discordAuthenticated)SettingsCategory.DISCORD else SettingsCategory.INTEGRATIONS
             `in`.nishantapps.vesper.integration.discord.DiscordAccountOAuth.consumeSettings()
         }
     }
     var lastPlaybackFormat by remember { mutableStateOf<ActiveAudioFormat?>(null) }
     fun openPlayerSheet(route:String) {
-        if(route=="Playback settings" || route=="Equalizer room") {
+        val destination=settingsDestinationForRoute(route)
+        if(destination!=null) {
             sheet=null
-            settingsCategory=if(route=="Equalizer room")SettingsCategory.EQUALIZER else SettingsCategory.PLAYBACK
+            settingsCategory=destination
             if(m.screen!=Screen.SETTINGS)m.navigate(Screen.SETTINGS)
         } else if(route=="Playback quality") {
             val format=ActiveAudioQuality.current.value
@@ -358,7 +365,7 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
     }
     LaunchedEffect(sheet) {
         val route=sheet
-        if(route=="Playback settings" || route=="Equalizer room")openPlayerSheet(route)
+        if(route!=null && settingsDestinationForRoute(route)!=null)openPlayerSheet(route)
     }
     // The panel uses the same track-checked quality dialog and queue sheet.
     SideEffect { sideHost.openSheet=::openPlayerSheet }
@@ -780,10 +787,47 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
                                 }
                                 Screen.SETTINGS -> SettingsScreen(m,settingsScrolls,topClearance,chromeClearance,
                                     currentCategory=settingsCategory,onCategory={settingsCategory=it},
-                                    account={sheet="YouTube Music account"},
+                                    account={settingsCategory=SettingsCategory.YOUTUBE_ACCOUNT},
                                     customize={m.navigate(Screen.HOME);homeEditing=true},
                                     resetHome={confirmHomeReset=true},
-                                    background={sheet="Background"},openInsights={sheet="Insights"},playerAppearance={sheet="Player layout"},miniAppearance={sheet="Mini-player style"},lyricsAppearance={sheet="Lyrics appearance"},replayTour={tour.replay();m.navigate(Screen.HOME)},checkUpdates={sheet="Software update"},changelog={sheet="Changelog"},playerSettings={sheet="Player settings"},downloads={sheet="Downloads"},extensions={if (FeatureFlags.EXTENSIONS) sheet="Extensions"},appFont={sheet="App font"},language={sheet="App language"},feedback={sheet="Feedback"})
+                                    background={settingsCategory=SettingsCategory.BACKGROUND},
+                                    openInsights={settingsCategory=SettingsCategory.INSIGHTS},
+                                    playerAppearance={settingsCategory=SettingsCategory.PLAYER_LAYOUT},
+                                    miniAppearance={settingsCategory=SettingsCategory.MINI_PLAYER_STYLE},
+                                    lyricsAppearance={settingsCategory=SettingsCategory.LYRICS_APPEARANCE},
+                                    replayTour={tour.replay();m.navigate(Screen.HOME)},
+                                    checkUpdates={updates.check();settingsCategory=SettingsCategory.SOFTWARE_UPDATE},
+                                    changelog={settingsCategory=SettingsCategory.CHANGELOG},
+                                    playerSettings={settingsCategory=SettingsCategory.PLAYER_SETTINGS},
+                                    downloads={if(FeatureFlags.DOWNLOADS)settingsCategory=SettingsCategory.DOWNLOADS},
+                                    extensions={if(FeatureFlags.EXTENSIONS)settingsCategory=SettingsCategory.MANAGE_EXTENSIONS},
+                                    appFont={settingsCategory=SettingsCategory.APP_FONT},
+                                    language={settingsCategory=SettingsCategory.APP_LANGUAGE},
+                                    feedback={settingsCategory=SettingsCategory.FEEDBACK},
+                                    pageContent={page->
+                                        val done:()->Unit={settingsCategory=settingsParent(page)}
+                                        when(page) {
+                                            SettingsCategory.APP_LANGUAGE -> LanguagePicker(asPage=true,onClose=done)
+                                            SettingsCategory.APP_FONT -> GoogleFontPicker(asPage=true)
+                                            SettingsCategory.PLAYER_LAYOUT -> PlayerLayoutOptions(m,asPage=true,onDone=done)
+                                            SettingsCategory.MINI_PLAYER_STYLE -> MiniPlayerStyleOptions(m,asPage=true,onDone=done)
+                                            SettingsCategory.LYRICS_APPEARANCE -> LyricsAppearanceOptions(m,asPage=true,onDone=done)
+                                            SettingsCategory.BACKGROUND -> BackgroundSettings(m.backgroundPreferences,prepared?.pigment,asPage=true,
+                                                onApply={m.updateBackgroundPreferences(it);done()})
+                                            SettingsCategory.PLAYER_SETTINGS -> PlayerOptionsMenu(m,m.currentRecord?.let { q -> q.tracks.getOrNull(m.trackIndex)?.let{q.forQueueTrack(it)} },
+                                                onOpen=::openPlayerSheet,onCover={chooseCover(it)})
+                                            SettingsCategory.YOUTUBE_ACCOUNT -> YoutubeAccountSettingsPage(m,onLogin={showAccountLogin=true})
+                                            SettingsCategory.DOWNLOADS -> if(FeatureFlags.DOWNLOADS)DownloadsManagerContent(m,
+                                                onDownloadAudio={m.clearDownloadError();sheet="Download audio"},asPage=true)
+                                            SettingsCategory.MANAGE_EXTENSIONS -> if(FeatureFlags.EXTENSIONS)ExtensionManagerContent(asPage=true)
+                                            SettingsCategory.INSIGHTS -> InsightsContent(m.youtubeAccountRevision.toLong(),insightPeriod,
+                                                {insightPeriod=it},{sheet="Clear insights"},asPage=true)
+                                            SettingsCategory.SOFTWARE_UPDATE -> UpdateOptions(updates,onChangelog={settingsCategory=SettingsCategory.CHANGELOG},asPage=true,onDone=done)
+                                            SettingsCategory.CHANGELOG -> ChangelogContent(asPage=true,onDone=done)
+                                            SettingsCategory.FEEDBACK -> FeedbackSheet(feedbackPrompt,asPage=true,onClose=done)
+                                            else -> Unit
+                                        }
+                                    })
                             }
                             }
                             val extensionRoute = route.name.lowercase()
@@ -1044,14 +1088,14 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
                 }
                 "sheet:Clear insights" -> GlassConfirmContent(
                     title=stringResource(R.string.ui_clear_listening_insights),message=stringResource(R.string.ui_remove_the_listening_statistics_for_this_account_on_this_devic),
-                    confirmText=stringResource(R.string.ui_clear),dismissText=stringResource(R.string.ui_cancel),onDismiss={sheet="Insights"},onConfirm={
+                    confirmText=stringResource(R.string.ui_clear),dismissText=stringResource(R.string.ui_cancel),onDismiss={sheet=if(m.screen==Screen.SETTINGS && settingsCategory==SettingsCategory.INSIGHTS)null else "Insights"},onConfirm={
                         val scope=playbackScope(context)
                         insightScope.launch {
                             val result=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                                 runCatching { InsightsStore.get(context).clear(scope) }
                             }
                             m.message=if(result.isSuccess)appText(R.string.ui_insights_cleared) else appText(R.string.ui_couldn_t_clear_insights)
-                            sheet="Insights"
+                            sheet=if(m.screen==Screen.SETTINGS && settingsCategory==SettingsCategory.INSIGHTS)null else "Insights"
                         }
                     })
                 "sheet:Clear listening history" -> GlassConfirmContent(
@@ -1096,26 +1140,7 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
                 Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=22.dp).padding(bottom=28.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
                     Headline(if(name=="Share music clip")stringResource(R.string.ui_create_clip) else name,28)
                     when(name) {
-                        "YouTube Music account" -> {
-                            Text(if (m.youtubeAccountBusy) stringResource(R.string.ui_checking_account) else if (m.youtubeAccountConnected)
-                                m.youtubeAccountName ?: stringResource(R.string.ui_connected) else stringResource(R.string.ui_not_connected), color=Ink, fontSize=17.sp)
-                            m.youtubeAccountInfo?.let { info ->
-                                listOfNotNull(info.email, info.channelHandle).takeIf { it.isNotEmpty() }?.let {
-                                    Text(it.joinToString(" · "), color=Muted, fontSize=12.sp)
-                                }
-                            }
-                            Text(stringResource(R.string.ui_connect_your_account_to_personalize_browsing_and_authenticate),
-                                color=Muted, fontSize=13.sp)
-                            m.youtubeAccountError?.let { Text(it, color=Accent, fontSize=13.sp) }
-                            if (m.youtubeAccountSaved) {
-                                GlassActionButton(onClick=m::disconnectYoutubeAccount, enabled=!m.youtubeAccountBusy){Text(stringResource(R.string.ui_disconnect_account))}
-                            }
-                            if (!m.youtubeAccountConnected) {
-                                GlassActionButton(onClick={sheet=null;showAccountLogin=true}, enabled=!m.youtubeAccountBusy, modifier=Modifier.fillMaxWidth()){
-                                    Text(if(m.youtubeAccountSaved) stringResource(R.string.ui_reconnect_account) else stringResource(R.string.ui_sign_in_with_google))
-                                }
-                            }
-                        }
+                        "YouTube Music account" -> YoutubeAccountSettingsPage(m,onLogin={sheet=null;showAccountLogin=true})
                         "Share music clip" -> clipSong?.let { song ->
                             ShareClipContent(m,song,storyTarget)
                         }

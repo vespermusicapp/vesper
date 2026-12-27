@@ -29,7 +29,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun GoogleFontPicker() {
+internal fun GoogleFontPicker(asPage:Boolean=false) {
     val context=LocalContext.current.applicationContext
     val active by GoogleFontStore.active.collectAsState()
     var catalog by remember{mutableStateOf<FontCatalog?>(null)}
@@ -67,7 +67,7 @@ internal fun GoogleFontPicker() {
     }
     val review=pending
     val installedLicense=active.takeIf{showCurrentLicense}
-    Column(Modifier.fillMaxWidth().padding(horizontal=20.dp).padding(bottom=20.dp),
+    Column(Modifier.fillMaxWidth().then(if(asPage)Modifier.fillMaxHeight() else Modifier).padding(horizontal=if(asPage)0.dp else 20.dp).padding(bottom=20.dp),
         verticalArrangement=Arrangement.spacedBy(12.dp)) {
         if(review!=null || installedLicense!=null) {
             Text(uiText(if(review!=null)stringResource(R.string.ui_review_font_license) else stringResource(R.string.ui_font_license)),color=Ink,fontSize=25.sp,fontWeight=FontWeight.SemiBold)
@@ -77,7 +77,7 @@ internal fun GoogleFontPicker() {
             if(review!=null)Text(stringResource(R.string.ui_read_the_complete_license_below_no_font_files_are_downloaded_until_you_accept),
                 color=Muted,fontSize=13.sp)
             Text(review?.licenseText ?: installedLicense!!.license,
-                Modifier.fillMaxWidth().weight(1f,fill=false).heightIn(max=310.dp).verticalScroll(rememberScrollState()).padding(4.dp),
+                Modifier.fillMaxWidth().weight(1f,fill=asPage).then(if(asPage)Modifier else Modifier.heightIn(max=310.dp)).verticalScroll(rememberScrollState()).padding(4.dp),
                 color=Ink,fontSize=13.sp,lineHeight=19.sp,fontFamily=FontFamily.SansSerif)
             error?.let{Text(it,color=Muted,fontSize=13.sp)}
             if(review!=null) {
@@ -89,7 +89,7 @@ internal fun GoogleFontPicker() {
                 }
             } else GlassActionButton({showCurrentLicense=false},Modifier.fillMaxWidth()){Text(stringResource(R.string.ui_back))}
         } else {
-            Text(stringResource(R.string.ui_app_font),color=Ink,fontSize=30.sp,fontWeight=FontWeight.SemiBold)
+            if(!asPage)Text(stringResource(R.string.ui_app_font),color=Ink,fontSize=30.sp,fontWeight=FontWeight.SemiBold)
             Column(Modifier.fillMaxWidth().glass(20).padding(16.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
                 Text(active?.name ?: stringResource(R.string.ui_system_default),color=Muted,fontSize=12.sp)
                 Text(stringResource(R.string.ui_music_for_the_moment),color=Ink,fontSize=26.sp,fontWeight=FontWeight.SemiBold)
@@ -108,7 +108,7 @@ internal fun GoogleFontPicker() {
                 GlassActionButton({scope.launch{refresh(true)}},enabled=!busy && !refreshing){Text(stringResource(R.string.ui_refresh))}
             }
             refreshNotice?.let{Text(it,color=Muted,fontSize=12.sp)}
-            LazyColumn(Modifier.fillMaxWidth().weight(1f,fill=false).heightIn(max=330.dp)) {
+            LazyColumn(Modifier.fillMaxWidth().weight(1f,fill=asPage).then(if(asPage)Modifier else Modifier.heightIn(max=330.dp))) {
                 items(names,key={it}){name->
                     Row(Modifier.fillMaxWidth().clickable(enabled=!busy && !refreshing && name!=active?.name){
                         run("Couldn't find compatible font files or a license. No font was downloaded."){

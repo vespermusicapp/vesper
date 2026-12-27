@@ -710,6 +710,7 @@ class PlaybackService : MediaLibraryService() {
         val library=CarLibraryCallback(applicationContext)
         carLibrary=library
         session = MediaLibrarySession.Builder(this, player, library).setSessionActivity(activity).build()
+        `in`.nishantapps.vesper.playback.cast.GoogleCastPlayback.attach(applicationContext, player)
         catalogLogScope.launch {
             MonochromeMatchLog.newMatches.collect { id ->
                 refreshLosslessOption()
@@ -756,6 +757,7 @@ class PlaybackService : MediaLibraryService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
 
     override fun onDestroy() {
+        `in`.nishantapps.vesper.playback.cast.GoogleCastPlayback.detach()
         checkpointHandler.removeCallbacks(checkpoint)
         checkpointHandler.removeCallbacks(widgetTick)
         networkRecovery?.close()

@@ -20,14 +20,16 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -115,52 +117,54 @@ internal fun MonochromeChallengeHost(
     val mounted = state == MonochromeChallenge.RUNNING || state == MonochromeChallenge.INTERACTIVE
     val visible = state == MonochromeChallenge.INTERACTIVE || state == MonochromeChallenge.FAILED
 
-    Box(modifier) {
-        if (visible) {
-            Column(
-                Modifier.fillMaxWidth().frostedChrome(22, backdropBlurred = false).padding(16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    if (state == MonochromeChallenge.FAILED) stringResource(R.string.ui_couldn_t_verify_playback)
-                    else stringResource(R.string.ui_quick_check_before_playback),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = Ink
-                )
-                if (state == MonochromeChallenge.FAILED) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        stringResource(R.string.ui_the_check_didn_t_complete_try_again_in_a_moment),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Muted
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    GlassActionButton(onClick = {
-                        session.retry()
-                        scope.launch { session.ensure() }
-                    }) { Text(stringResource(R.string.ui_try_again)) }
-                } else {
-                    // Reserve the widget's own footprint so the card never covers it.
-                    Spacer(Modifier.height(75.dp))
+    BoxWithConstraints(modifier.widthIn(max = 380.dp).fillMaxWidth()) {
+        // Keep the provider's 300 dp widget intact on small screens.
+        val gutter = ((maxWidth - 324.dp) / 2).coerceIn(0.dp, 12.dp)
+        Box(Modifier.fillMaxWidth().padding(horizontal = gutter)) {
+            if (visible) {
+                val failed = state == MonochromeChallenge.FAILED
+                PlaybackVerificationCard(
+                    title = stringResource(if (failed) R.string.ui_couldn_t_verify_playback
+                        else R.string.ui_quick_check_before_playback),
+                    subtitle = stringResource(if (failed) R.string.ui_the_check_didn_t_complete_try_again_in_a_moment
+                        else R.string.ui_complete_security_check),
+                    failed = failed
+                ) {
+                    if (failed) {
+                        GlassActionButton(
+                            onClick = {
+                                session.retry()
+                                scope.launch { session.ensure() }
+                            },
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp)
+                        ) {
+                            Icon(RecordIcons.Sync, null, Modifier.size(18.dp), tint = Accent)
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.ui_try_again))
+                        }
+                    } else {
+                        // The independently mounted WebView occupies this exact slot.
+                        Spacer(Modifier.height(65.dp))
+                    }
                 }
             }
-        }
-        if (mounted) {
-            AndroidView(
-                factory = { context -> challengeWebView(context, session) },
-                onRelease = { webView ->
-                    runCatching {
-                        (webView as ManagedWebView).dispose()
-                    }
-                },
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 16.dp)
-                    .offset {
-                        if (state == MonochromeChallenge.INTERACTIVE) IntOffset.Zero else IntOffset(0, 100_000)
-                    }
-                    .size(300.dp, 65.dp)
-            )
+            if (mounted) {
+                AndroidView(
+                    factory = { context -> challengeWebView(context, session) },
+                    onRelease = { webView ->
+                        runCatching {
+                            (webView as ManagedWebView).dispose()
+                        }
+                    },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 14.dp)
+                        .offset {
+                            if (state == MonochromeChallenge.INTERACTIVE) IntOffset.Zero else IntOffset(0, 100_000)
+                        }
+                        .size(300.dp, 65.dp)
+                )
+            }
         }
     }
 }

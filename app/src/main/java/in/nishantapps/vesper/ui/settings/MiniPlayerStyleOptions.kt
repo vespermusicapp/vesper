@@ -24,16 +24,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Composable
-internal fun MiniPlayerStyleOptions(m:RoomModel,onDone:()->Unit) {
+internal fun MiniPlayerStyleOptions(m:RoomModel,asPage:Boolean=false,onDone:()->Unit) {
     val current=m.currentRecord
     val track=current?.tracks?.getOrNull(m.trackIndex)
     val artwork=if(current!=null && track!=null)current.forQueueTrack(track) else null
     val title=track?.title ?: "Now playing"
     val artist=track?.artist ?: artwork?.artist ?: "Artist"
     var draft by remember{mutableStateOf(m.miniPlayerStyle)}
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=20.dp).padding(bottom=24.dp),
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=if(asPage)0.dp else 20.dp).padding(bottom=24.dp),
         verticalArrangement=Arrangement.spacedBy(16.dp)) {
-        Headline(stringResource(R.string.ui_mini_player_style),28)
+        if(!asPage)Headline(stringResource(R.string.ui_mini_player_style),28)
         Text(stringResource(R.string.ui_choose_the_floating_player_above_navigation_tap_it_to_open_the),color=Muted,fontSize=13.sp)
         MiniPlayerStyle.entries.forEach { style ->
             val chosen=draft==style

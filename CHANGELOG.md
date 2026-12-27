@@ -6,6 +6,12 @@ Notable user-facing changes to Vesper are recorded here. Versions follow the app
 
 ## [0.2.5.1] — 2026-12-24
 
+### Player and integrations
+- Replaced the player options card and Cast output cards with compact, icon-led rows. System audio and wireless display routing remain available; YouTube Music catalog tracks can hand off to the official app for casting.
+- Added experimental local-device Google Cast receiver source behind a local debug-only source set. The signed release does not include the Google Cast SDK; release approval requires official Cast UI compliance, licensing review and receiver testing.
+- Discord integration opens authorization before showing authenticated details. Linked roles remain disabled.
+- Settings selections use dedicated pages, including App language, Player layout and Lyrics appearance. Updated the playback verification UI and screenshot coverage.
+
 ### Verification
 - Pinned Fastlane builds, release metadata validation, APK identity/signature checks and SHA-256 checksums. CI runs isolated Android instrumentation on API 29 and 35, including real MediaBrowser behavior, and captures localized Library, Search and Settings screenshots from the app.
 

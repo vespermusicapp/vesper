@@ -99,7 +99,7 @@ internal fun ReleaseTimeline(notes: List<ReleaseNotes>) {
 }
 
 @Composable
-internal fun ChangelogContent(previousVersion:String?=null,automatic:Boolean=false,onDone:()->Unit) {
+internal fun ChangelogContent(previousVersion:String?=null,automatic:Boolean=false,asPage:Boolean=false,onDone:()->Unit) {
     val context=LocalContext.current
     val history by produceState<List<ReleaseNotes>?>(null) { value=bundledReleaseHistory(context) }
     var all by remember(automatic) { mutableStateOf(!automatic && !BuildConfig.DEBUG) }
@@ -119,11 +119,11 @@ internal fun ChangelogContent(previousVersion:String?=null,automatic:Boolean=fal
     // Parent VesperSheet supplies a finite viewport; all body content scrolls
     // inside it. The Done action is outside the scrolling region.
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        Column(Modifier.fillMaxWidth().heightIn(max=maxHeight).padding(horizontal=16.dp).padding(bottom=12.dp),
+        Column(Modifier.fillMaxWidth().heightIn(max=maxHeight).padding(horizontal=if(asPage)0.dp else 16.dp).padding(bottom=12.dp),
             verticalArrangement=Arrangement.spacedBy(8.dp)) {
             Column(Modifier.weight(1f,fill=false).verticalScroll(rememberScrollState()),
                 verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                Headline(if(automatic)stringResource(R.string.ui_what_s_new) else stringResource(R.string.ui_changelog),26)
+                if(!asPage)Headline(if(automatic)stringResource(R.string.ui_what_s_new) else stringResource(R.string.ui_changelog),26)
                 Text(stringResource(R.string.ui_installed_v)+BuildConfig.VERSION_NAME,color=Muted,fontSize=12.sp)
                 if(BuildConfig.DEBUG)Text(
                     if(published!=null)stringResource(R.string.ui_debug_preview_previous_published_release)+published!!.tag

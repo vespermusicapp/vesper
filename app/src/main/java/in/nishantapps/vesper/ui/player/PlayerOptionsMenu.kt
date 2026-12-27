@@ -33,8 +33,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** A single glass action group, using Vesper's own material and press feedback
- * instead of the Material text-button appearance. */
+/** Flat player actions with subtle press feedback. */
 @Composable
 internal fun PlayerOptionsMenu(m:RoomModel,record:Record?,onOpen:(String)->Unit,onCover:(Record)->Unit) {
     Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(14.dp)) {
@@ -47,14 +46,14 @@ internal fun PlayerOptionsMenu(m:RoomModel,record:Record?,onOpen:(String)->Unit,
                 }
             }
         }
-        Column(Modifier.fillMaxWidth().glass(24,1.15f)) {
+        Column(Modifier.fillMaxWidth()) {
             PlayerOptionRow(RecordIcons.Equalizer,stringResource(R.string.ui_playback_settings),stringResource(R.string.ui_audio_quality_equalizer)){onOpen("Playback settings")}
             PlayerOptionDivider()
             PlayerOptionRow(RecordIcons.Album,stringResource(R.string.ui_player_layout),m.playerLayout.label){onOpen("Player layout")}
             PlayerOptionDivider()
             PlayerOptionRow(RecordIcons.Lyrics,stringResource(R.string.ui_lyrics_appearance),stringResource(R.string.ui_font_size_highlight)){onOpen("Lyrics appearance")}
             PlayerOptionDivider()
-            PlayerOptionRow(RecordIcons.Cast,"Cast","Speakers, TVs & audio output"){onOpen("Cast")}
+            PlayerOptionRow(RecordIcons.Cast,stringResource(R.string.cast_title),stringResource(R.string.cast_description)){onOpen("Cast")}
             if (BuildConfig.DEBUG) {
                 val imported by DebugHapticTracks.track.collectAsState()
                 val recording by DebugHapticRecording.active.collectAsState()
@@ -127,12 +126,13 @@ private fun PlayerOptionRow(icon:ImageVector,title:String,subtitle:String,onClic
     val interaction=remember{MutableInteractionSource()}
     val pressed by interaction.collectIsPressedAsState()
     val glow by animateFloatAsState(if(pressed)1f else 0f,
-        spring(dampingRatio=.8f,stiffness=Spring.StiffnessMedium),label="option glass press")
+        spring(dampingRatio=.8f,stiffness=Spring.StiffnessMedium),label="option press")
     val accent=Accent
-    Row(Modifier.fillMaxWidth().heightIn(min=66.dp)
-        .background(Brush.horizontalGradient(listOf(accent.copy(alpha=.10f*glow),Ink.copy(alpha=.08f*glow))))
+    Row(Modifier.fillMaxWidth().heightIn(min=62.dp)
+        .clip(RoundedCornerShape(10.dp))
+        .background(Ink.copy(alpha=.07f*glow))
         .clickable(interactionSource=interaction,indication=null,role=Role.Button,onClick=onClick)
-        .padding(horizontal=15.dp,vertical=12.dp),verticalAlignment=Alignment.CenterVertically) {
+        .padding(horizontal=8.dp,vertical=11.dp),verticalAlignment=Alignment.CenterVertically) {
         Icon(icon,null,Modifier.size(24.dp).graphicsLayer {
             scaleX=1f-.07f*glow;scaleY=1f-.07f*glow
         },tint=accent)

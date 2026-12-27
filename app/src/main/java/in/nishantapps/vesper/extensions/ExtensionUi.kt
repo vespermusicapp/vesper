@@ -61,7 +61,7 @@ internal fun ExtensionCardContent(extension:InstalledExtension,card:ExtensionCar
 }
 
 @Composable
-internal fun ExtensionManagerContent() {
+internal fun ExtensionManagerContent(asPage:Boolean=false) {
     if (!FeatureFlags.EXTENSIONS) return
     val context=LocalContext.current.applicationContext
     val items=rememberExtensions()
@@ -84,9 +84,9 @@ internal fun ExtensionManagerContent() {
     val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
         if(uri!=null)run{pending=ExtensionStore.preview(context,uri)}
     }
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=20.dp).padding(bottom=24.dp),
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=if(asPage)0.dp else 20.dp).padding(bottom=24.dp),
         verticalArrangement=Arrangement.spacedBy(12.dp)) {
-        Headline(stringResource(R.string.ui_extensions),30)
+        if(!asPage)Headline(stringResource(R.string.ui_extensions),30)
         UiPackControls()
         ExecutableManagerContent()
         if (`in`.nishantapps.vesper.BuildConfig.DEBUG) {

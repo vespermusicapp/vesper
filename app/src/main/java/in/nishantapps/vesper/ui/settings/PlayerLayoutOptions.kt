@@ -28,12 +28,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Composable
-internal fun PlayerLayoutOptions(m:RoomModel,onDone:()->Unit) {
+internal fun PlayerLayoutOptions(m:RoomModel,asPage:Boolean=false,onDone:()->Unit) {
     val record=m.currentRecord?.let { r->r.tracks.getOrNull(m.trackIndex)?.let{r.forQueueTrack(it)} }
     var draft by remember{mutableStateOf(m.playerLayout)}
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=20.dp).padding(bottom=24.dp),
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=if(asPage)0.dp else 20.dp).padding(bottom=24.dp),
         verticalArrangement=Arrangement.spacedBy(12.dp)) {
-        Headline(stringResource(R.string.ui_player_layout),28)
+        if(!asPage)Headline(stringResource(R.string.ui_player_layout),28)
         Text(stringResource(R.string.ui_choose_how_your_now_playing_screen_looks_immersive_focuses_on),color=Muted,fontSize=13.sp)
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
             PlayerLayout.entries.forEach { layout->
