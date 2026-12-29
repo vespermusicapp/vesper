@@ -1,68 +1,184 @@
 package `in`.nishantapps.vesper.sandbox
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
-import androidx.media3.common.Player
-import kotlinx.coroutines.delay
+import `in`.nishantapps.vesper.core.model.Record
+import `in`.nishantapps.vesper.core.model.forQueueTrack
+import `in`.nishantapps.vesper.core.state.RoomModel
+import `in`.nishantapps.vesper.ui.components.Cover
 import vesper.pack.Layout
-import kotlin.math.sin
 
-internal data class NowPlaying(val name: String, val style: Layout, val title: String,
-    val artist: String, val playing: Boolean, val enabled: Boolean)
+internal data class NowPlaying(val name: String, val style: Layout)
 
 @Composable
-internal fun SamplePlayer(track: NowPlaying, player: Player?, action: (Player.() -> Unit) -> Unit) {
-    val style = track.style
+internal fun PackScreens(snapshot: NowPlaying, room: RoomModel) {
+    val style = snapshot.style
+    var tab by rememberSaveable { mutableStateOf("Player") }
+    var query by rememberSaveable { mutableStateOf("") }
     val fg = Color(style.foreground)
+    val bg = Color(style.background)
     val accent = Color(style.accent)
-    Column(Modifier.fillMaxSize().background(Color(style.background)).verticalScroll(rememberScrollState())
-        .padding(26.dp), verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+    val scheme = if (bg.luminance() < .5f) darkColorScheme() else lightColorScheme()
+    BackHandler(tab != "Player") { tab = "Player" }
+    MaterialTheme(colorScheme = scheme.copy(primary = accent, onPrimary = bg,
+        background = bg, onBackground = fg, surface = bg, onSurface = fg)) {
+        Surface(Modifier.fillMaxSize()) {
+            Column {
+                Crossfade(tab, Modifier.weight(1f), tween(style.transitionMs), label = "page") { page ->
+                    when (page) {
+                        "Player" -> EditablePlayer(snapshot) { PlayerPage(it, room) }
+                        "Lyrics" -> LyricsPage(room)
+                        else -> CollectionPage(page, style, room, query, { query = it }) {
+                            room.play(it)
+                            tab = "Player"
+                        }
+                    }
+                }
+                HorizontalDivider(color = fg.copy(alpha = .14f))
+                Row(Modifier.fillMaxWidth()) {
+                    style.tabs.forEach { label ->
+                        Box(Modifier.weight(1f).height(56.dp).clickable { tab = label }, Alignment.Center) {
+                            Text(label, color = if (label == tab) accent else fg,
+                                fontSize = 13.sp, fontWeight = if (label == tab) FontWeight.Bold else FontWeight.Normal)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayerPage(style: Layout, m: RoomModel) {
+    val record = m.currentRecord
+    val track = record?.tracks?.getOrNull(m.trackIndex)
+    val song = if (track != null) record.forQueueTrack(track) else null
+    val accent = Color(style.accent)
+    val fg = Color(style.foreground)
+    val enabled = track != null
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
         horizontalAlignment = if (style.centered) Alignment.CenterHorizontally else Alignment.Start) {
-        for (row in style.rows) when (row) {
-            "title" -> Text(track.title, color = fg, fontSize = style.titleSp.sp,
-                lineHeight = (style.titleSp + 4).sp, fontWeight = FontWeight.Bold, maxLines = 3)
-            "artist" -> Text(track.artist, color = fg.copy(alpha = .72f), fontSize = 16.sp)
-            "vinyl" -> Canvas(Modifier.size(204.dp)) {
-                drawCircle(Color(0xff242434))
-                for (i in 1..17) drawCircle(accent.copy(alpha = .17f), size.width * i / 36,
-                    style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
-                drawCircle(accent, size.width * .19f)
-                drawCircle(fg, size.width * .026f)
-            }
-            "bars" -> Canvas(Modifier.fillMaxWidth().height(144.dp)) {
-                repeat(48) { i ->
-                    val x = size.width * (i + .5f) / 48
-                    val h = size.height * (.26f + .19f * sin(i * .52f) * sin(i * .17f))
-                    drawLine(accent, Offset(x, center.y-h), Offset(x, center.y+h), size.width/80)
+        style.rows.forEach { row ->
+            when (row) {
+                "title" -> Text(track?.title ?: "Pick a song", fontSize = style.titleSp.sp,
+                    lineHeight = (style.titleSp + 4).sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                "artist" -> Text(track?.artist ?: song?.artist ?: "Browse Home or Search to start", color = fg.copy(alpha = .72f))
+                "artwork", "vinyl" -> Crossfade(song, animationSpec = tween(style.transitionMs), label = "cover") {
+                    Artwork(it, row == "vinyl", style, m.playing)
+                }
+                "timeline" -> Timeline(m)
+                "transport" -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    TextButton(m::previousSong, enabled = enabled) { Text("Prev") }
+                    Button(m::toggle, enabled = enabled) { Text(if (m.playing) "Pause" else "Play") }
+                    TextButton(m::next, enabled = enabled) { Text("Next") }
+                }
+                "actions" -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    TextButton(m::toggleShuffle, enabled = enabled) { Text("Shuffle", color = if (m.shuffle) accent else fg) }
+                    TextButton({ song?.let(m::toggleLike) }, enabled = enabled) {
+                        Text(if (song?.id in m.liked) "Liked" else "Like")
+                    }
+                    TextButton(m::toggleRepeat, enabled = enabled) {
+                        Text(if (m.repeatOne) "Repeat 1" else "Repeat", color = if (m.repeat || m.repeatOne) accent else fg)
+                    }
                 }
             }
-            "timeline" -> {
-                var fraction by remember(track.title) { mutableFloatStateOf(0f) }
-                LaunchedEffect(player, track.playing, track.title) {
-                    do {
-                        val duration = player?.duration ?: 0L
-                        fraction = if (duration > 0) (player!!.currentPosition.toFloat()/duration).coerceIn(0f,1f) else 0f
-                        delay(500)
-                    } while (track.playing)
-                }
-                LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth(),
-                    color = accent, trackColor = fg.copy(alpha = .15f))
+        }
+        if (m.buffering) LinearProgressIndicator(Modifier.fillMaxWidth())
+        m.remotePlaybackError?.let { Text(it, maxLines = 3) }
+    }
+}
+
+@Composable
+private fun Artwork(song: Record?, vinyl: Boolean, style: Layout, playing: Boolean) {
+    val angle = remember { Animatable(0f) }
+    LaunchedEffect(playing, style.rotationMs) {
+        if (style.rotationMs == 0) angle.snapTo(0f)
+        if (playing && style.rotationMs > 0) {
+            while (true) {
+                val remaining = (360f - angle.value) / 360f
+                angle.animateTo(360f, tween((style.rotationMs * remaining).toInt(), easing = LinearEasing))
+                angle.snapTo(0f)
             }
-            "transport" -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton({ action { seekToPrevious() } }, enabled = track.enabled) { Text("Prev", color = fg) }
-                Button({ action { if (isPlaying) pause() else play() } }, enabled = track.enabled,
-                    colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color(style.background))) {
-                    Text(if (track.playing) "Pause" else "Play")
-                }
-                TextButton({ action { seekToNext() } }, enabled = track.enabled) { Text("Next", color = fg) }
+        }
+    }
+    val shape = if (vinyl) CircleShape else RoundedCornerShape(style.cornerDp.dp)
+    Box(Modifier.fillMaxWidth().height(206.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(206.dp).graphicsLayer { rotationZ = angle.value }.clip(shape)
+            .background(Brush.linearGradient(listOf(Color(style.accent), Color(style.background)))),
+            contentAlignment = Alignment.Center) {
+            if (vinyl) Canvas(Modifier.fillMaxSize().background(Color(0xff252532))) {
+                repeat(24) { drawCircle(Color.White.copy(alpha = .09f), size.width * it / 48,
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx())) }
             }
+            if (song != null) Cover(song, Modifier.fillMaxSize(if (vinyl) .64f else 1f).clip(shape), song.title)
+            else Text("♪", fontSize = 68.sp)
+        }
+    }
+}
+
+@Composable
+private fun Timeline(m: RoomModel) {
+    val duration = m.duration.coerceAtLeast(0)
+    var drag by remember(m.trackIndex, m.currentRecord?.id) { mutableStateOf<Float?>(null) }
+    val fraction = drag ?: (m.position.toFloat() / duration.coerceAtLeast(1)).coerceIn(0f, 1f)
+    fun time(ms: Long) = "%d:%02d".format(ms / 60000, ms / 1000 % 60)
+    Column {
+        Slider(fraction, { drag = it }, enabled = duration > 0,
+            onValueChangeFinished = { drag?.let(m::seek); drag = null })
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(time((fraction * duration).toLong()), fontSize = 12.sp)
+            Text(time(duration), fontSize = 12.sp)
+        }
+    }
+}
+
+@Composable
+private fun LyricsPage(m: RoomModel) {
+    val track = m.currentRecord?.tracks?.getOrNull(m.trackIndex)
+    if (track == null) {
+        Box(Modifier.fillMaxSize(), Alignment.Center) { Text("Play a song to see lyrics") }
+        return
+    }
+    val id = track.id
+    val nativeLoading = m.lyricsLoadingFor(id)
+    val ready = m.duration > 0 || track.seconds > 0
+    LaunchedEffect(id) {
+        if (m.currentRecord?.remoteKind != null) {
+            m.loadRemotePlaybackContext()
+            m.loadTranscript()
+        }
+    }
+    LaunchedEffect(id, nativeLoading, ready) { if (!nativeLoading && ready) m.loadSyncedLyrics() }
+    LaunchedEffect(id, ready) { if (ready) m.loadWordLyrics() }
+    val doc = m.playerLyricDocument(id)
+    val list = rememberLazyListState()
+    val current = doc.cues.indexOfLast { it.startOffsetMs <= m.position }
+    LaunchedEffect(current, id) { if (current >= 0) list.animateScrollToItem((current - 1).coerceAtLeast(0)) }
+    LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(24.dp)) {
+        if (doc.cues.isEmpty()) item {
+            Text(doc.plain.ifBlank {
+                if (nativeLoading || m.syncedLoadingFor(id) || m.wordLyricsLoadingFor(id)) "Loading lyrics…" else "No lyrics available"
+            }, fontSize = 22.sp, lineHeight = 32.sp)
+        }
+        itemsIndexed(doc.cues) { index, cue ->
+            Text(cue.text, Modifier.fillMaxWidth().clickable { m.seekLyricTime(cue.startOffsetMs) }.padding(vertical = 12.dp),
+                fontSize = 25.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold,
+                color = if (index == current) MaterialTheme.colorScheme.primary else LocalContentColor.current.copy(alpha = .6f))
         }
     }
 }

@@ -12,29 +12,42 @@ import android.os.*
 import android.view.*
 import android.widget.*
 import androidx.annotation.RequiresApi
-import androidx.media3.common.Player
-import androidx.media3.session.MediaController
-import androidx.media3.session.SessionToken
-import `in`.nishantapps.vesper.playback.PlaybackService
+import androidx.activity.viewModels
+import androidx.compose.runtime.LaunchedEffect
+import `in`.nishantapps.vesper.core.state.RoomModel
 
 class UiLab : ComponentActivity() {
+    private val room by viewModels<RoomModel>()
+    override fun onStart() {
+        super.onStart()
+        if (Build.VERSION.SDK_INT >= 30) {
+            room.setUiVisible(true)
+            room.refreshDeviceMusicAccess()
+        }
+    }
+    override fun onStop() {
+        if (Build.VERSION.SDK_INT >= 30) room.setUiVisible(false)
+        super.onStop()
+    }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT < 30) {
             setContentView(TextView(this).apply { text = "UI Lab requires Android 11+" })
             return
         }
-        val panel = Preview(this)
+        room.connectPlayback()
+        room.startSecondaryInitialization()
+        val panel = Preview(this, room)
         setContentView(panel)
     }
 }
 
 @RequiresApi(30)
 @Suppress("DEPRECATION")
-private class Preview(private val activity: ComponentActivity) : LinearLayout(activity),
-    ServiceConnection, Player.Listener {
+private class Preview(private val activity: ComponentActivity, private val room: RoomModel) : LinearLayout(activity),
+    ServiceConnection {
     private val status = TextView(activity).apply {
-        setPadding(32, 64, 32, 32)
+        setPadding(32, 12, 32, 12)
         text = "Checking isolated worker…"
     }
     private val frame = mutableStateOf<NowPlaying?>(null)
@@ -45,6 +58,7 @@ private class Preview(private val activity: ComponentActivity) : LinearLayout(ac
     private var lastDrawn = ""
     private val view = ComposeView(activity).apply {
         setContent {
+            LaunchedEffect(room.playing, room.currentRecord != null) { update() }
             frame.value?.let { snapshot ->
                 androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.drawWithContent {
                     drawContent()
@@ -53,16 +67,11 @@ private class Preview(private val activity: ComponentActivity) : LinearLayout(ac
                         android.util.Log.i("UiLab", "Compose frame from isolated UID $workerUid INTERNET denied pack=$lastDrawn")
                     }
                 }) {
-                    SamplePlayer(snapshot, player) { action ->
-                        if (verified && hasWindowFocus()) player?.let(action)
-                    }
+                    PackScreens(snapshot, room)
                 }
             }
         }
     }
-    private val session = MediaController.Builder(activity,
-        SessionToken(activity, ComponentName(activity, PlaybackService::class.java))).buildAsync()
-    private var player: MediaController? = null
     private var remote: Messenger? = null
     private var bound = false
     private var verified = false
@@ -85,20 +94,25 @@ private class Preview(private val activity: ComponentActivity) : LinearLayout(ac
                 val name = b.getString("name") ?: return@Handler true
                 if (name != selected) return@Handler true
                 val rows = b.getStringArrayList("rows").orEmpty()
-                val allowed = setOf("title","artist","vinyl","bars","transport","timeline")
-                if (rows.size !in 1..6 || rows.distinct().size != rows.size ||
-                    !allowed.containsAll(rows) || "transport" !in rows) {
+                val tabs = b.getStringArrayList("tabs").orEmpty()
+                val home = b.getStringArrayList("home").orEmpty()
+                val library = b.getStringArrayList("library").orEmpty()
+                fun List<String>.matches(vararg keys: String) = size == keys.size && containsAll(keys.toList())
+                if (!tabs.matches("Home","Search","Player","Lyrics","Library") ||
+                    !home.matches("Recent","Mixes","Discover") ||
+                    !library.matches("Liked","Playlists","Downloads","Device") ||
+                    !(rows.matches("title","artist","artwork","timeline","transport","actions") ||
+                      rows.matches("title","artist","vinyl","timeline","transport","actions"))) {
                     status.text = "Unsupported layout"
                     return@Handler true
                 }
                 val layout = Layout(b.getInt("bg") or 0xFF000000.toInt(),
                     b.getInt("fg") or 0xFF000000.toInt(), b.getInt("accent") or 0xFF000000.toInt(),
-                    b.getInt("size").coerceIn(18,48), b.getBoolean("center"), rows)
-                val p = player
-                frame.value = NowPlaying(name, layout,
-                    p?.mediaMetadata?.title?.toString()?.take(256) ?: "Start a song in Vesper",
-                    p?.mediaMetadata?.artist?.toString()?.take(256) ?: "UI Lab · $name",
-                    p?.isPlaying == true, p?.currentMediaItem != null)
+                    b.getInt("size").coerceIn(18,48), b.getBoolean("center"), rows,
+                    tabs, home, library, b.getInt("columns").coerceIn(1,2),
+                    b.getInt("corner").coerceIn(0,32), b.getInt("transition").coerceIn(0,600),
+                    b.getInt("rotation").let { if (it == 0) 0 else it.coerceIn(6000,60000) })
+                frame.value = NowPlaying(name, layout)
                 status.text = "$name  ·  Isolated UID $workerUid  ·  INTERNET denied"
                 if (preferences.getString("active", null) != name)
                     preferences.edit().putString("active", name).apply()
@@ -110,6 +124,11 @@ private class Preview(private val activity: ComponentActivity) : LinearLayout(ac
 
     init {
         orientation = VERTICAL
+        setOnApplyWindowInsetsListener { _, insets ->
+            val pad = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime())
+            setPadding(pad.left, pad.top, pad.right, pad.bottom)
+            insets
+        }
         addView(status)
         val picker = LinearLayout(activity)
         catalog.keys.forEach { name ->
@@ -127,13 +146,6 @@ private class Preview(private val activity: ComponentActivity) : LinearLayout(ac
         super.onAttachedToWindow()
         bound = activity.bindService(Intent(activity, UiWorker::class.java), this, Context.BIND_AUTO_CREATE)
         if (!bound) status.text = "Worker unavailable"
-        session.addListener({
-            if (bound) {
-                player = runCatching { session.get() }.getOrNull()
-                player?.addListener(this)
-                update()
-            }
-        }, activity.mainExecutor)
     }
 
     private fun send(message: Message) {
@@ -178,8 +190,8 @@ private class Preview(private val activity: ComponentActivity) : LinearLayout(ac
         if (!verified) return
         val name = selected ?: return
         val kind = if (archive == null) UPDATE else INSTALL
-        send(Message.obtain(null, kind, if (player?.isPlaying == true) 1 else 0,
-            if (player?.currentMediaItem != null) 1 else 0).apply {
+        send(Message.obtain(null, kind, if (room.playing) 1 else 0,
+            if (room.currentRecord != null) 1 else 0).apply {
             data = Bundle().apply {
                 putString("name", name)
                 if (archive != null) putByteArray("archive", archive)
@@ -187,7 +199,6 @@ private class Preview(private val activity: ComponentActivity) : LinearLayout(ac
         })
     }
 
-    override fun onEvents(player: Player, events: Player.Events) = update()
 
     override fun onDetachedFromWindow() {
         loading?.cancel()
@@ -195,8 +206,6 @@ private class Preview(private val activity: ComponentActivity) : LinearLayout(ac
         bound = false
         verified = false
         remote = null
-        player?.removeListener(this)
-        MediaController.releaseFuture(session)
         super.onDetachedFromWindow()
     }
 }

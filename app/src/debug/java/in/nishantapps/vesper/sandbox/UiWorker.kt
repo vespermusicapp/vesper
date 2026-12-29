@@ -44,6 +44,13 @@ class UiWorker : Service() {
                         putInt("accent", layout.accent)
                         putInt("size", layout.titleSp)
                         putBoolean("center", layout.centered)
+                        putStringArrayList("tabs", ArrayList(layout.tabs))
+                        putStringArrayList("home", ArrayList(layout.home))
+                        putStringArrayList("library", ArrayList(layout.library))
+                        putInt("columns", layout.columns)
+                        putInt("corner", layout.cornerDp)
+                        putInt("transition", layout.transitionMs)
+                        putInt("rotation", layout.rotationMs)
                         putStringArrayList("rows", ArrayList(layout.rows))
                     }
                     pack = candidate
