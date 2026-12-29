@@ -8,10 +8,10 @@ import java.security.MessageDigest
 import java.util.zip.ZipInputStream
 import javax.net.ssl.HttpsURLConnection
 
-private const val REV = "51db931fab5bc4a1ab04a878de878c648639990d"
-private const val LIMIT = 64 * 1024
-internal val catalog = mapOf(
-    "Original" to "467ada9a209059ab21c96d82aa61ebb03b6dbab28ae0c9df45281c1b64a77002",
+private const val REV = "9efca6f9952a737d6233a3f5d7e1d8a48b94e3cb"
+private const val LIMIT = 512 * 1024
+private const val ORIGINAL_SHA = "1c515a523dae5956b57b97e6d45de94e0d275421f22b49fed004e10d6787b701"
+internal val catalog = (if (`in`.nishantapps.vesper.BuildConfig.DEBUG) mapOf("Original" to ORIGINAL_SHA) else emptyMap()) + mapOf(
     "Orbit" to "425e5b321560c572a1da42906195940d1d2ca7553138fcee947d8eb9ee2c0f6e",
     "Paper" to "731980ecef55b4960dad0c23fa4d17816eac07dcdda1b9fd397f927f75af146c"
 )
@@ -86,4 +86,23 @@ private fun install(context: Context, name: String, bytes: ByteArray) {
     } finally {
         temp.delete()
     }
+}
+
+// This single reviewed build is part of the debug app's trusted computing base.
+// Never use a user-supplied digest or the generic worker catalog to authorize host code.
+internal fun originalContent(
+    archive: ByteArray,
+    room: `in`.nishantapps.vesper.core.state.RoomModel,
+    updates: `in`.nishantapps.vesper.data.updates.UpdateController
+): @androidx.compose.runtime.Composable () -> Unit {
+    check(`in`.nishantapps.vesper.BuildConfig.DEBUG && catalog["Original"] == ORIGINAL_SHA)
+    val dex = verifiedDex("Original", archive)
+    val loader = dalvik.system.InMemoryDexClassLoader(java.nio.ByteBuffer.wrap(dex), room.javaClass.classLoader)
+    val entry = loader.loadClass("in.nishantapps.vesper.OriginalKt")
+    check(entry.classLoader === loader)
+    val factory = entry.getDeclaredMethod("createOriginal",
+        `in`.nishantapps.vesper.core.state.RoomModel::class.java,
+        `in`.nishantapps.vesper.data.updates.UpdateController::class.java)
+    @Suppress("UNCHECKED_CAST")
+    return factory.invoke(null, room, updates) as (@androidx.compose.runtime.Composable () -> Unit)
 }

@@ -4,7 +4,17 @@ Build with JDK 21 and ./gradlew :app:assembleDebug. This experimental branch use
 
 On first launch choose Original, Orbit or Paper. Download a pack or import its matching official .vesperui archive. No music interface is selected or packaged by default. Core remembers a successful choice and loads it from private storage offline. A missing, damaged or failed pack returns to the chooser. Use UI packs from Home or Library to change or remove an interface.
 
-Core owns onboarding, account access, recovery and native rendering. Packs supply Kotlin layout code. Original is a new interpretation of the previous look. Some legacy features including full settings and video controls are still missing from the new navigation.
+## Original (first-party debug extension)
+
+Long-press the Vesper launcher icon and choose UI packs to switch or uninstall a pack. The previous glass mockup has been replaced. If the previous Original is cached, download Original again.
+
+The 907-line RecordRoom composition from da2254ece4bca48703dc73f11642e89f1d1a6a32 lives in ui-packs/Original.kt. Its entry calls shared native screens, resources and services from Core. Core handles the launcher and pack picker. The composition owns its original navigation, player, settings, overlays and Monochrome challenge. It receives RoomModel and UpdateController directly.
+
+Original runs with full app privileges. Only the exact compiled-in SHA-256 of the reviewed first-party module may enter this path. Never route other modules here. The module depends on internal Kotlin names and resources of a matching debug build. Release builds omit this option because R8 can rename and strip dependencies. Do not distribute this prototype as a production loader.
+
+Run scripts/build-original.sh with JDK 21 on PATH and JAVA_HOME set. Publish the archive, update REV and ORIGINAL_SHA in PackStore.kt and rebuild Core. Keep Orbit and Paper in the same revision. Test on a clean emulator before rolling out changes.
+
+## Isolated packs (Orbit and Paper)
 
 Under Player, tap Customize player. Move rows up, hide the artist, timeline or action group, change the title size, alignment, cover, rotation and accent, then Save. Each pack stores its own overrides on the device. Restore pack defaults followed by Save clears them. Cancel leaves the previous values intact.
 
@@ -47,7 +57,7 @@ Use these as the player and pages fields in Layout. A screen has a single root. 
 
 ### Validation
 
-Run scripts/test-ui-layouts.sh with JDK 21 for all three sources and malformed input tests. Set ANDROID_SERIAL to a fresh English emulator and run python3 scripts/test-core-startup.py after building debug. This exercises offline activation, restart and recovery using a local fixture.
+Run scripts/test-ui-layouts.sh with JDK 21 for Orbit and Paper and malformed input tests. Set ANDROID_SERIAL to a fresh English emulator and run python3 scripts/test-core-startup.py after building debug. This exercises offline activation, restart and recovery using a local fixture.
 
 | Surface | Host functionality |
 | --- | --- |
@@ -63,7 +73,7 @@ Run scripts/build-ui-packs.sh after populating the Gradle cache. It expects JDK 
 
 ## Security limits
 
-Both processes verify the full archive against a built-in digest before opening it. Downloads are size-limited, use fixed HTTPS URLs without redirects, and are cached only after verification. Only the isolated service instantiates DEX, using an in-memory class loader. No login, arbitrary URLs, external actions or input widgets are part of the layout API.
+For Orbit and Paper, both processes verify the full archive against a built-in digest before opening it. Downloads are size-limited, use fixed HTTPS URLs without redirects, and are cached only after verification. Only the isolated service instantiates DEX, using an in-memory class loader. No login, arbitrary URLs, external actions or input widgets are part of the layout API.
 
 Core trusts exactly three reviewed binaries. It is not a community sandbox or a Play distribution design. Do not accept arbitrary URLs, hashes or code from users. Hostile plugins would require separate review of Binder deserialization, denial of service, deceptive UI, indirect communication, lifecycle and revocation. The runtime permission check is not an exhaustive network isolation test.
 

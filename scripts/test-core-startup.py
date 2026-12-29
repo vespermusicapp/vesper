@@ -12,7 +12,7 @@ if not re.fullmatch("emulator-[0-9]+", serial):
     raise SystemExit("Use a disposable Android emulator")
 
 def adb(*args, stdin=None):
-    return subprocess.check_output(["adb", "-s", serial, *args], input=stdin, timeout=35).decode(errors="replace")
+    return subprocess.check_output(["adb", "-s", serial, *args], input=stdin, timeout=150 if args[0] == "install" else 35).decode(errors="replace")
 
 def shell(*args):
     return adb("shell", *args)
@@ -28,7 +28,7 @@ def screen(label, click=False):
             continue
         root = ET.fromstring(xml)
         for n in root.iter("node"):
-            if n.get("package") != app or n.get("text") != label:
+            if n.get("package") != app or label not in (n.get("text"), n.get("resource-id")):
                 continue
             print("Found", label, flush=True)
             if click:
@@ -53,9 +53,9 @@ def fixture(data):
 fixture(Path("ui-packs/dist/Original.vesperui").read_bytes())
 start()
 screen("Use pack", True)
-screen("Home")
+screen("vesper_nav_HOME")
 start()
-screen("Home")
+screen("vesper_nav_HOME")
 fixture(b"invalid")
 start()
 screen("Your last interface could not start. Choose a pack to try again.")

@@ -114,6 +114,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private val updates by viewModels<UpdateController>()
+    private var pickPack by mutableStateOf(false)
     private var widgetOpen by mutableStateOf(false)
     private var firstUiFrame=false
     private var normalCutoutMode:Int?=null
@@ -129,6 +130,7 @@ class MainActivity : ComponentActivity() {
         }
     }
     private fun handleWidgetIntent(intent:Intent?) {
+        pickPack=intent?.action=="in.nishantapps.vesper.CHOOSE_PACK"
         widgetOpen=intent?.action==`in`.nishantapps.vesper.widget.WidgetActionReceiver.OPEN
     }
     override fun onNewIntent(intent:Intent) {
@@ -160,15 +162,24 @@ class MainActivity : ComponentActivity() {
                 scheduleSessionRenewal()
                 updates.start()
             }
+            // Music video uses the landscape canvas on phones. Tablets, multi-window and
+            // devices that ignore orientation requests still get the responsive video layout.
+            LaunchedEffect(room.musicVideo.isOpen,room.screen) {
+                val landscape=android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                val videoFullscreen=room.musicVideo.isOpen && room.screen==Screen.PLAYER
+                updateVideoSystemBars(videoFullscreen)
+                val phone=resources.configuration.smallestScreenWidthDp in 1..599
+                if(videoFullscreen && phone && !isInMultiWindowMode) {
+                    if(requestedOrientation!=landscape)requestedOrientation=landscape
+                } else if(requestedOrientation==landscape) {
+                    requestedOrientation=android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                }
+            }
             Box(Modifier.fillMaxSize().background(Color.Black)) {
-                `in`.nishantapps.vesper.sandbox.CoreEntry(room, widgetOpen) { widgetOpen = false }
+                `in`.nishantapps.vesper.sandbox.CoreEntry(room, updates, pickPack, { pickPack=false; intent?.action=null }, widgetOpen) { widgetOpen = false }
                 SessionChallengeLayer()
                 `in`.nishantapps.vesper.integration.mcp.McpConsent(room.mcp)
                 `in`.nishantapps.vesper.integration.mcp.BrowserPairingConsent(room.mcp)
-                val gate = remember {
-                    `in`.nishantapps.vesper.data.monochrome.MonochromeSessions.of(this@MainActivity)
-                }
-                MonochromeChallengeHost(gate, Modifier.align(Alignment.BottomCenter).padding(bottom=96.dp))
                 if(showLogo)StartupLogo(reveal) {
                     showLogo=false
                     StartupTiming.mark("startup_reveal_complete")

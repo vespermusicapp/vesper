@@ -26,7 +26,7 @@ private enum class Stage { WELCOME, PICK, LOAD, ACTIVE, ACCOUNT, LOGIN }
 private data class Request(val name: String, val download: Boolean)
 
 @Composable
-internal fun CoreEntry(room: RoomModel, openPlayer: Boolean, consumed: () -> Unit) {
+internal fun CoreEntry(room: RoomModel, updates: `in`.nishantapps.vesper.data.updates.UpdateController, pickPack: Boolean, picked: () -> Unit, openPlayer: Boolean, consumed: () -> Unit) {
     val context = LocalContext.current.applicationContext
     val prefs = remember { context.getSharedPreferences("vesper-packs", Context.MODE_PRIVATE) }
     val initial = remember { prefs.getString("active", null)?.takeIf(catalog::containsKey) }
@@ -37,6 +37,7 @@ internal fun CoreEntry(room: RoomModel, openPlayer: Boolean, consumed: () -> Uni
         else -> Stage.LOAD
     }) }
     var request by remember { mutableStateOf(if (stage == Stage.LOAD) Request(initial!!, false) else null) }
+    var original by remember { mutableStateOf<(@Composable () -> Unit)?>(null) }
     var frame by remember { mutableStateOf<NowPlaying?>(null) }
     var connection by remember { mutableStateOf<PackConnection?>(null) }
     var error by remember { mutableIntStateOf(if (interrupted) R.string.pack_recovery else 0) }
@@ -60,6 +61,7 @@ internal fun CoreEntry(room: RoomModel, openPlayer: Boolean, consumed: () -> Uni
     fun reset(reason: Int) {
         connection?.close()
         connection = null
+        original = null
         frame = null
         request = null
         prefs.edit().remove("starting").remove("active").apply()
@@ -73,10 +75,21 @@ internal fun CoreEntry(room: RoomModel, openPlayer: Boolean, consumed: () -> Uni
             prefs.edit().remove("starting").apply()
         }
     }
+    LaunchedEffect(pickPack) {
+        if (pickPack) {
+            if (stage != Stage.WELCOME) {
+                if (stage == Stage.LOAD) reset(0)
+                stage = Stage.PICK
+                refresh++
+            }
+            picked()
+        }
+    }
     LaunchedEffect(request) {
         val next = request ?: return@LaunchedEffect
         connection?.close()
         connection = null
+        original = null
         frame = null
         val bytes = try {
             withContext(Dispatchers.IO) { loadPack(context, next.name, next.download) }
@@ -86,6 +99,15 @@ internal fun CoreEntry(room: RoomModel, openPlayer: Boolean, consumed: () -> Uni
             return@LaunchedEffect
         }
         withContext(Dispatchers.IO) { prefs.edit().putString("starting", next.name).commit() }
+        if (next.name == "Original") {
+            try {
+                original = withContext(Dispatchers.Default) { originalContent(bytes, room, updates) }
+                stage = Stage.ACTIVE
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (_: Exception) { reset(R.string.pack_recovery) }
+            catch (_: LinkageError) { reset(R.string.pack_recovery) }
+            return@LaunchedEffect
+        }
         val worker = PackConnection(context, next.name, bytes, onFrame = {
             frame = it
             if (stage == Stage.LOAD) stage = Stage.ACTIVE
@@ -99,8 +121,9 @@ internal fun CoreEntry(room: RoomModel, openPlayer: Boolean, consumed: () -> Uni
     LaunchedEffect(room.playing, room.currentRecord != null, connection) {
         connection?.update(room.playing, room.currentRecord != null)
     }
-    LaunchedEffect(frame?.name) {
-        val active = frame?.name ?: return@LaunchedEffect
+    val activeName = if (original != null) "Original" else frame?.name
+    LaunchedEffect(activeName) {
+        val active = activeName ?: return@LaunchedEffect
         withFrameNanos { }
         withFrameNanos { }
         prefs.edit().putString("active", active).remove("starting").apply()
@@ -109,6 +132,19 @@ internal fun CoreEntry(room: RoomModel, openPlayer: Boolean, consumed: () -> Uni
     }
     val available = frame
     val packState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+    val content = original
+    if (stage == Stage.ACTIVE && content != null) {
+        LaunchedEffect(openPlayer) {
+            if (openPlayer) { room.showPlayer(); consumed() }
+        }
+        packState.SaveableStateProvider("Original") { content() }
+        return
+    }
+    Box(Modifier.fillMaxSize()) {
+        val gate = remember { `in`.nishantapps.vesper.data.monochrome.MonochromeSessions.of(context) }
+        `in`.nishantapps.vesper.ui.components.MonochromeChallengeHost(gate,
+            Modifier.align(Alignment.BottomCenter).padding(bottom=96.dp))
+    }
     MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFFFFCCB4),
         onPrimary = Color(0xFF301E18), surface = Color(0xFF151416))) {
         Surface(Modifier.fillMaxSize()) {
@@ -127,10 +163,10 @@ internal fun CoreEntry(room: RoomModel, openPlayer: Boolean, consumed: () -> Uni
                         }
                     }
                     Stage.PICK -> {
-                        BackHandler(available != null && !importing) { stage = Stage.ACTIVE }
-                        PackPicker(available?.name, error, refresh, importing,
+                        BackHandler(activeName != null && !importing) { stage = Stage.ACTIVE }
+                        PackPicker(activeName, error, refresh, importing,
                             choose = { name ->
-                                if (available?.name == name) stage = Stage.ACTIVE
+                                if (activeName == name) stage = Stage.ACTIVE
                                 else {
                                     error = 0
                                     stage = Stage.LOAD
@@ -140,7 +176,7 @@ internal fun CoreEntry(room: RoomModel, openPlayer: Boolean, consumed: () -> Uni
                             remove = { name ->
                                 val file = packFile(context, name)
                                 if (!file.exists() || file.delete()) {
-                                    if (name == available?.name || prefs.getString("active", null) == name) reset(0)
+                                    if (name == activeName || prefs.getString("active", null) == name) reset(0)
                                     refresh++
                                 } else error = R.string.pack_remove_error
                             },

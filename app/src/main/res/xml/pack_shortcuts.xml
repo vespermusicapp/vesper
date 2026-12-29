@@ -1,0 +1,7 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="ui_packs" android:shortcutShortLabel="@string/pack_heading">
+        <intent android:action="in.nishantapps.vesper.CHOOSE_PACK"
+            android:targetPackage="in.nishantapps.vesper"
+            android:targetClass="in.nishantapps.vesper.MainActivity" />
+    </shortcut>
+</shortcuts>
