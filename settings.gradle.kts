@@ -27,4 +27,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "Vesper"
-include(":app")
+include(":app", ":vesper-sdk", ":vesper-core")
