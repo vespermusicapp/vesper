@@ -10,6 +10,8 @@ import androidx.compose.foundation.shape.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import `in`.nishantapps.vesper.core.model.playsDirectlyOnTap
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.*
@@ -28,33 +30,67 @@ internal data class NowPlaying(val name: String, val style: Layout)
 @Composable
 internal fun PackScreens(snapshot: NowPlaying, room: RoomModel) {
     val style = snapshot.style
-    var tab by rememberSaveable { mutableStateOf("Player") }
+    var stack by rememberSaveable { mutableStateOf(listOf("Player")) }
+    val tab = stack.last()
+    val states = rememberSaveableStateHolder()
+    fun push(page: String) {
+        stack = stack.openLabPage(page)
+    }
+    fun back() {
+        if (tab == "Detail") room.back()
+        stack = stack.backInLab()
+    }
+    fun select(page: String) {
+        if (page == tab) return
+        if (page == "Player" || page == "Lyrics") push(page)
+        else {
+            if ("Detail" in stack) room.back()
+            push(page)
+        }
+    }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(room.message) {
+        room.message?.let {
+            android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_SHORT).show()
+            room.message = null
+        }
+    }
     var query by rememberSaveable { mutableStateOf("") }
     val fg = Color(style.foreground)
     val bg = Color(style.background)
     val accent = Color(style.accent)
     val scheme = if (bg.luminance() < .5f) darkColorScheme() else lightColorScheme()
-    BackHandler(tab != "Player") { tab = "Player" }
+    BackHandler(stack.size > 1 || tab != "Player") { back() }
     MaterialTheme(colorScheme = scheme.copy(primary = accent, onPrimary = bg,
         background = bg, onBackground = fg, surface = bg, onSurface = fg)) {
         Surface(Modifier.fillMaxSize()) {
             Column {
                 Crossfade(tab, Modifier.weight(1f), tween(style.transitionMs), label = "page") { page ->
-                    when (page) {
-                        "Player" -> EditablePlayer(snapshot) { PlayerPage(it, room) }
-                        else -> RenderTree(style.pages, style) {
-                            if (page == "Lyrics") LyricsPage(room)
-                            else CollectionPage(page, style, room, query, { query = it }) {
-                                room.play(it)
-                                tab = "Player"
+                    states.SaveableStateProvider(page) {
+                        when (page) {
+                            "Player" -> EditablePlayer(snapshot, { push("Queue") }) { PlayerPage(it, room) }
+                            "Queue" -> QueuePage(room, style, ::back)
+                            else -> RenderTree(style.pages, style) {
+                                when (page) {
+                                    "Detail" -> DetailPage(room, style, ::back) { push("Queue") }
+                                    "Lyrics" -> LyricsPage(room)
+                                    else -> CollectionPage(page, style, room, query, { query = it }) { record ->
+                                        if (record.playsDirectlyOnTap()) room.play(record)
+                                        else {
+                                            room.open(record)
+                                            push("Detail")
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
                 }
+                if (tab != "Player") MiniPlayer(room, style, { push("Player") }, { if (tab == "Queue") back() else push("Queue") }, tab == "Queue")
                 HorizontalDivider(color = fg.copy(alpha = .14f))
                 Row(Modifier.fillMaxWidth()) {
                     style.tabs.forEach { label ->
-                        Box(Modifier.weight(1f).height(56.dp).clickable { tab = label }, Alignment.Center) {
+                        Box(Modifier.weight(1f).height(56.dp).clickable { select(label) }, Alignment.Center) {
                             Text(label, color = if (label == tab) accent else fg,
                                 fontSize = 13.sp, fontWeight = if (label == tab) FontWeight.Bold else FontWeight.Normal)
                         }

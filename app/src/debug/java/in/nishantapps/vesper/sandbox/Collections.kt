@@ -6,6 +6,7 @@ import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
@@ -15,7 +16,6 @@ import `in`.nishantapps.vesper.core.model.Record
 import `in`.nishantapps.vesper.core.state.RoomModel
 import `in`.nishantapps.vesper.data.catalog.YouTubeKind
 import `in`.nishantapps.vesper.ui.components.Cover
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import vesper.pack.Layout
 
@@ -24,6 +24,11 @@ internal fun CollectionPage(page: String, style: Layout, m: RoomModel, query: St
     edit: (String) -> Unit, play: (Record) -> Unit) {
     val scope = rememberCoroutineScope()
     val term = query.trim()
+    val filters = listOf("Songs" to YouTubeKind.SONG, "Albums" to YouTubeKind.ALBUM,
+        "Playlists" to YouTubeKind.PLAYLIST)
+    var filter by rememberSaveable { mutableStateOf("Songs") }
+    val kind = filters.first { it.first == filter }.second
+    val matches = term == m.displayedSearchQuery && kind == m.displayedSearchKind
     val search = page == "Search"
     val home = page == "Home"
     LaunchedEffect(page) {
@@ -32,10 +37,9 @@ internal fun CollectionPage(page: String, style: Layout, m: RoomModel, query: St
             m.loadRemoteHome()
         }
     }
-    LaunchedEffect(page, term) {
+    LaunchedEffect(page, term, kind) {
         if (search && term.isNotEmpty()) {
-            delay(350)
-            m.loadRemoteSearch(term, YouTubeKind.SONG)
+            m.loadRemoteSearch(term, kind)
         }
     }
     val error = when {
@@ -46,7 +50,7 @@ internal fun CollectionPage(page: String, style: Layout, m: RoomModel, query: St
     val busy = (home && m.remoteHomeLoading) || (search && term.isNotEmpty() && m.remoteSearchLoading)
     val sections = when {
         home -> style.home
-        search -> if (term.isBlank()) listOf("Recent") else listOf("Songs", "On device")
+        search -> if (term.isBlank()) listOf("Recent") else if (kind == YouTubeKind.SONG) listOf(filter, "On device") else listOf(filter)
         else -> style.library
     }
     val groups = sections.map { label ->
@@ -56,9 +60,9 @@ internal fun CollectionPage(page: String, style: Layout, m: RoomModel, query: St
             "Discover" -> m.remoteHome + m.remoteHomeSections.flatMap { it.records }
             "Liked" -> m.records.filter { it.id in m.liked }
             "Downloads" -> m.downloadedRecords
-            "Playlists" -> m.nativePlaylistRecords
+            "Playlists" -> if (!search) m.nativePlaylistRecords else if (matches) m.remoteSearch else emptyList()
             "Device" -> m.deviceRecords
-            "Songs" -> if (term == m.displayedSearchQuery) m.remoteSearch else emptyList()
+            "Songs", "Albums" -> if (matches) m.remoteSearch else emptyList()
             else -> (m.downloadedRecords + m.deviceRecords).filter {
                 it.title.contains(term, true) || it.artist.contains(term, true)
             }
@@ -68,15 +72,26 @@ internal fun CollectionPage(page: String, style: Layout, m: RoomModel, query: St
     Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
         Text(page, Modifier.padding(vertical = 10.dp), fontSize = 30.sp, fontWeight = FontWeight.Bold)
         if (search) OutlinedTextField(query, edit, Modifier.fillMaxWidth(), singleLine = true,
-            placeholder = { Text("Search songs") }, shape = RoundedCornerShape(style.cornerDp.dp))
+            placeholder = { Text("Search " + filter.lowercase()) }, shape = RoundedCornerShape(style.cornerDp.dp))
+        if (search) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            filters.forEach { (label, _) ->
+                FilterChip(selected = label == filter, onClick = { filter = label }, label = { Text(label) })
+            }
+        }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         val state = rememberLazyListState()
-        LaunchedEffect(term) { if (search) state.scrollToItem(0) }
+        var previous by rememberSaveable { mutableStateOf(term + filter) }
+        LaunchedEffect(term, filter) {
+            if (search && previous != term + filter) {
+                state.scrollToItem(0)
+                previous = term + filter
+            }
+        }
         LazyColumn(state = state, verticalArrangement = Arrangement.spacedBy(10.dp),
             contentPadding = PaddingValues(vertical = 14.dp)) {
             if (error != null) item {
                 TextButton(onClick = { scope.launch {
-                    if (home) m.loadRemoteHome(true) else m.loadRemoteSearch(term, YouTubeKind.SONG, true)
+                    if (home) m.loadRemoteHome(true) else m.loadRemoteSearch(term, kind, true)
                 } }) { Text("Could not load online music · Retry") }
             }
             if (!busy && groups.all { it.second.isEmpty() }) item {
@@ -84,7 +99,7 @@ internal fun CollectionPage(page: String, style: Layout, m: RoomModel, query: St
                     home -> "Nothing to show yet"
                     !search -> "Your likes, playlists and downloads will appear here."
                     term.isEmpty() -> "Enter a song or artist to search."
-                    else -> "No matching songs"
+                    else -> "No matching results"
                 })
             }
             groups.forEach { (label, records) ->
@@ -114,7 +129,7 @@ internal fun CollectionPage(page: String, style: Layout, m: RoomModel, query: St
             if (home && m.homeContinuation != null) item {
                 TextButton({ m.loadMoreHome() }) { Text("More music") }
             }
-            if (search && term.isNotEmpty() && m.searchContinuation != null) item {
+            if (search && matches && term.isNotEmpty() && m.searchContinuation != null) item {
                 TextButton({ m.loadMoreRemote() }) { Text("More results") }
             }
         }

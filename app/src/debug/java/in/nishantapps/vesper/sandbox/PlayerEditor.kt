@@ -35,7 +35,7 @@ private val optional = setOf("artist", "timeline", "actions")
 private val colors = listOf(0xFFFF855F.toInt(), 0xFF39B994.toInt(), 0xFF8571F5.toInt())
 
 @Composable
-internal fun EditablePlayer(snapshot: NowPlaying, content: @Composable (Layout) -> Unit) {
+internal fun EditablePlayer(snapshot: NowPlaying, queue: () -> Unit, content: @Composable (Layout) -> Unit) {
     val context = LocalContext.current
     val base = snapshot.style
     val prefs = remember(snapshot.name) {
@@ -55,7 +55,10 @@ internal fun EditablePlayer(snapshot: NowPlaying, content: @Composable (Layout) 
     val defaults = PlayerOptions(base.rows, base.centered, base.titleSp, base.rotationMs > 0, emptySet(), null)
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f)) { content(options?.applyTo(base) ?: base) }
-        TextButton({ editing = true }, Modifier.align(Alignment.CenterHorizontally)) { Text("Customize player") }
+        Row(Modifier.align(Alignment.CenterHorizontally)) {
+            TextButton({ editing = true }) { Text("Customize player") }
+            TextButton(queue) { Text("Queue") }
+        }
     }
     if (!editing) return
     var draft by remember { mutableStateOf(options ?: defaults) }

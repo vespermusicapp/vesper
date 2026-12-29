@@ -75,3 +75,18 @@ Run scripts/build-ui-packs.sh after populating the Gradle cache. It expects JDK 
 Both processes verify the full archive against a built-in digest before opening it. Downloads are size-limited, use fixed HTTPS URLs without redirects, and are cached only after verification. Only the isolated service instantiates DEX, using an in-memory class loader. No login, arbitrary URLs, external actions or input widgets are part of the layout API.
 
 This lab trusts exactly two reviewed binaries. It is not a community sandbox or a Play distribution design. Do not accept arbitrary URLs, hashes or code from users. Hostile plugins would require separate review of Binder deserialization, denial of service, deceptive UI, indirect communication, lifecycle and revocation. The runtime permission check is not an exhaustive network isolation test.
+
+## Playback navigation
+
+Tap a song to start playback in place. Tap the compact player above the tabs to expand it. Its controls support play or pause, next, and queue access. The full player has a Queue shortcut next to Customize player.
+
+Search offers Songs, Albums and Playlists. Opening a collection shows its cover and track list. Tap a track to play from that index or open its overflow menu to play it next or append it. The collection also supports play, shuffle, like and enqueue. If nothing is playing, Vesper starts the first item you enqueue.
+
+Queue uses the existing Vesper drag handles and swipe removal for upcoming tracks. Clearing the upcoming queue requires confirmation. Use Back to return to a collection or the previous tab. Each tab retains its own list position while the lab is open. Queue controls use a dark surface for compatibility with the existing light-coloured queue rows.
+
+Navigation and media actions stay in the host. Version 3 packs need no new permissions or rebuild to use these screens.
+
+Run the focused checks with
+```sh
+./gradlew -PvesperUiLab=true :app:testDebugUnitTest --tests '*QueueOrderTest' --tests '*LabRoutesTest'
+```
