@@ -10,8 +10,8 @@ grep -Eq '"applicationId"[[:space:]]*:[[:space:]]*"in\.nishantapps\.vesper\.uila
 adb install -r "$apk"
 adb shell am start -W -n "$app/in.nishantapps.vesper.sandbox.UiLab"
 for attempt in $(seq 1 20); do
-    pid=$(adb shell pidof "$app:ui_worker" | tr -d '\r' || true)
-    if [ -n "$pid" ] && adb logcat -d --pid="$pid" UiWorker:I '*:S' | grep -F 'First Compose draw in isolated worker'; then
+    pid=$(adb shell pidof "$app" | tr -d '\r' || true)
+    if [ -n "$pid" ] && adb logcat -d --pid="$pid" UiLab:I '*:S' | grep -F 'Compose frame from isolated UID'; then
         adb shell ps -A | grep -F "$app"
         exit 0
     fi
