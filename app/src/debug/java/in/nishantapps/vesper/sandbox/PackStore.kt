@@ -8,11 +8,11 @@ import java.security.MessageDigest
 import java.util.zip.ZipInputStream
 import javax.net.ssl.HttpsURLConnection
 
-private const val REV = "0800f6b97548a65e0c4b3be45460f99874fd42de"
+private const val REV = "02c8c86d5da395caa189b524689388ccde0e7ce4"
 private const val LIMIT = 64 * 1024
 internal val catalog = mapOf(
-    "Orbit" to "a5542e10a93bcd4e43ffe172e55b099e47e1b23ce1fb40bc5b2b957e3afd5488",
-    "Paper" to "954a1d540f583ea0e9a1b9a657541c69df968796bb00a750c75f4089b766ef23"
+    "Orbit" to "425e5b321560c572a1da42906195940d1d2ca7553138fcee947d8eb9ee2c0f6e",
+    "Paper" to "731980ecef55b4960dad0c23fa4d17816eac07dcdda1b9fd397f927f75af146c"
 )
 
 private fun InputStream.bounded(): ByteArray {

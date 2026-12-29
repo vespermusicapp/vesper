@@ -10,6 +10,8 @@ import androidx.compose.ui.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import vesper.pack.Layout
+import vesper.pack.Kind
+import vesper.pack.Node
 
 internal data class PlayerOptions(
     val rows: List<String>,
@@ -20,6 +22,7 @@ internal data class PlayerOptions(
     val accent: Int?
 ) {
     fun applyTo(base: Layout) = base.copy(
+        player = base.reorderIfNeeded(rows),
         rows = rows.filterNot { it in hidden },
         centered = centered,
         titleSp = size,
@@ -107,4 +110,22 @@ internal fun EditablePlayer(snapshot: NowPlaying, content: @Composable (Layout) 
             }) { Text("Save") }
         },
         dismissButton = { TextButton({ editing = false }) { Text("Cancel") } })
+}
+
+// Preserve the authored hierarchy unless the user explicitly rearranged rows.
+private fun Layout.reorderIfNeeded(order: List<String>): Node {
+    fun List<String>.normalized() = map { if (it == "vinyl") "artwork" else it }
+    if (rows.normalized() == order.normalized()) return player
+    fun Node.leaves(): List<Node> = if (children.isEmpty()) listOf(this) else children.flatMap { it.leaves() }
+    val nodes = player.leaves().associateBy { it.kind }
+    val transport = Node(Kind.ROW, 8, children = listOf(Kind.PREV, Kind.PLAY, Kind.NEXT).map(nodes::getValue))
+    val entries = order.normalized().map { key ->
+        when (key) {
+            "artwork" -> nodes.getValue(Kind.ART)
+            "transport" -> transport
+            else -> nodes.getValue(Kind.valueOf(key.uppercase()))
+        }
+    }
+    val column = Node(Kind.COLUMN, 8, children = entries)
+    return Node(Kind.BOX, 16, children = listOf(column))
 }

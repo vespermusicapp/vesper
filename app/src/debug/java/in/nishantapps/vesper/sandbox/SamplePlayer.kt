@@ -21,6 +21,7 @@ import `in`.nishantapps.vesper.core.model.forQueueTrack
 import `in`.nishantapps.vesper.core.state.RoomModel
 import `in`.nishantapps.vesper.ui.components.Cover
 import vesper.pack.Layout
+import vesper.pack.Kind
 
 internal data class NowPlaying(val name: String, val style: Layout)
 
@@ -41,10 +42,12 @@ internal fun PackScreens(snapshot: NowPlaying, room: RoomModel) {
                 Crossfade(tab, Modifier.weight(1f), tween(style.transitionMs), label = "page") { page ->
                     when (page) {
                         "Player" -> EditablePlayer(snapshot) { PlayerPage(it, room) }
-                        "Lyrics" -> LyricsPage(room)
-                        else -> CollectionPage(page, style, room, query, { query = it }) {
-                            room.play(it)
-                            tab = "Player"
+                        else -> RenderTree(style.pages, style) {
+                            if (page == "Lyrics") LyricsPage(room)
+                            else CollectionPage(page, style, room, query, { query = it }) {
+                                room.play(it)
+                                tab = "Player"
+                            }
                         }
                     }
                 }
@@ -70,32 +73,38 @@ private fun PlayerPage(style: Layout, m: RoomModel) {
     val accent = Color(style.accent)
     val fg = Color(style.foreground)
     val enabled = track != null
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
-        horizontalAlignment = if (style.centered) Alignment.CenterHorizontally else Alignment.Start) {
-        style.rows.forEach { row ->
-            when (row) {
-                "title" -> Text(track?.title ?: "Pick a song", fontSize = style.titleSp.sp,
-                    lineHeight = (style.titleSp + 4).sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                "artist" -> Text(track?.artist ?: song?.artist ?: "Browse Home or Search to start", color = fg.copy(alpha = .72f))
-                "artwork", "vinyl" -> Crossfade(song, animationSpec = tween(style.transitionMs), label = "cover") {
-                    Artwork(it, row == "vinyl", style, m.playing)
-                }
-                "timeline" -> Timeline(m)
-                "transport" -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    TextButton(m::previousSong, enabled = enabled) { Text("Prev") }
-                    Button(m::toggle, enabled = enabled) { Text(if (m.playing) "Pause" else "Play") }
-                    TextButton(m::next, enabled = enabled) { Text("Next") }
-                }
-                "actions" -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    TextButton(m::toggleShuffle, enabled = enabled) { Text("Shuffle", color = if (m.shuffle) accent else fg) }
-                    TextButton({ song?.let(m::toggleLike) }, enabled = enabled) {
-                        Text(if (song?.id in m.liked) "Liked" else "Like")
-                    }
-                    TextButton(m::toggleRepeat, enabled = enabled) {
-                        Text(if (m.repeatOne) "Repeat 1" else "Repeat", color = if (m.repeat || m.repeatOne) accent else fg)
+    val font by `in`.nishantapps.vesper.data.fonts.GoogleFontStore.active.collectAsState()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(context) { `in`.nishantapps.vesper.data.fonts.GoogleFontStore.initialize(context) }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.Center) {
+        RenderTree(style.player, style) { node ->
+            when (node.kind) {
+                Kind.TITLE -> Text(track?.title ?: "Pick a song", fontSize = style.titleSp.sp,
+                    fontFamily = node.font(font?.family), lineHeight = (style.titleSp + 4).sp,
+                    fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Kind.ARTIST -> if ("artist" in style.rows)
+                    Text(track?.artist ?: song?.artist ?: "Browse Home or Search to start",
+                        fontFamily = node.font(font?.family), color = fg.copy(alpha = .72f))
+                Kind.ART -> Box(Modifier.coverGestures(node.extra, m, song)) {
+                    Crossfade(song, animationSpec = tween(style.transitionMs), label = "cover") {
+                        Artwork(it, "vinyl" in style.rows, style, m.playing, node.value)
                     }
                 }
+                Kind.TIMELINE -> if ("timeline" in style.rows) Timeline(m)
+                Kind.PREV, Kind.NEXT, Kind.PLAY -> Transport(node, m, enabled, style)
+                Kind.MARK -> PackIcon(node.points, accent)
+                Kind.ACTIONS -> if ("actions" in style.rows)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                        TextButton(m::toggleShuffle, enabled = enabled) { Text("Shuffle", color = if (m.shuffle) accent else fg) }
+                        TextButton({ song?.let(m::toggleLike) }, enabled = enabled) {
+                            Text(if (song?.id in m.liked) "Liked" else "Like")
+                        }
+                        TextButton(m::toggleRepeat, enabled = enabled) {
+                            Text(if (m.repeatOne) "Repeat 1" else "Repeat", color = if (m.repeat || m.repeatOne) accent else fg)
+                        }
+                    }
+                else -> Unit
             }
         }
         if (m.buffering) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -104,7 +113,7 @@ private fun PlayerPage(style: Layout, m: RoomModel) {
 }
 
 @Composable
-private fun Artwork(song: Record?, vinyl: Boolean, style: Layout, playing: Boolean) {
+private fun Artwork(song: Record?, vinyl: Boolean, style: Layout, playing: Boolean, edge: Int) {
     val angle = remember { Animatable(0f) }
     LaunchedEffect(playing, style.rotationMs) {
         if (style.rotationMs == 0) angle.snapTo(0f)
@@ -117,8 +126,8 @@ private fun Artwork(song: Record?, vinyl: Boolean, style: Layout, playing: Boole
         }
     }
     val shape = if (vinyl) CircleShape else RoundedCornerShape(style.cornerDp.dp)
-    Box(Modifier.fillMaxWidth().height(206.dp), contentAlignment = Alignment.Center) {
-        Box(Modifier.size(206.dp).graphicsLayer { rotationZ = angle.value }.clip(shape)
+    Box(Modifier.fillMaxWidth().height(edge.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(edge.dp).graphicsLayer { rotationZ = angle.value }.clip(shape)
             .background(Brush.linearGradient(listOf(Color(style.accent), Color(style.background)))),
             contentAlignment = Alignment.Center) {
             if (vinyl) Canvas(Modifier.fillMaxSize().background(Color(0xff252532))) {

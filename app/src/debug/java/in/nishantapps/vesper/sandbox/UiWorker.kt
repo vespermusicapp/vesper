@@ -39,6 +39,8 @@ class UiWorker : Service() {
                     val layout = candidate.layout(request.arg1 == 1, request.arg2 == 1)
                     val result = Bundle().apply {
                         putString("name", name)
+                        putIntArray("playerTree", vesper.pack.TreeCodec.encode(layout.player))
+                        putIntArray("pageTree", vesper.pack.TreeCodec.encode(layout.pages))
                         putInt("bg", layout.background)
                         putInt("fg", layout.foreground)
                         putInt("accent", layout.accent)

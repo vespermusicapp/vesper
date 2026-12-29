@@ -17,9 +17,46 @@ Tap Orbit or Paper to download or switch. A fresh lab starts with the picker onl
 
 Under Player, tap Customize player. Move rows up, hide the artist, timeline or action group, change the title size, alignment, cover, rotation and accent, then Save. Each pack stores its own overrides on the device. Restore pack defaults followed by Save clears them. Cancel leaves the previous values intact.
 
-## Pack ABI 2
+## Pack ABI 3
 
-See ui-packs/Orbit.kt, ui-packs/Paper.kt and PackApi.kt. Each pack implements vesper.pack.PlayerPack in vesper.plugin.Entry. Its layout function receives playing and hasTrack flags and returns colours, alignment, title size and an ordered list of supported rows. The host validates each page and section permutation, limits collection columns to one or two, and bounds corner radii, transition durations and vinyl rotation. Orbit uses a two-column grid and rotating cover. Paper uses a list and a stationary square cover. The pack cannot provide composable functions or arbitrary callbacks.
+See ui-packs/Orbit.kt, ui-packs/Paper.kt and PackApi.kt. Each pack implements vesper.pack.PlayerPack in vesper.plugin.Entry. Its layout function receives playing and hasTrack flags and returns colours, alignment, title size and an ordered list of supported rows. The host validates each page and section permutation, limits collection columns to one or two, and bounds corner radii, transition durations and vinyl rotation. Orbit uses a two-column grid and rotating cover. Paper uses a list and a stationary square cover. Packs also return a player tree and a page wrapper built using the Kotlin DSL. The host owns the composables and callbacks.
+
+### Authoring a player
+
+```kotlin
+val player = screen {
+    gradient(0xFF282547.toInt(), 0xFF10121D.toInt()) {
+        box(14) {
+            split(at = 560) {
+                artwork(size = 220, gesture = Gesture.BOTH)
+                glass(radius = 24) {
+                    column {
+                        title(Face.USER)
+                        artist(Face.MONO)
+                        timeline()
+                        row { previous(); play(60); next() }
+                        actions()
+                    }
+                }
+            }
+        }
+    }
+}
+val pages = screen { box(4) { content() } }
+```
+
+Use these as the player and pages fields in Layout. A screen has a single root. Home, Search, Lyrics and Library share a wrapper around one host content slot. Each player requires one of each of the eight controls above. The Kotlin function may branch on playing and hasTrack. The transport button size and background in Orbit demonstrate state changes.
+
+- A split has two children. It uses a column below its available width threshold in dp and two equal columns above it. Rows allocate equal widths. Box is a centered, padded single-child frame.
+- Glass draws a translucent gradient and rim. It does not sample or blur other windows.
+- Pass x,y coordinate pairs on a 24-unit grid to previous, next or mark for a custom stroked polyline. A path may have up to 20 points. Host buttons own action labels.
+- Face.USER honors the host-selected font. Other choices are SANS, SERIF and MONO. No font files are loaded from the plugin.
+- Swipe the cover left or right by at least 64 dp to change tracks. Orbit also supports double-tap to like. Paper uses swipe only.
+- User row reordering takes precedence and switches to a vertical layout. Restore defaults to return to the authored hierarchy.
+
+### Validation
+
+Run `scripts/test-ui-layouts.sh` with JDK 21 for JVM round trips of both pack sources and malformed-input tests. Run `scripts/test-ui-lab.sh` for the Android install and render smoke test. TreeCodec validates ABI version, maximum depth 8, maximum 48 nodes, dimensions, arity, paths, allowed leaf types, uniqueness and trailing data before rendering. The worker encodes primitive integer arrays and the host builds its own tree. These checks do not make unreviewed executable packages safe.
 
 | Surface | Host functionality |
 | --- | --- |

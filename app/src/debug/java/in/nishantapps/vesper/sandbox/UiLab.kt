@@ -106,12 +106,19 @@ private class Preview(private val activity: ComponentActivity, private val room:
                     status.text = "Unsupported layout"
                     return@Handler true
                 }
+                val trees = try {
+                    vesper.pack.TreeCodec.decode(b.getIntArray("playerTree"), true) to
+                        vesper.pack.TreeCodec.decode(b.getIntArray("pageTree"), false)
+                } catch (_: IllegalArgumentException) {
+                    status.text = "Invalid pack layout"
+                    return@Handler true
+                }
                 val layout = Layout(b.getInt("bg") or 0xFF000000.toInt(),
                     b.getInt("fg") or 0xFF000000.toInt(), b.getInt("accent") or 0xFF000000.toInt(),
                     b.getInt("size").coerceIn(18,48), b.getBoolean("center"), rows,
                     tabs, home, library, b.getInt("columns").coerceIn(1,2),
                     b.getInt("corner").coerceIn(0,32), b.getInt("transition").coerceIn(0,600),
-                    b.getInt("rotation").let { if (it == 0) 0 else it.coerceIn(6000,60000) })
+                    b.getInt("rotation").let { if (it == 0) 0 else it.coerceIn(6000,60000) }, trees.first, trees.second)
                 frame.value = NowPlaying(name, layout)
                 status.text = "$name  ·  Isolated UID $workerUid  ·  INTERNET denied"
                 if (preferences.getString("active", null) != name)
