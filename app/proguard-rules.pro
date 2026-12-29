@@ -7,3 +7,11 @@
 
 # Preserve useful source locations in retraced release crash reports.
 -keepattributes SourceFile,LineNumberTable
+
+# Downloaded packs link to this ABI by its original JVM class and method names.
+-keep class vesper.pack.** { *; }
+-keep interface vesper.pack.** { *; }
+-keep class kotlin.jvm.internal.Intrinsics { *; }
+-keep class kotlin.collections.CollectionsKt** { *; }
+-keep class kotlin.jvm.functions.Function1 { *; }
+-keep class kotlin.Unit { *; }

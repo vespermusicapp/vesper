@@ -19,7 +19,8 @@ class UiWorker : Service() {
     private val endpoint = Messenger(Handler(Looper.getMainLooper()) { request ->
         val client = request.replyTo ?: return@Handler true
         try {
-            check(Build.VERSION.SDK_INT >= 30 && Process.isIsolated())
+            check(!Process.isApplicationUid(Process.myUid()))
+            if (Build.VERSION.SDK_INT >= 28) check(Process.isIsolated())
             check(checkSelfPermission(Manifest.permission.INTERNET) == PackageManager.PERMISSION_DENIED)
             when (request.what) {
                 PROBE -> client.send(Message.obtain(null, PROBE, Process.myUid(), 0))

@@ -8,9 +8,10 @@ import java.security.MessageDigest
 import java.util.zip.ZipInputStream
 import javax.net.ssl.HttpsURLConnection
 
-private const val REV = "02c8c86d5da395caa189b524689388ccde0e7ce4"
+private const val REV = "51db931fab5bc4a1ab04a878de878c648639990d"
 private const val LIMIT = 64 * 1024
 internal val catalog = mapOf(
+    "Original" to "467ada9a209059ab21c96d82aa61ebb03b6dbab28ae0c9df45281c1b64a77002",
     "Orbit" to "425e5b321560c572a1da42906195940d1d2ca7553138fcee947d8eb9ee2c0f6e",
     "Paper" to "731980ecef55b4960dad0c23fa4d17816eac07dcdda1b9fd397f927f75af146c"
 )
@@ -41,15 +42,25 @@ internal fun verifiedDex(name: String, archive: ByteArray): ByteArray {
     }
 }
 
-internal fun loadPack(context: Context, name: String): ByteArray {
+internal fun packFile(context: Context, name: String): File {
     require(name in catalog)
-    val target = File(context.filesDir, "lab-$name.vesperui")
-    if (target.isFile) {
-        val cached = runCatching {
-            target.inputStream().use { it.bounded() }.also { verifiedDex(name, it) }
-        }.getOrNull()
-        if (cached != null) return cached
-    }
+    return File(context.noBackupFilesDir, "pack-$name.vesperui")
+}
+
+internal fun readPack(context: Context, name: String): ByteArray =
+    packFile(context, name).inputStream().use { it.bounded() }.also { verifiedDex(name, it) }
+
+internal fun importPack(context: Context, uri: android.net.Uri): String {
+    require(uri.scheme == "content")
+    val bytes = requireNotNull(context.contentResolver.openInputStream(uri)).use { it.bounded() }
+    val name = catalog.keys.firstOrNull { runCatching { verifiedDex(it, bytes) }.isSuccess }
+    return requireNotNull(name).also { install(context, it, bytes) }
+}
+
+internal fun loadPack(context: Context, name: String, allowDownload: Boolean): ByteArray {
+    require(name in catalog)
+    if (!allowDownload) return readPack(context, name)
+    runCatching { readPack(context, name) }.getOrNull()?.let { return it }
     val url = "https://raw.githubusercontent.com/vespermusicapp/vesper/$REV/ui-packs/dist/$name.vesperui"
     val connection = URL(url).openConnection() as HttpsURLConnection
     val bytes = try {
@@ -61,13 +72,18 @@ internal fun loadPack(context: Context, name: String): ByteArray {
     } finally {
         connection.disconnect()
     }
+    install(context, name, bytes)
+    return bytes
+}
+
+private fun install(context: Context, name: String, bytes: ByteArray) {
     verifiedDex(name, bytes)
-    val temp = File.createTempFile("lab-", ".tmp", context.filesDir)
+    val target = packFile(context, name)
+    val temp = File.createTempFile("pack-", ".tmp", context.noBackupFilesDir)
     try {
         temp.writeBytes(bytes)
         check(temp.renameTo(target))
     } finally {
         temp.delete()
     }
-    return bytes
 }

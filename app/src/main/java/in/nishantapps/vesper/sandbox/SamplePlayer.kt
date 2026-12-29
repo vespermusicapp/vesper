@@ -28,9 +28,10 @@ import vesper.pack.Kind
 internal data class NowPlaying(val name: String, val style: Layout)
 
 @Composable
-internal fun PackScreens(snapshot: NowPlaying, room: RoomModel) {
+internal fun PackScreens(snapshot: NowPlaying, room: RoomModel, openPlayer: Boolean,
+    consumed: () -> Unit, managePacks: () -> Unit) {
     val style = snapshot.style
-    var stack by rememberSaveable { mutableStateOf(listOf("Player")) }
+    var stack by rememberSaveable { mutableStateOf(listOf("Home")) }
     val tab = stack.last()
     val states = rememberSaveableStateHolder()
     fun push(page: String) {
@@ -48,6 +49,9 @@ internal fun PackScreens(snapshot: NowPlaying, room: RoomModel) {
             push(page)
         }
     }
+    LaunchedEffect(openPlayer) {
+        if (openPlayer) { push("Player"); consumed() }
+    }
     val context = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(room.message) {
         room.message?.let {
@@ -60,7 +64,7 @@ internal fun PackScreens(snapshot: NowPlaying, room: RoomModel) {
     val bg = Color(style.background)
     val accent = Color(style.accent)
     val scheme = if (bg.luminance() < .5f) darkColorScheme() else lightColorScheme()
-    BackHandler(stack.size > 1 || tab != "Player") { back() }
+    BackHandler(stack.size > 1 || (tab != "Player" && tab != "Home")) { back() }
     MaterialTheme(colorScheme = scheme.copy(primary = accent, onPrimary = bg,
         background = bg, onBackground = fg, surface = bg, onSurface = fg)) {
         Surface(Modifier.fillMaxSize()) {
@@ -74,7 +78,7 @@ internal fun PackScreens(snapshot: NowPlaying, room: RoomModel) {
                                 when (page) {
                                     "Detail" -> DetailPage(room, style, ::back) { push("Queue") }
                                     "Lyrics" -> LyricsPage(room)
-                                    else -> CollectionPage(page, style, room, query, { query = it }) { record ->
+                                    else -> CollectionPage(page, style, room, query, { query = it }, managePacks) { record ->
                                         if (record.playsDirectlyOnTap()) room.play(record)
                                         else {
                                             room.open(record)

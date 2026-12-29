@@ -21,7 +21,7 @@ import vesper.pack.Layout
 
 @Composable
 internal fun CollectionPage(page: String, style: Layout, m: RoomModel, query: String,
-    edit: (String) -> Unit, play: (Record) -> Unit) {
+    edit: (String) -> Unit, managePacks: () -> Unit, play: (Record) -> Unit) {
     val scope = rememberCoroutineScope()
     val term = query.trim()
     val filters = listOf("Songs" to YouTubeKind.SONG, "Albums" to YouTubeKind.ALBUM,
@@ -70,7 +70,12 @@ internal fun CollectionPage(page: String, style: Layout, m: RoomModel, query: St
         label to items.filter { !it.isDemo && it.remoteKind != YouTubeKind.ARTIST }.distinctBy { it.id }
     }
     Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
-        Text(page, Modifier.padding(vertical = 10.dp), fontSize = 30.sp, fontWeight = FontWeight.Bold)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(page, Modifier.weight(1f).padding(vertical = 10.dp), fontSize = 30.sp, fontWeight = FontWeight.Bold)
+            if (home || page == "Library") TextButton(managePacks) {
+                Text(androidx.compose.ui.res.stringResource(`in`.nishantapps.vesper.R.string.pack_heading))
+            }
+        }
         if (search) OutlinedTextField(query, edit, Modifier.fillMaxWidth(), singleLine = true,
             placeholder = { Text("Search " + filter.lowercase()) }, shape = RoundedCornerShape(style.cornerDp.dp))
         if (search) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -37,7 +37,7 @@ try {
 
 Queue positions are absolute, zero-based indexes within a revision. The same song can occur twice. Pass the first page's revision when continuing a read or issuing a command. On STALE_QUEUE discard indexes and refresh. Invalid edits to the current or historical portion are rejected. Commands execute on a serial dispatcher. Success means dispatch was accepted, not that remote playback started. Collect playback state to observe changes.
 
-The current integration is in process for trusted app code. A Kotlin interface is not an IPC security boundary. Do not pass SessionHost, RoomModel or object references to downloaded code. The isolated lab still receives its existing presentation flags only. A future IPC adapter must bind grants to verified callers, validate bounded requests and revoke sessions on client death. The existing Android model still owns playback and catalog operations. This first extraction covers playback and queue APIs.
+The current integration is in process for trusted app code. A Kotlin interface is not an IPC security boundary. Do not pass SessionHost, RoomModel or object references to downloaded code. The isolated pack worker still receives its existing presentation flags only. A future IPC adapter must bind grants to verified callers, validate bounded requests and revoke sessions on client death. The existing Android model still owns playback and catalog operations. This first extraction covers playback and queue APIs.
 
 ## Build and test
 

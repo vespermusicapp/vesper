@@ -1,19 +1,10 @@
-# Kotlin UI pack lab
+# Vesper Core and standalone UI packs
 
-This Android 11+ prototype uses the standard debug manifest. The lab runs alongside Vesper with independent storage and playback. Do not combine the lab build with Cast, Discord or cache-check manifest overrides.
+Build with JDK 21 and ./gradlew :app:assembleDebug. This experimental branch uses the regular Vesper application ID. Use a disposable emulator to avoid replacing a daily installation.
 
-```sh
-./gradlew -PvesperUiLab=true :app:assembleDebug
-./scripts/test-ui-lab.sh
-```
+On first launch choose Original, Orbit or Paper. Download a pack or import its matching official .vesperui archive. No music interface is selected or packaged by default. Core remembers a successful choice and loads it from private storage offline. A missing, damaged or failed pack returns to the chooser. Use UI packs from Home or Library to change or remove an interface.
 
-The script installs the lab and requests Orbit and Paper in separate cold starts. It checks that each pack reaches a Compose draw after the worker verifies its isolated UID and denied INTERNET permission. First downloads require GitHub access. The DUMP-protected lab screen is for adb testing. To open it without preselecting a pack, use
-
-```sh
-adb shell am start -n in.nishantapps.vesper.uilab/in.nishantapps.vesper.sandbox.UiLab
-```
-
-Tap Orbit or Paper to download or switch. A fresh lab starts with the picker only. Verified archives live in private app storage and the last accepted choice is remembered. Select a song in Home, Search or Library to open Player. The separate lab installation has its own likes, history, device access, playlists and downloads. The existing production player is unchanged.
+Core owns onboarding, account access, recovery and native rendering. Packs supply Kotlin layout code. Original is a new interpretation of the previous look. Some legacy features including full settings and video controls are still missing from the new navigation.
 
 Under Player, tap Customize player. Move rows up, hide the artist, timeline or action group, change the title size, alignment, cover, rotation and accent, then Save. Each pack stores its own overrides on the device. Restore pack defaults followed by Save clears them. Cancel leaves the previous values intact.
 
@@ -56,7 +47,7 @@ Use these as the player and pages fields in Layout. A screen has a single root. 
 
 ### Validation
 
-Run `scripts/test-ui-layouts.sh` with JDK 21 for JVM round trips of both pack sources and malformed-input tests. Run `scripts/test-ui-lab.sh` for the Android install and render smoke test. TreeCodec validates ABI version, maximum depth 8, maximum 48 nodes, dimensions, arity, paths, allowed leaf types, uniqueness and trailing data before rendering. The worker encodes primitive integer arrays and the host builds its own tree. These checks do not make unreviewed executable packages safe.
+Run scripts/test-ui-layouts.sh with JDK 21 for all three sources and malformed input tests. Set ANDROID_SERIAL to a fresh English emulator and run python3 scripts/test-core-startup.py after building debug. This exercises offline activation, restart and recovery using a local fixture.
 
 | Surface | Host functionality |
 | --- | --- |
@@ -66,15 +57,15 @@ Run `scripts/test-ui-layouts.sh` with JDK 21 for JVM round trips of both pack so
 | Player | Artwork, elapsed time, seeking, previous, play or pause, next, shuffle, like and repeat |
 | Lyrics | Timed line highlighting and seeking, plain text fallback |
 
-Switching themes retains the selected tab and query.  Song names, the Media3 controller, timeline and transport actions stay in the host. On API 37 the isolated process could not create a WindowManager context. The host therefore renders Compose and does not expose arbitrary Android views to the worker.
+Song names, the Media3 controller, timeline and transport actions stay in the host. On API 37 the isolated process could not create a WindowManager context. The host therefore renders Compose and does not expose arbitrary Android views to the worker.
 
-Run scripts/build-ui-packs.sh after populating the Gradle cache. It expects JDK 21, Kotlin 2.4.20, SDK platform 37.0, build tools 36.0.0 and Python 3. D8 compiles only the plugin implementation. The ZIP contains one classes.dex. To publish a new lab fixture, commit the reviewed archives first, then pin that immutable revision and both SHA-256 digests in PackStore.kt. The APK must be rebuilt to change the allowlist.
+Run scripts/build-ui-packs.sh after populating the Gradle cache. It expects JDK 21, Kotlin 2.4.20, SDK platform 37.0, build tools 36.0.0 and Python 3. D8 compiles only the plugin implementation. The ZIP contains one classes.dex. To publish a new pack, commit the reviewed archives first, then pin that immutable revision and all SHA-256 digests in PackStore.kt. The APK must be rebuilt to change the allowlist.
 
 ## Security limits
 
 Both processes verify the full archive against a built-in digest before opening it. Downloads are size-limited, use fixed HTTPS URLs without redirects, and are cached only after verification. Only the isolated service instantiates DEX, using an in-memory class loader. No login, arbitrary URLs, external actions or input widgets are part of the layout API.
 
-This lab trusts exactly two reviewed binaries. It is not a community sandbox or a Play distribution design. Do not accept arbitrary URLs, hashes or code from users. Hostile plugins would require separate review of Binder deserialization, denial of service, deceptive UI, indirect communication, lifecycle and revocation. The runtime permission check is not an exhaustive network isolation test.
+Core trusts exactly three reviewed binaries. It is not a community sandbox or a Play distribution design. Do not accept arbitrary URLs, hashes or code from users. Hostile plugins would require separate review of Binder deserialization, denial of service, deceptive UI, indirect communication, lifecycle and revocation. The runtime permission check is not an exhaustive network isolation test.
 
 ## Playback navigation
 
@@ -88,5 +79,5 @@ Navigation and media actions stay in the host. Version 3 packs need no new permi
 
 Run the focused checks with
 ```sh
-./gradlew -PvesperUiLab=true :app:testDebugUnitTest --tests '*QueueOrderTest' --tests '*LabRoutesTest'
+./gradlew :app:testDebugUnitTest --tests '*QueueOrderTest' --tests '*LabRoutesTest'
 ```

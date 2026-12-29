@@ -38,6 +38,7 @@
                 <data android:scheme="vesper-discord-1586045149371179050"/>
             </intent-filter>
         </activity>
+        <service android:name=".sandbox.UiWorker" android:exported="false" android:isolatedProcess="true" android:process=":ui_worker"/>
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop" android:theme="@style/Theme.Vesper.Starting">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LEANBACK_LAUNCHER"/></intent-filter>
