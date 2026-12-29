@@ -5,6 +5,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -47,6 +50,12 @@ internal fun VesperSdkHome(
     val track = record?.tracks?.getOrNull(model.trackIndex)
     val duration = model.duration.coerceAtLeast(0).toDouble()
     val position = model.position.coerceAtLeast(0).toDouble()
+    val scope = rememberCoroutineScope()
+    val session = remember(model) { model.openSdkSession(setOf(Capability.PLAYER_CONTROL)) }
+    DisposableEffect(session) { onDispose { session.close() } }
+    fun submit(command: Transport) {
+        scope.launch { session.api.player.send(command) }
+    }
     val playback = VesperPlayback(
         hasTrack = track != null,
         title = track?.title.orEmpty(),
@@ -55,10 +64,12 @@ internal fun VesperSdkHome(
         positionMs = position,
         durationMs = duration,
         progress = if (duration > 0) (position / duration).coerceIn(0.0, 1.0) else 0.0,
-        toggle = { if (model.currentRecord != null) model.toggle() },
-        previous = { if (model.currentRecord != null) model.previous() },
-        next = { if (model.currentRecord != null) model.next() },
-        seek = { fraction -> if (fraction.isFinite()) model.seek(fraction.coerceIn(0.0, 1.0).toFloat()) }
+        toggle = { submit(Transport.TOGGLE) },
+        previous = { submit(Transport.PREVIOUS) },
+        next = { submit(Transport.NEXT) },
+        seek = { fraction -> if (fraction.isFinite()) {
+            scope.launch { session.api.player.seekTo((fraction.coerceIn(0.0, 1.0) * model.duration).toLong()) }
+        } }
     )
     val home = VesperHomeData(shelves, model.remoteHomeLoading, model.remoteHomeError.orEmpty())
 

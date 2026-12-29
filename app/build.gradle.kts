@@ -130,6 +130,7 @@ androidComponents.beforeVariants(androidComponents.selector().withBuildType("rel
     if (discordEnabled || googleCastExperimental) variant.enable = false
 }
 dependencies {
+    implementation(project(":vesper-core"))
     if (discordEnabled) {
         implementation(files(requireNotNull(discordAar)))
         implementation("androidx.browser:browser:1.8.0")

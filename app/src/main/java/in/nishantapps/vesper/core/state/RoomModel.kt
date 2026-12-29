@@ -1135,6 +1135,18 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private val sdkHost = lazy {
+        vesper.core.SessionHost(PlaybackSdkAdapter(this), kotlinx.coroutines.Dispatchers.Main.immediate)
+    }
+
+    internal fun openSdkSession(grants: Set<vesper.sdk.Capability>) = sdkHost.value.open(grants)
+
+    internal fun sdkQueueMatchesController(): Boolean {
+        val c = controller ?: return false
+        val r = currentRecord ?: return false
+        return c.currentMediaItemIndex == trackIndex && queueMatches(c, r)
+    }
+
     private fun queueMatches(c:MediaController,record:Record):Boolean =
         c.mediaItemCount==record.tracks.size && record.tracks.indices.all { c.getMediaItemAt(it).mediaId==record.tracks[it].id }
 
@@ -3102,6 +3114,9 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     fun seek(fraction:Float) {
         if(duration<=0)return
         val to=(fraction.coerceIn(0f,1f)*duration).toLong()
+        seekSdkPosition(to)
+    }
+    internal fun seekSdkPosition(to: Long) {
         if(musicVideo.isOpen) musicVideo.seekTo(to) else controller?.seekTo(to)
         sync()
     }
@@ -3281,6 +3296,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     }
     private fun readLocal():List<Record> = readStoredLocalRecords(prefs)
     override fun onCleared() {
+        if (sdkHost.isInitialized()) sdkHost.value.close()
         stopDeviceIndex(clear=true)
         musicVideo.cancelUpcoming()
         musicVideo.close()
