@@ -18,9 +18,9 @@ Run scripts/build-original.sh with JDK 21 on PATH and JAVA_HOME set. Publish the
 
 Under Player, tap Customize player. Move rows up, hide the artist, timeline or action group, change the title size, alignment, cover, rotation and accent, then Save. Each pack stores its own overrides on the device. Restore pack defaults followed by Save clears them. Cancel leaves the previous values intact.
 
-## Pack ABI 3
+## Pack ABI 3 and reactive ABI 4
 
-See ui-packs/Orbit.kt, ui-packs/Paper.kt and PackApi.kt. Each pack implements vesper.pack.PlayerPack in vesper.plugin.Entry. Its layout function receives playing and hasTrack flags and returns colours, alignment, title size and an ordered list of supported rows. The host validates each page and section permutation, limits collection columns to one or two, and bounds corner radii, transition durations and vinyl rotation. Orbit uses a two-column grid and rotating cover. Paper uses a list and a stationary square cover. Packs also return a player tree and a page wrapper built using the Kotlin DSL. The host owns the composables and callbacks.
+See ui-packs/Orbit.kt, ui-packs/Paper.kt and vesper-sdk/src/main/kotlin/vesper/pack/PackApi.kt. ReactivePack adds a minimum SDK check and a limited state snapshot. Orbit can receive active download counts with explicit permission. Each pack implements vesper.pack.PlayerPack in vesper.plugin.Entry. Its layout function receives playing and hasTrack flags and returns colours, alignment, title size and an ordered list of supported rows. The host validates each page and section permutation, limits collection columns to one or two, and bounds corner radii, transition durations and vinyl rotation. Orbit uses a two-column grid and rotating cover. Paper uses a list and a stationary square cover. Packs also return a player tree and a page wrapper built using the Kotlin DSL. The host owns the composables and callbacks.
 
 ### Authoring a player
 
@@ -57,7 +57,7 @@ Use these as the player and pages fields in Layout. A screen has a single root. 
 
 ### Validation
 
-Run scripts/test-ui-layouts.sh with JDK 21 for Orbit and Paper and malformed input tests. Set ANDROID_SERIAL to a fresh English emulator and run python3 scripts/test-core-startup.py after building debug. This exercises offline activation, restart and recovery using a local fixture.
+Run scripts/test-ui-layouts.sh with JDK 21 for Starter, Orbit and Paper and malformed input tests. Set ANDROID_SERIAL to a fresh English emulator and run python3 scripts/test-core-startup.py after building debug. This exercises offline activation, restart and recovery using a local fixture.
 
 | Surface | Host functionality |
 | --- | --- |

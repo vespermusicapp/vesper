@@ -21,6 +21,10 @@ import `in`.nishantapps.vesper.core.state.RoomModel
 import `in`.nishantapps.vesper.ui.account.YouTubeLoginScreen
 import `in`.nishantapps.vesper.ui.settings.YoutubeAccountSettingsPage
 import kotlinx.coroutines.*
+import vesper.sdk.Capability
+
+internal val LocalPackPlayer = staticCompositionLocalOf<vesper.sdk.PlayerApi> { error("No active pack session") }
+private fun countKey(name: String) = "download-count-" + catalog.getValue(name)
 
 private enum class Stage { WELCOME, PICK, LOAD, ACTIVE, ACCOUNT, LOGIN }
 private data class Request(val name: String, val download: Boolean)
@@ -108,18 +112,18 @@ internal fun CoreEntry(room: RoomModel, updates: `in`.nishantapps.vesper.data.up
             catch (_: LinkageError) { reset(R.string.pack_recovery) }
             return@LaunchedEffect
         }
-        val worker = PackConnection(context, next.name, bytes, onFrame = {
+        val grants = mutableSetOf(Capability.PLAYER_READ, Capability.PLAYER_CONTROL)
+        if (next.name == "Orbit" && prefs.getBoolean(countKey(next.name), false)) {
+            grants.add(Capability.DOWNLOAD_READ)
+        }
+        val worker = PackConnection(context, next.name, bytes, room.openSdkSession(grants), onFrame = {
             frame = it
             if (stage == Stage.LOAD) stage = Stage.ACTIVE
         }, onError = { reset(R.string.pack_recovery) })
         connection = worker
-        worker.update(room.playing, room.currentRecord != null)
         worker.start()
         delay(10000)
         if (frame == null && worker === connection) reset(R.string.pack_recovery)
-    }
-    LaunchedEffect(room.playing, room.currentRecord != null, connection) {
-        connection?.update(room.playing, room.currentRecord != null)
     }
     val activeName = if (original != null) "Original" else frame?.name
     LaunchedEffect(activeName) {
@@ -165,6 +169,10 @@ internal fun CoreEntry(room: RoomModel, updates: `in`.nishantapps.vesper.data.up
                     Stage.PICK -> {
                         BackHandler(activeName != null && !importing) { stage = Stage.ACTIVE }
                         PackPicker(activeName, error, refresh, importing,
+                            changeGrant = { name, allow ->
+                                prefs.edit().putBoolean(countKey(name), allow).apply()
+                                if (activeName == name) reset(0) else refresh++
+                            },
                             choose = { name ->
                                 if (activeName == name) stage = Stage.ACTIVE
                                 else {
@@ -176,6 +184,7 @@ internal fun CoreEntry(room: RoomModel, updates: `in`.nishantapps.vesper.data.up
                             remove = { name ->
                                 val file = packFile(context, name)
                                 if (!file.exists() || file.delete()) {
+                                    prefs.edit().remove(countKey(name)).apply()
                                     if (name == activeName || prefs.getString("active", null) == name) reset(0)
                                     refresh++
                                 } else error = R.string.pack_remove_error
@@ -184,9 +193,11 @@ internal fun CoreEntry(room: RoomModel, updates: `in`.nishantapps.vesper.data.up
                             account = { stage = Stage.ACCOUNT })
                     }
                     Stage.ACTIVE -> if (available != null) packState.SaveableStateProvider(available.name) {
-                        PackScreens(available, room, openPlayer, consumed) {
-                            refresh++
-                            stage = Stage.PICK
+                        CompositionLocalProvider(LocalPackPlayer provides checkNotNull(connection).player) {
+                            PackScreens(available, room, openPlayer, consumed) {
+                                refresh++
+                                stage = Stage.PICK
+                            }
                         }
                     }
                     Stage.ACCOUNT -> {
@@ -217,7 +228,7 @@ private fun Welcome(next: () -> Unit) {
 
 @Composable
 private fun PackPicker(active: String?, error: Int, refresh: Int, importing: Boolean,
-    choose: (String) -> Unit, remove: (String) -> Unit, local: () -> Unit, account: () -> Unit) {
+    changeGrant: (String, Boolean) -> Unit, choose: (String) -> Unit, remove: (String) -> Unit, local: () -> Unit, account: () -> Unit) {
     val context = LocalContext.current.applicationContext
     var confirm by rememberSaveable { mutableStateOf<String?>(null) }
     var installed by remember(refresh) { mutableStateOf(emptySet<String>()) }
@@ -242,6 +253,16 @@ private fun PackPicker(active: String?, error: Int, refresh: Int, importing: Boo
                 Column(Modifier.padding(18.dp)) {
                     Text(name, color = color, fontSize = 23.sp, fontWeight = FontWeight.SemiBold)
                     Text(stringResource(description), Modifier.padding(vertical = 8.dp), fontSize = 14.sp)
+                    if (name == "Orbit") {
+                        val enabled = remember(refresh) {
+                            context.getSharedPreferences("vesper-packs", Context.MODE_PRIVATE)
+                                .getBoolean(countKey(name), false)
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(stringResource(R.string.pack_download_count), Modifier.weight(1f))
+                            Switch(enabled, { changeGrant(name, it) }, enabled = !importing)
+                        }
+                    }
                     Row {
                         Button({ choose(name) }, enabled = !importing) {
                             Text(stringResource(when {

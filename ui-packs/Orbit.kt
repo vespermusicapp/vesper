@@ -2,7 +2,16 @@ package vesper.plugin
 
 import vesper.pack.*
 
-class Entry : PlayerPack {
+class Entry : ReactivePack {
+    override val minimumSdk = 2
+    override fun layout(state: PackState): Layout {
+        val base = layout(state.playing, state.hasTrack)
+        return when {
+            state.buffering -> base.copy(accent = 0xFFFFCC70.toInt())
+            (state.activeDownloads ?: 0) > 0 -> base.copy(accent = 0xFF82CAFF.toInt())
+            else -> base
+        }
+    }
     override fun layout(playing: Boolean, hasTrack: Boolean) = Layout(
         0xFF10121D.toInt(), 0xFFF3F3FF.toInt(),
         if (playing) 0xFF82F4CF.toInt() else 0xFFC3B6FF.toInt(),

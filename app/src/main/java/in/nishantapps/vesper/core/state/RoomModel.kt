@@ -1136,7 +1136,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     private val sdkHost = lazy {
-        vesper.core.SessionHost(PlaybackSdkAdapter(this), kotlinx.coroutines.Dispatchers.Main.immediate)
+        vesper.core.SessionHost(PlaybackSdkAdapter(this), kotlinx.coroutines.Dispatchers.Main.immediate) { MediaSdkAdapter(this) }
     }
 
     internal fun openSdkSession(grants: Set<vesper.sdk.Capability>) = sdkHost.value.open(grants)

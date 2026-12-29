@@ -6,7 +6,12 @@ fun main() {
         check(runCatching(run).exceptionOrNull() is IllegalArgumentException)
         rejects++
     }
-    for (pack in listOf(orbit.Entry(), paper.Entry())) {
+    val orbit = orbit.Entry()
+    val current = PackState(true, true, false, true)
+    check(orbit.minimumSdk == 2)
+    check(orbit.layout(current).accent != orbit.layout(current.copy(activeDownloads = 1)).accent)
+    check(orbit.layout(current).accent != orbit.layout(current.copy(buffering = true)).accent)
+    for (pack in listOf(orbit, paper.Entry(), starter.Entry())) {
         for (playing in listOf(false, true)) for (loaded in listOf(false, true)) {
             val layout = pack.layout(playing, loaded)
             for (node in listOf(layout.player, layout.pages)) {
@@ -29,5 +34,5 @@ fun main() {
     var deep = Node(Kind.CONTENT)
     repeat(8) { deep = Node(Kind.BOX, children = listOf(deep)) }
     reject { TreeCodec.encode(deep) }
-    println("Validated two packs across 8 state combinations and $rejects rejected inputs")
+    println("Validated three packs across 12 state combinations and $rejects rejected inputs")
 }

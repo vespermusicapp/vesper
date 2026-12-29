@@ -59,3 +59,19 @@ class Components {
 }
 
 fun screen(body: Components.() -> Unit): Node = Components().apply(body).finish().single()
+
+/** ABI 4. The host sends only bounded status fields. A missing grant is represented by null. */
+data class PackState(
+    val playing: Boolean,
+    val hasTrack: Boolean,
+    val buffering: Boolean,
+    val ready: Boolean,
+    val activeDownloads: Int? = null
+)
+
+interface ReactivePack : PlayerPack {
+    val minimumSdk: Int
+    fun layout(state: PackState): Layout
+    override fun layout(playing: Boolean, hasTrack: Boolean) =
+        layout(PackState(playing, hasTrack, buffering = false, ready = false))
+}

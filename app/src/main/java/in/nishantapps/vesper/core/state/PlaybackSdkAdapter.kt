@@ -31,6 +31,7 @@ internal class PlaybackSdkAdapter(private val model: RoomModel) : PlaybackPort {
             Transport.TOGGLE -> model.toggle()
             Transport.NEXT -> model.next()
             Transport.PREVIOUS -> model.previous()
+            Transport.PREVIOUS_SONG -> model.previousSong()
             Transport.TOGGLE_SHUFFLE -> model.toggleShuffle()
             Transport.CYCLE_REPEAT -> model.toggleRepeat()
         }

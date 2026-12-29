@@ -3,6 +3,10 @@ package `in`.nishantapps.vesper.sandbox
 import android.content.*
 import android.os.*
 import vesper.pack.Layout
+import vesper.pack.PackState
+import vesper.sdk.Reply
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
 
 private fun decodeLayout(b: Bundle): Layout? {
     val rows = b.getStringArrayList("rows").orEmpty()
@@ -37,14 +41,16 @@ internal class PackConnection(
     private val context: Context,
     private val name: String,
     private val archive: ByteArray,
+    private val session: vesper.core.SessionHost.Session,
     private val onFrame: (NowPlaying) -> Unit,
     private val onError: () -> Unit
 ) : ServiceConnection, AutoCloseable {
     private var bound = false
     private var workerUid = -1
     private var remote: Messenger? = null
-    private var playing = false
-    private var hasTrack = false
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var state = PackState(false, false, false, false)
+    val player get() = session.api.player
     private val reply = Messenger(Handler(Looper.getMainLooper()) { msg ->
         if (!bound) return@Handler true
         when (msg.what) {
@@ -74,20 +80,33 @@ internal class PackConnection(
         bound = runCatching {
             context.bindService(Intent(context, UiWorker::class.java), this, Context.BIND_AUTO_CREATE)
         }.getOrDefault(false)
-        if (!bound) onError()
-    }
-
-    fun update(active: Boolean, loaded: Boolean) {
-        playing = active
-        hasTrack = loaded
-        if (workerUid > 0) send(UPDATE)
+        if (!bound) {
+            close()
+            onError()
+            return
+        }
+        scope.launch {
+            val media = session.api.media
+            media.nowPlaying.combine(media.downloads) { playback, counts ->
+                val current = (playback as? Reply.Value)?.data
+                PackState(current?.playing == true, current?.song != null, current?.buffering == true,
+                    current?.ready == true, (counts as? Reply.Value)?.data?.active?.coerceIn(0, 10000))
+            }.distinctUntilChanged().collect {
+                state = it
+                if (workerUid > 0) send(UPDATE)
+            }
+        }
     }
 
     private fun send(kind: Int) {
-        val message = Message.obtain(null, kind, if (playing) 1 else 0, if (hasTrack) 1 else 0)
+        val message = Message.obtain(null, kind, if (state.playing) 1 else 0, if (state.hasTrack) 1 else 0)
         message.replyTo = reply
         message.data = Bundle().apply {
             putString("name", name)
+            putInt("sdk", session.api.version)
+            putBoolean("buffering", state.buffering)
+            putBoolean("ready", state.ready)
+            state.activeDownloads?.let { putInt("downloads", it) }
             if (kind == INSTALL) putByteArray("archive", archive)
         }
         try { remote?.send(message) } catch (_: RemoteException) { fail() }
@@ -107,6 +126,8 @@ internal class PackConnection(
         onError()
     }
     override fun close() {
+        scope.cancel()
+        session.close()
         if (bound) context.unbindService(this)
         bound = false
         workerUid = -1

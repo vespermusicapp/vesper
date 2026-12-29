@@ -8,11 +8,11 @@ import java.security.MessageDigest
 import java.util.zip.ZipInputStream
 import javax.net.ssl.HttpsURLConnection
 
-private const val REV = "9efca6f9952a737d6233a3f5d7e1d8a48b94e3cb"
+private const val REV = "8174a193bdfbd78121cd550684e156810105f91e"
 private const val LIMIT = 512 * 1024
 private const val ORIGINAL_SHA = "1c515a523dae5956b57b97e6d45de94e0d275421f22b49fed004e10d6787b701"
 internal val catalog = (if (`in`.nishantapps.vesper.BuildConfig.DEBUG) mapOf("Original" to ORIGINAL_SHA) else emptyMap()) + mapOf(
-    "Orbit" to "425e5b321560c572a1da42906195940d1d2ca7553138fcee947d8eb9ee2c0f6e",
+    "Orbit" to "16e3a327705e0be56801a481a5d658d938bc86c0ec20ba653c7d2ee178aa59a6",
     "Paper" to "731980ecef55b4960dad0c23fa4d17816eac07dcdda1b9fd397f927f75af146c"
 )
 

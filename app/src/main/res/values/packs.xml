@@ -22,4 +22,5 @@
     <string name="pack_cancel">Cancel</string>
     <string name="pack_back">Back</string>
     <string name="pack_account">YouTube Music account</string>
+    <string name="pack_download_count">Share active download count with Orbit</string>
 </resources>

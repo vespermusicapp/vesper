@@ -10,6 +10,74 @@ class SessionHostTest {
     private val port = Fake()
     private val host = SessionHost(port, Dispatchers.Unconfined)
     private val all = Capability.entries.toSet()
+    private class Media : MediaPort {
+        var actions = 0
+        val waiting = CompletableDeferred<Unit>()
+        override val downloads = flowOf(Downloads(1,2,3,4))
+        override val lyrics = flowOf(Lyrics(emptyList(), ""))
+        override val account = flowOf(AccountStatus.CONNECTED)
+        override val settings = flowOf(Preferences(true))
+        override val videoOpen = flowOf(false)
+        override fun browse(shelf: Shelf, offset: Int, limit: Int) = flowOf(emptyList<MediaItem>())
+        override suspend fun search(term: String, online: Boolean): List<MediaItem> {
+            waiting.await()
+            return List(60) { MediaItem("token", "song", "artist", 1) }
+        }
+        override fun execute(action: Action): Boolean { actions++; return true }
+    }
+
+    @Test fun mediaDeniesByDefaultBeforeOpeningBackend() = runBlocking {
+        val api = SessionHost(port, Dispatchers.Unconfined) { error("no adapter expected") }.open().api
+        assertEquals(2, api.version)
+        val denied = error(Failure.DENIED)
+        with(api.media) {
+            assertEquals(denied, downloads.first())
+            assertEquals(denied, lyrics.first())
+            assertEquals(denied, settings.first())
+            assertEquals(denied, account.first())
+            assertEquals(denied, videoOpen.first())
+            assertEquals(denied, nowPlaying.value)
+            Shelf.entries.forEach { assertEquals(denied, browse(it).first()) }
+            assertEquals(denied, search("test", true))
+            assertEquals(denied, send(Action.PauseDownloads(true)))
+        }
+    }
+
+    @Test fun permissionsAreIndependentAndBounded() = runBlocking {
+        val backend = Media()
+        val session = SessionHost(port, Dispatchers.Unconfined) { backend }.open(
+            setOf(Capability.LIBRARY_EDIT, Capability.LIBRARY_READ, Capability.DOWNLOAD_READ))
+        with(session.api.media) {
+            assertEquals(error(Failure.INVALID_ARGUMENT), send(Action.CreatePlaylist("  ")))
+            assertEquals(error(Failure.INVALID_ARGUMENT), browse(Shelf.LIKED, limit = 51).first())
+            assertEquals(error(Failure.INVALID_ARGUMENT), search("a".repeat(201)))
+            assertEquals(error(Failure.DENIED), search("song", true))
+            assertEquals(error(Failure.DENIED), send(Action.Like("track", true)))
+            assertEquals(error(Failure.DENIED), send(Action.PauseDownloads(true)))
+            assertEquals(Reply.Value(Downloads(1,2,3,4)), downloads.first())
+            assertEquals(Reply.Value(Unit), send(Action.CreatePlaylist("test")))
+            assertEquals(1, backend.actions)
+            backend.waiting.complete(Unit)
+            assertEquals(40, (search("song") as Reply.Value).data.size)
+            session.close()
+            assertEquals(error(Failure.CLOSED), send(Action.CreatePlaylist("second")))
+            assertEquals(1, backend.actions)
+        }
+    }
+
+    @Test fun revokeDuringSearchDiscardsResultsAndClearsState() = runBlocking {
+        val backend = Media()
+        val session = SessionHost(port, Dispatchers.Unconfined) { backend }.open(all)
+        val api = session.api.media
+        assertEquals(Reply.Value(port.playback.value), api.nowPlaying.value)
+        val job = async(start = CoroutineStart.UNDISPATCHED) { api.search("example", true) }
+        session.close()
+        backend.waiting.complete(Unit)
+        assertEquals(error(Failure.CLOSED), job.await())
+        assertEquals(error(Failure.CLOSED), api.nowPlaying.value)
+        assertTrue(api.grants.isEmpty())
+    }
+
     private fun error(reason: Failure) = Reply.Error(reason)
 
     @Test fun noGrantsNoReadsOrActions() = runBlocking {

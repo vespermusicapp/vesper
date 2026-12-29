@@ -7,9 +7,10 @@ interface VesperSdk {
     val version: Int
     val player: PlayerApi
     val queue: QueueApi
+    val media: MediaApi
 }
 
-enum class Capability { PLAYER_READ, PLAYER_CONTROL, QUEUE_READ, QUEUE_EDIT }
+enum class Capability { PLAYER_READ, PLAYER_CONTROL, QUEUE_READ, QUEUE_EDIT, DISCOVERY_READ, SEARCH_ONLINE, LIBRARY_READ, LIBRARY_EDIT, DOWNLOAD_READ, DOWNLOAD_CONTROL, LYRICS_READ, VIDEO_READ, VIDEO_CONTROL, ACCOUNT_STATUS, SETTINGS_READ, SETTINGS_EDIT }
 
 enum class Failure { DENIED, CLOSED, NOT_READY, NO_TRACK, INVALID_ARGUMENT, STALE_QUEUE, REJECTED }
 
@@ -23,7 +24,7 @@ data class Song(val title: String, val artist: String)
 data class Playback(val song: Song?, val playing: Boolean, val buffering: Boolean, val ready: Boolean)
 data class Progress(val positionMs: Long, val durationMs: Long)
 
-enum class Transport { TOGGLE, PREVIOUS, NEXT, TOGGLE_SHUFFLE, CYCLE_REPEAT }
+enum class Transport { TOGGLE, PREVIOUS_SONG, PREVIOUS, NEXT, TOGGLE_SHUFFLE, CYCLE_REPEAT }
 
 interface PlayerApi {
     val playback: Flow<Reply<Playback>>

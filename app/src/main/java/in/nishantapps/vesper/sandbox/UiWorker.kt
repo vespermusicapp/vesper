@@ -26,6 +26,7 @@ class UiWorker : Service() {
                 PROBE -> client.send(Message.obtain(null, PROBE, Process.myUid(), 0))
                 INSTALL, UPDATE -> {
                     val name = request.data.getString("name") ?: return@Handler true
+                    require(name != "Original")
                     val candidate = if (request.what == INSTALL) {
                         val dex = verifiedDex(name, checkNotNull(request.data.getByteArray("archive")))
                         val loader = dalvik.system.InMemoryDexClassLoader(
@@ -37,7 +38,14 @@ class UiWorker : Service() {
                         if (active != name) return@Handler true
                         checkNotNull(pack)
                     }
-                    val layout = candidate.layout(request.arg1 == 1, request.arg2 == 1)
+                    val layout = if (candidate is vesper.pack.ReactivePack) {
+                        require(candidate.minimumSdk in 1..request.data.getInt("sdk"))
+                        candidate.layout(vesper.pack.PackState(
+                            request.arg1 == 1, request.arg2 == 1,
+                            request.data.getBoolean("buffering"), request.data.getBoolean("ready"),
+                            request.data.getInt("downloads", -1).takeIf { it in 0..10000 }
+                        ))
+                    } else candidate.layout(request.arg1 == 1, request.arg2 == 1)
                     val result = Bundle().apply {
                         putString("name", name)
                         putIntArray("playerTree", vesper.pack.TreeCodec.encode(layout.player))

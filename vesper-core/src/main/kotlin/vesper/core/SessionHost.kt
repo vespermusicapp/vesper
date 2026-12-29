@@ -3,7 +3,7 @@ package vesper.core
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.*
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.*
 import vesper.sdk.*
 
 /** Host-owned backend. Reads and commands run on the supplied serial dispatcher. */
@@ -28,14 +28,14 @@ interface QueueView {
 }
 
 /** Give a client only Session.api. Keep the host and revocation handle private. */
-class SessionHost(private val port: PlaybackPort, private val dispatcher: CoroutineDispatcher) : AutoCloseable {
+class SessionHost(private val port: PlaybackPort, private val dispatcher: CoroutineDispatcher, private val mediaFactory: (() -> MediaPort)? = null) : AutoCloseable {
     private val lock = Any()
     private val clients = mutableSetOf<Session>()
     private var closed = false
 
     fun open(grants: Set<Capability> = emptySet()): Session = synchronized(lock) {
         check(!closed)
-        Session(grants.toSet()).also { clients.add(it) }
+        Session(grants.toSet()).also { clients.add(it); it.start() }
     }
 
     override fun close() = synchronized(lock) {
@@ -48,6 +48,8 @@ class SessionHost(private val port: PlaybackPort, private val dispatcher: Corout
 
         override fun close() = synchronized(lock) {
             revoked.value = true
+            state.value = Reply.Error(Failure.CLOSED)
+            lifetime.cancel()
             clients.remove(this)
             Unit
         }
@@ -128,8 +130,61 @@ class SessionHost(private val port: PlaybackPort, private val dispatcher: Corout
             }
         }
 
+        private val lifetime = CoroutineScope(SupervisorJob() + dispatcher)
+        private val state = MutableStateFlow<Reply<Playback>>(
+            denied(setOf(Capability.PLAYER_READ)) ?: Reply.Error(Failure.NOT_READY)
+        )
+        private val backend by lazy { mediaFactory?.invoke() }
+
+        private fun <T> mediaFlow(permission: Capability, source: MediaPort.() -> Flow<T>): Flow<Reply<T>> =
+            if (mediaFactory == null) flowOf(denied(setOf(permission)) ?: Reply.Error(Failure.NOT_READY))
+            else observe(permission) { checkNotNull(backend).source() }
+
+        private val mediaApi = object : MediaApi {
+            override val grants get() = if (revoked.value) emptySet() else this@Session.grants.toSet()
+            override val nowPlaying = state.asStateFlow()
+            override val downloads = mediaFlow(Capability.DOWNLOAD_READ) { downloads }
+            override val lyrics = mediaFlow(Capability.LYRICS_READ) { lyrics }
+            override val videoOpen = mediaFlow(Capability.VIDEO_READ) { videoOpen }
+            override val account = mediaFlow(Capability.ACCOUNT_STATUS) { account }
+            override val settings = mediaFlow(Capability.SETTINGS_READ) { settings }
+            override fun browse(shelf: Shelf, offset: Int, limit: Int): Flow<Reply<List<MediaItem>>> {
+                if (offset !in 0..100000 || limit !in 1..50) return flowOf(Reply.Error(Failure.INVALID_ARGUMENT))
+                return mediaFlow(shelf.permission()) { browse(shelf, offset, limit) }
+            }
+            override suspend fun search(query: String, online: Boolean): Reply<List<MediaItem>> {
+                val required = setOf(if (online) Capability.SEARCH_ONLINE else Capability.LIBRARY_READ)
+                denied(required)?.let { return it }
+                if (!query.validInput(200)) return Reply.Error(Failure.INVALID_ARGUMENT)
+                return withContext(dispatcher) {
+                    denied(required)?.let { return@withContext it }
+                    val service = backend ?: return@withContext Reply.Error(Failure.NOT_READY)
+                    try {
+                        val result = service.search(query.trim(), online).take(40)
+                        denied(required) ?: Reply.Value(result)
+                    } catch (cancel: CancellationException) { throw cancel }
+                    catch (_: Exception) { denied(required) ?: Reply.Error(Failure.REJECTED) }
+                }
+            }
+            override suspend fun send(action: Action): Reply<Unit> = call(*action.permissions().toTypedArray()) {
+                when {
+                    !action.valid() -> Reply.Error(Failure.INVALID_ARGUMENT)
+                    backend == null -> Reply.Error(Failure.NOT_READY)
+                    backend?.execute(action) == true -> Reply.Value(Unit)
+                    else -> Reply.Error(Failure.REJECTED)
+                }
+            }
+        }
+
+        internal fun start() {
+            if (Capability.PLAYER_READ in grants) lifetime.launch {
+                controls.playback.collect { synchronized(lock) { if (!revoked.value) state.value = it } }
+            }
+        }
+
         val api: VesperSdk = object : VesperSdk {
-            override val version = 1
+            override val version = SDK_VERSION
+            override val media = mediaApi
             override val player: PlayerApi = controls
             override val queue: QueueApi = queueApi
         }

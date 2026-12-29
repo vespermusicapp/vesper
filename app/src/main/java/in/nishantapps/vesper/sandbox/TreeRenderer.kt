@@ -20,6 +20,8 @@ import androidx.compose.ui.unit.dp
 import `in`.nishantapps.vesper.core.model.Record
 import `in`.nishantapps.vesper.core.state.RoomModel
 import vesper.pack.*
+import kotlinx.coroutines.launch
+import vesper.sdk.Transport as Command
 
 internal fun Node.font(active: FontFamily?) = when (Face.entries[value]) {
     Face.USER -> active ?: FontFamily.Default
@@ -105,9 +107,12 @@ internal fun PackIcon(points: List<Int>, tint: Color) {
 
 @Composable
 internal fun Transport(node: Node, m: RoomModel, enabled: Boolean, style: Layout) {
+    val player = LocalPackPlayer.current
+    val scope = rememberCoroutineScope()
+    fun submit(command: Command) { scope.launch { player.send(command) } }
     if (node.kind == Kind.PLAY) {
         val label = if (m.playing) "Pause" else "Play"
-        FilledIconButton(m::toggle, Modifier.size(node.value.dp).semantics { contentDescription = label },
+        FilledIconButton({ submit(Command.TOGGLE) }, Modifier.size(node.value.dp).semantics { contentDescription = label },
             enabled = enabled, shape = RoundedCornerShape(style.cornerDp.dp),
             colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color(style.accent))) {
             Canvas(Modifier.size(22.dp)) {
@@ -128,7 +133,7 @@ internal fun Transport(node: Node, m: RoomModel, enabled: Boolean, style: Layout
     } else {
         val prev = node.kind == Kind.PREV
         val label = if (prev) "Previous" else "Next"
-        IconButton({ if (prev) m.previousSong() else m.next() },
+        IconButton({ submit(if (prev) Command.PREVIOUS_SONG else Command.NEXT) },
             Modifier.semantics { contentDescription = label }, enabled = enabled) {
             if (node.points.isEmpty()) Text(if (prev) "Prev" else "Next")
             else PackIcon(node.points, LocalContentColor.current)
