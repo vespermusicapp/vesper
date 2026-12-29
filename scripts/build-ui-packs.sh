@@ -10,7 +10,7 @@ stdlib=$(find "$cache/org.jetbrains.kotlin/kotlin-stdlib/2.4.20" -name 'kotlin-s
 compiler=(java -cp "$cp" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -language-version 2.2 -no-stdlib -no-reflect -jvm-target 1.8)
 "${compiler[@]}" -cp "$stdlib" app/src/main/java/in/nishantapps/vesper/sandbox/PackApi.kt -d "$tmp/api.jar"
 mkdir -p ui-packs/dist
-for name in Original Orbit Paper; do
+for name in Orbit Paper; do
     "${compiler[@]}" -cp "$stdlib:$tmp/api.jar" "ui-packs/$name.kt" -d "$tmp/$name.jar"
     "$sdk/build-tools/36.0.0/d8" --min-api 30 --lib "$sdk/platforms/android-37.0/android.jar" --classpath "$tmp/api.jar" --classpath "$stdlib" --output "$tmp" "$tmp/$name.jar"
     python3 - "$tmp/classes.dex" "ui-packs/dist/$name.vesperui" <<'PY'

@@ -1,0 +1,10 @@
+gradle.projectsEvaluated {
+    def app = gradle.rootProject.project(':app')
+    app.tasks.register('originalCp') {
+        dependsOn ':app:compileDebugJavaWithJavac'
+        doLast {
+            def kotlin = app.tasks.getByName('compileDebugKotlin')
+            app.layout.buildDirectory.file('original.cp').get().asFile.text = kotlin.libraries.asPath
+        }
+    }
+}

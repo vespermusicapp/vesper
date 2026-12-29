@@ -11,6 +11,5 @@ compiler=(java -cp "$cp" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -language-ve
 src=app/src/main/java/in/nishantapps/vesper/sandbox
 sed 's/^package vesper.plugin/package orbit/' ui-packs/Orbit.kt > "$tmp/Orbit.kt"
 sed 's/^package vesper.plugin/package paper/' ui-packs/Paper.kt > "$tmp/Paper.kt"
-sed "s/^package vesper.plugin/package original/" ui-packs/Original.kt > "$tmp/Original.kt"
-"${compiler[@]}" -cp "$stdlib" "$src/PackApi.kt" "$src/TreeCodec.kt" "$tmp/Orbit.kt" "$tmp/Paper.kt" "$tmp/Original.kt" ui-packs/VerifyLayouts.kt -d "$tmp/tests.jar"
+"${compiler[@]}" -cp "$stdlib" "$src/PackApi.kt" "$src/TreeCodec.kt" "$tmp/Orbit.kt" "$tmp/Paper.kt" ui-packs/VerifyLayouts.kt -d "$tmp/tests.jar"
 java -cp "$tmp/tests.jar:$stdlib" vesper.pack.VerifyLayoutsKt

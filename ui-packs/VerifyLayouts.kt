@@ -6,7 +6,7 @@ fun main() {
         check(runCatching(run).exceptionOrNull() is IllegalArgumentException)
         rejects++
     }
-    for (pack in listOf(original.Entry(), orbit.Entry(), paper.Entry())) {
+    for (pack in listOf(orbit.Entry(), paper.Entry())) {
         for (playing in listOf(false, true)) for (loaded in listOf(false, true)) {
             val layout = pack.layout(playing, loaded)
             for (node in listOf(layout.player, layout.pages)) {
@@ -29,5 +29,5 @@ fun main() {
     var deep = Node(Kind.CONTENT)
     repeat(8) { deep = Node(Kind.BOX, children = listOf(deep)) }
     reject { TreeCodec.encode(deep) }
-    println("Validated three packs across 12 state combinations and $rejects rejected inputs")
+    println("Validated two packs across 8 state combinations and $rejects rejected inputs")
 }
