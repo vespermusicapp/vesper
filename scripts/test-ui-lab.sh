@@ -8,15 +8,21 @@ grep -Eq '"applicationId"[[:space:]]*:[[:space:]]*"in\.nishantapps\.vesper\.uila
     exit 1
 }
 adb install -r "$apk"
-adb shell am start -W -n "$app/in.nishantapps.vesper.sandbox.UiLab"
-for attempt in $(seq 1 20); do
-    pid=$(adb shell pidof "$app" | tr -d '\r' || true)
-    if [ -n "$pid" ] && adb logcat -d --pid="$pid" UiLab:I '*:S' | grep -F 'Compose frame from isolated UID'; then
-        adb shell ps -A | grep -F "$app"
-        exit 0
+for pack in Orbit Paper; do
+    adb shell am start -S -W -n "$app/in.nishantapps.vesper.sandbox.UiLab" --es pack "$pack"
+    passed=false
+    for attempt in $(seq 1 25); do
+        pid=$(adb shell pidof "$app" | tr -d '\r' || true)
+        if [ -n "$pid" ] && adb logcat -d --pid="$pid" UiLab:I '*:S' | grep -F "INTERNET denied pack=$pack"; then
+            adb shell ps -A | grep -F "$app"
+            passed=true
+            break
+        fi
+        sleep 1
+    done
+    if [ "$passed" != true ]; then
+        echo "No verified frame for $pack" >&2
+        adb logcat -d UiLab:W UiWorker:E AndroidRuntime:E '*:S' | tail -35
+        exit 1
     fi
-    sleep 1
 done
-echo "Isolated worker did not report a verified Compose draw" >&2
-adb logcat -d -t 1000 UiWorker:E AndroidRuntime:E '*:S' | tail -40
-exit 1

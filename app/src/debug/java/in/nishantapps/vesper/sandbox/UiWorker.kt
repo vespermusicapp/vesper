@@ -11,8 +11,11 @@ internal const val UPDATE = 3
 internal const val FAILED = 5
 internal const val FRAME = 6
 
-// The fixture runs as Kotlin in an isolated process. No window, network or playback handles.
+internal const val INSTALL = 7
+
 class UiWorker : Service() {
+    private var pack: vesper.pack.PlayerPack? = null
+    private var active = ""
     private val endpoint = Messenger(Handler(Looper.getMainLooper()) { request ->
         val client = request.replyTo ?: return@Handler true
         try {
@@ -20,27 +23,42 @@ class UiWorker : Service() {
             check(checkSelfPermission(Manifest.permission.INTERNET) == PackageManager.PERMISSION_DENIED)
             when (request.what) {
                 PROBE -> client.send(Message.obtain(null, PROBE, Process.myUid(), 0))
-                UPDATE -> client.send(sampleLayout(request.data, request.arg1 == 1))
+                INSTALL, UPDATE -> {
+                    val name = request.data.getString("name") ?: return@Handler true
+                    val candidate = if (request.what == INSTALL) {
+                        val dex = verifiedDex(name, checkNotNull(request.data.getByteArray("archive")))
+                        val loader = dalvik.system.InMemoryDexClassLoader(
+                            java.nio.ByteBuffer.wrap(dex), javaClass.classLoader)
+                        val type = loader.loadClass("vesper.plugin.Entry")
+                        check(type.classLoader === loader)
+                        type.getDeclaredConstructor().newInstance() as vesper.pack.PlayerPack
+                    } else {
+                        if (active != name) return@Handler true
+                        checkNotNull(pack)
+                    }
+                    val layout = candidate.layout(request.arg1 == 1, request.arg2 == 1)
+                    val result = Bundle().apply {
+                        putString("name", name)
+                        putInt("bg", layout.background)
+                        putInt("fg", layout.foreground)
+                        putInt("accent", layout.accent)
+                        putInt("size", layout.titleSp)
+                        putBoolean("center", layout.centered)
+                        putStringArrayList("rows", ArrayList(layout.rows))
+                    }
+                    pack = candidate
+                    active = name
+                    client.send(Message.obtain(null, FRAME).apply { data = result })
+                }
             }
         } catch (_: RemoteException) {
             // Host closed.
-        } catch (_: IllegalStateException) {
+        } catch (error: Throwable) {
+            android.util.Log.e("UiWorker", "Pack rejected", error)
             runCatching { client.send(Message.obtain(null, FAILED)) }
         }
         true
     })
 
     override fun onBind(intent: Intent) = endpoint.binder
-}
-
-private fun sampleLayout(track: Bundle, playing: Boolean): Message {
-    val title = track.getString("title").orEmpty().trim()
-    val artist = track.getString("artist").orEmpty().trim()
-    return Message.obtain(null, FRAME).apply {
-        data = Bundle().apply {
-            putString("headline", title.ifBlank { "Start a song in Vesper" })
-            putString("subtitle", artist)
-            putInt("accent", if (playing) 0xFFB4E9CF.toInt() else 0xFFFFC7AD.toInt())
-        }
-    }
 }
