@@ -80,6 +80,10 @@ android {
     }
     buildTypes {
         debug {
+            if (providers.gradleProperty("vesperUiLab").orNull == "true") {
+                applicationIdSuffix = ".uilab"
+                versionNameSuffix = "-uilab"
+            }
             buildConfigField("boolean", "VESPER_EXTENSIONS_ENABLED", extensionsEnabled.toString())
             buildConfigField("boolean", "VESPER_SDK_HOME", (sdkHomeDirectory != null).toString())
             // Explicit test-only install: never replace the ordinary app.

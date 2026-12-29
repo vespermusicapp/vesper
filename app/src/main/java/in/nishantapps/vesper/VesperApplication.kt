@@ -9,6 +9,8 @@ class VesperApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // Never initialize account, network or storage services in an isolated UI worker.
+        if (android.os.Build.VERSION.SDK_INT >= 28 && android.os.Process.isIsolated()) return
         `in`.nishantapps.vesper.ui.localization.AppTextResources.install(this)
         StartupTiming.mark("application_create")
         ErrorReporter.install(this)

@@ -1,5 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application android:networkSecurityConfig="@xml/diagnostics_network_security">
         <activity android:name=".data.session.SessionDebugActivity" android:exported="true" android:label="Session token (debug)"/>
+        <service android:name=".sandbox.UiWorker" android:exported="false" android:isolatedProcess="true" android:process=":ui_worker"/>
+        <activity android:name=".sandbox.UiLab" android:exported="true" android:permission="android.permission.DUMP" android:label="Vesper UI Lab" />
     </application>
 </manifest>
