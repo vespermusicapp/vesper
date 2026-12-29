@@ -57,8 +57,11 @@ internal fun DiscordAccountLinkPanel(m:RoomModel,online:Boolean) {
         if(online && !connected && !busy)GlassActionButton(onClick={DiscordAccountOAuth.connect(context)},modifier=Modifier.fillMaxWidth()){
             Text(stringResource(R.string.ui_discord_connect))
         }
-        if(connected || busy || account.saved)TextButton(onClick={DiscordAccountOAuth.disconnect(context.applicationContext)}) {
+        if(!busy && (connected || account.saved))TextButton(onClick={DiscordAccountOAuth.disconnect(context.applicationContext)}) {
             Text(stringResource(R.string.ui_discord_disconnect),color=Accent)
+        }
+        if(account.status==DiscordAccountStatus.AUTHORIZING)TextButton(onClick={DiscordAccountOAuth.cancelAuthorization(context.applicationContext)}) {
+            Text(stringResource(R.string.ui_cancel),color=Accent)
         }
         if(DiscordAccountConfig.LINKED_ROLES_ENABLED) {
             val stats by produceState<DiscordListeningStats?>(null,m.youtubeAccountRevision,account.status) {
@@ -83,10 +86,10 @@ internal fun DiscordAccountLinkPanel(m:RoomModel,online:Boolean) {
             } else Text(stringResource(R.string.ui_discord_stats_unavailable),color=Muted,fontSize=12.sp,modifier=Modifier.padding(horizontal=10.dp))
             if(account.roleConnected)Text(stringResource(R.string.ui_discord_role_data_shared),color=Accent,fontSize=12.sp,modifier=Modifier.padding(horizontal=10.dp))
             if(account.roleError)Text(stringResource(R.string.ui_discord_role_update_failed),color=Muted,fontSize=12.sp,modifier=Modifier.padding(horizontal=10.dp))
-            if(online && !busy && current!=null)GlassActionButton(onClick={DiscordAccountOAuth.connect(context,current)},modifier=Modifier.fillMaxWidth()) {
+            if(online && connected && !busy && current!=null)GlassActionButton(onClick={DiscordAccountOAuth.connect(context,current)},modifier=Modifier.fillMaxWidth()) {
                 Text(stringResource(if(account.roleConnected)R.string.ui_discord_update_stats else R.string.ui_discord_share_stats))
             }
-            if(online && !busy && account.roleConnected)TextButton(onClick={DiscordAccountOAuth.removeRole()}) {
+            if(online && connected && !busy && account.roleConnected)TextButton(onClick={DiscordAccountOAuth.removeRole()}) {
                 Text(stringResource(R.string.ui_discord_remove_role_data),color=Accent)
             }
         }

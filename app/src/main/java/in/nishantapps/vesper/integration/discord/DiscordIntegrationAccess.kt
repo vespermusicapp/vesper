@@ -1,6 +1,6 @@
 package `in`.nishantapps.vesper.integration.discord
 
-/** The integration detail screen is never an authorization entry point. */
+/** Initial login is required; additional role authorization can stay on the already authenticated page. */
 internal enum class DiscordEntryAction { OPEN_DETAILS, AUTHORIZE, WAIT, OFFLINE }
 
 internal fun discordEntryAction(online: Boolean, status: DiscordAccountStatus): DiscordEntryAction = when {
@@ -17,3 +17,8 @@ internal fun discordNativeAccountStatus(status: Int): DiscordAccountStatus = whe
     4, 5 -> DiscordAccountStatus.ERROR
     else -> DiscordAccountStatus.DISCONNECTED
 }
+
+internal fun discordAccountAllowsDetails(account: DiscordAccountState): Boolean =
+    account.status == DiscordAccountStatus.CONNECTED ||
+        (account.username.isNotBlank() && account.status in setOf(
+            DiscordAccountStatus.AUTHORIZING, DiscordAccountStatus.CONNECTING))

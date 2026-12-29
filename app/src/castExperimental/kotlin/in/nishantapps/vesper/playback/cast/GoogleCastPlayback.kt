@@ -28,6 +28,7 @@ internal object GoogleCastPlayback {
     private var discoveryGeneration = 0
     private var initializing = false
     private var source: LocalCastSource? = null
+    private var castUrl: String? = null
     private var remote: RemoteMediaClient? = null
     private var trackId: String? = null
     private var generation = 0
@@ -45,7 +46,7 @@ internal object GoogleCastPlayback {
     private val tick = object : Runnable {
         override fun run() {
             refresh()
-            if (scanning || source != null || loading) handler.postDelayed(this, 1000)
+            if (scanning || source != null || castUrl != null || loading) handler.postDelayed(this, 1000)
         }
     }
     private val listener = object : Player.Listener {
@@ -55,7 +56,7 @@ internal object GoogleCastPlayback {
         }
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             // Resuming on the phone is an explicit return to local playback.
-            if (playWhenReady && source != null && !loading) clear(false, true)
+            if (playWhenReady && (source != null || castUrl != null) && !loading) clear(false, true)
         }
     }
 
@@ -124,6 +125,9 @@ internal object GoogleCastPlayback {
     private fun eligible(): Boolean {
         val item = player?.currentMediaItem ?: return false
         val uri = item.localConfiguration?.uri ?: return false
+        // Streaming tracks hand the receiver a signed HTTPS URL; device files are shared over LAN.
+        if (item.mediaId.startsWith("yt-track-") && uri.scheme == "vesper-yt" &&
+            youtubeVideoIdForCast(item.mediaId) != null) return true
         return !item.mediaId.startsWith("yt-track-") &&
             item.mediaMetadata.extras?.getString("vesper.kind") == null &&
             uri.scheme == "content" && uri.authority == "media" && uri.pathSegments.contains("audio")
@@ -157,8 +161,13 @@ internal object GoogleCastPlayback {
         val session = cast?.sessionManager?.currentCastSession?.takeIf { it.isConnected } ?: return
         val client = session.remoteMediaClient ?: return
         val item = local.currentMediaItem ?: return
-        if (!eligible() || loading || source != null) return
-        val uri = item.localConfiguration?.uri ?: return
+        if (loading) return
+        val uri = item.localConfiguration?.uri
+        // A streaming track casts its own signed URL; device files go through LocalCastSource.
+        val videoId = youtubeVideoIdForCast(item.mediaId)?.takeIf { uri?.scheme == "vesper-yt" }
+        if (videoId == null) {
+            if (!eligible() || source != null) return
+        } else if (castUrl != null) return
         val request = ++generation
         trackId = item.mediaId
         loading = true
@@ -173,29 +182,41 @@ internal object GoogleCastPlayback {
         handler.postDelayed(tick, 1000)
         message = null
         refresh()
-        // Opening the device file and binding the LAN socket are not UI work.
+        // Resolving the stream URL and opening the device file are not UI work.
         Thread({
-            val opened = runCatching { LocalCastSource.open(context, uri) }.getOrNull()
+            val prepared = runCatching {
+                if (videoId != null)
+                    StreamCastResolver.resolve(videoId)?.let { Triple(it.url, it.mimeType, null) }
+                else uri?.let { LocalCastSource.open(context, it) }?.let { Triple(it.url, it.mime, it) }
+            }.getOrNull()
             handler.post {
                 if (request != generation || player?.currentMediaItem?.mediaId != item.mediaId ||
                     cast?.sessionManager?.currentCastSession !== session || !session.isConnected) {
-                    opened?.close()
+                    prepared?.third?.close()
                     if (request == generation) clear(false, false)
                     return@post
                 }
-                if (opened == null) {
-                    loading = false; trackId = null; message = "source"; refresh(); return@post
+                if (prepared == null) {
+                    loading = false; trackId = null
+                    message = if (videoId != null) "sabr" else "source"
+                    refresh(); return@post
                 }
+                val (url, mime, opened) = prepared
                 source = opened
+                // Streaming casts hand the receiver its own URL; no LAN source is kept open.
+                castUrl = if (opened == null) url else null
                 remote = client
                 lastPosition = local.currentPosition.coerceAtLeast(0)
                 wasPlaying = local.playWhenReady
                 val metadata = MediaMetadata(MediaMetadata.MEDIA_TYPE_MUSIC_TRACK).apply {
                     item.mediaMetadata.title?.let { putString(MediaMetadata.KEY_TITLE, it.toString()) }
                     item.mediaMetadata.artist?.let { putString(MediaMetadata.KEY_ARTIST, it.toString()) }
+                    item.mediaMetadata.artworkUri?.takeIf { it.scheme == "https" }?.let {
+                        runCatching { addImage(com.google.android.gms.cast.images.WebImage(it)) }
+                    }
                 }
-                val info = MediaInfo.Builder(opened.url)
-                    .setContentType(opened.mime)
+                val info = MediaInfo.Builder(url)
+                    .setContentType(mime)
                     .setStreamType(MediaInfo.STREAM_TYPE_BUFFERED)
                     .setMetadata(metadata)
                     .apply { if (local.duration > 0) setStreamDuration(local.duration) }
@@ -221,13 +242,13 @@ internal object GoogleCastPlayback {
     }
 
     fun togglePlayback() {
-        if (source == null || loading) return
+        if ((source == null && castUrl == null) || loading) return
         val client = remote ?: return
         runCatching { if (client.isPlaying) client.pause() else client.play() }
     }
 
     fun seek(position: Long) {
-        if (source == null || loading) return
+        if ((source == null && castUrl == null) || loading) return
         runCatching { remote?.seek(MediaSeekOptions.Builder().setPosition(position.coerceAtLeast(0)).build()) }
     }
 
@@ -242,10 +263,10 @@ internal object GoogleCastPlayback {
         val old = source
         val id = trackId
         val client = remote
-        val resume = old != null && !loading && restore
+        val resume = (old != null || castUrl != null) && !loading && restore
         val position = lastPosition
         val play = wasPlaying
-        source = null; trackId = null; remote = null; loading = false
+        source = null; castUrl = null; trackId = null; remote = null; loading = false
         if (old != null && stopReceiver) runCatching { client?.stop() }
         old?.close()
         if (resume && player?.currentMediaItem?.mediaId == id) {
@@ -258,7 +279,7 @@ internal object GoogleCastPlayback {
         val context = cast
         val session = context?.sessionManager?.currentCastSession?.takeIf { it.isConnected }
         val client = remote
-        if (source != null && !loading) {
+        if ((source != null || castUrl != null) && !loading) {
             if (session == null || session.remoteMediaClient !== client) {
                 clear(true, false)
             } else if (client != null) {
@@ -281,7 +302,7 @@ internal object GoogleCastPlayback {
             available = context != null, initializing = initializing, devices = routes,
             connected = session?.castDevice?.friendlyName,
             eligible = eligible(), youtubeVideoId = youtubeVideoIdForCast(player?.currentMediaItem?.mediaId),
-            loading = loading, casting = source != null && !loading,
+            loading = loading, casting = (source != null || castUrl != null) && !loading,
             playing = remote?.isPlaying == true,
             position = lastPosition, duration = remote?.streamDuration?.coerceAtLeast(0) ?: 0,
             message = message

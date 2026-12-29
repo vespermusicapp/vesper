@@ -69,9 +69,18 @@ internal fun CastSheet(onDismiss: () -> Unit) {
                             )
                         }
                     }
-                    cast.eligible -> CastOption(RecordIcons.Cast,
-                        stringResource(R.string.cast_current_track),
-                        stringResource(R.string.cast_current_track_description)) { GoogleCastPlayback.castCurrent() }
+                    cast.eligible -> {
+                        CastOption(RecordIcons.Cast, stringResource(R.string.cast_current_track),
+                            stringResource(if (cast.youtubeVideoId != null)
+                                R.string.cast_current_track_streaming_description
+                            else R.string.cast_current_track_description)) { GoogleCastPlayback.castCurrent() }
+                        if (cast.youtubeVideoId != null) {
+                            CastOption(RecordIcons.YouTube, stringResource(R.string.cast_open_youtube_music),
+                                stringResource(R.string.cast_youtube_handoff_description)) {
+                                if (GoogleCastPlayback.openYouTubeMusic(context)) onDismiss()
+                            }
+                        }
+                    }
                     else -> {
                         CastHint(stringResource(R.string.cast_local_only))
                         if (cast.youtubeVideoId != null) {
@@ -89,6 +98,7 @@ internal fun CastSheet(onDismiss: () -> Unit) {
             "connection" -> CastHint(stringResource(R.string.cast_connection_failed))
             "source" -> CastHint(stringResource(R.string.cast_source_failed))
             "load" -> CastHint(stringResource(R.string.cast_load_failed))
+            "sabr" -> CastHint(stringResource(R.string.cast_stream_unsupported))
         }
         Spacer(Modifier.height(8.dp))
         Box(Modifier.fillMaxWidth().height(1.dp).background(Ink.copy(alpha = .08f)))

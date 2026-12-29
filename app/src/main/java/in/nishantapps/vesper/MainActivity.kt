@@ -332,11 +332,10 @@ private fun RecordRoomContent(m:RoomModel,themeRecord:Record?,prepared:PreparedF
         if (!FeatureFlags.EXTENSIONS && sheet == "Extensions") sheet = null
     }
     var settingsCategory by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<SettingsCategory?>(null) }
-    val discordIntegrationStatus=`in`.nishantapps.vesper.ui.settings.observeDiscordIntegrationStatus()
-    val discordAuthenticated=discordIntegrationStatus==`in`.nishantapps.vesper.integration.discord.DiscordAccountStatus.CONNECTED
+    val discordAuthenticated=`in`.nishantapps.vesper.ui.settings.observeDiscordDetailsAccess()
     LaunchedEffect(settingsCategory,discordAuthenticated) {
         if(settingsCategory==SettingsCategory.DISCORD &&
-            `in`.nishantapps.vesper.ui.settings.currentDiscordIntegrationStatus()!=`in`.nishantapps.vesper.integration.discord.DiscordAccountStatus.CONNECTED)settingsCategory=SettingsCategory.INTEGRATIONS
+            !`in`.nishantapps.vesper.ui.settings.currentDiscordDetailsAccess())settingsCategory=SettingsCategory.INTEGRATIONS
     }
     val discordSettingsRequested by `in`.nishantapps.vesper.integration.discord.DiscordAccountOAuth.openSettings.collectAsState()
     LaunchedEffect(discordSettingsRequested) {

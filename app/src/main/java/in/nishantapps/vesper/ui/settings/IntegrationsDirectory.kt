@@ -47,6 +47,20 @@ internal fun observeDiscordIntegrationStatus(): DiscordAccountStatus {
     }
 }
 
+internal fun currentDiscordDetailsAccess():Boolean =
+    if(BuildConfig.DISCORD_PRESENCE_AVAILABLE)currentDiscordIntegrationStatus()==DiscordAccountStatus.CONNECTED
+    else discordAccountAllowsDetails(DiscordAccountOAuth.state.value)
+
+@Composable
+internal fun observeDiscordDetailsAccess():Boolean {
+    return if(BuildConfig.DISCORD_PRESENCE_AVAILABLE) {
+        observeDiscordIntegrationStatus()==DiscordAccountStatus.CONNECTED
+    } else {
+        val account by DiscordAccountOAuth.state.collectAsState()
+        discordAccountAllowsDetails(account)
+    }
+}
+
 @Composable
 internal fun IntegrationsDirectory(onOpenDiscord:()->Unit) {
     val online=rememberValidatedInternet()

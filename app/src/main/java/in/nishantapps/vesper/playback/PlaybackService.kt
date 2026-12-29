@@ -413,6 +413,7 @@ class PlaybackService : MediaLibraryService() {
         val youtube = InnerTubeClient(applicationContext)
         val provider = InnerTubeXAudioProvider(youtube)
         audioProvider = provider
+        `in`.nishantapps.vesper.playback.cast.StreamCastResolver.bind(provider)
         var updateNativePreload:()->Unit={}
         var wasSavingData=false
         val network=BufferNetworkMonitor(applicationContext){
@@ -788,6 +789,7 @@ class PlaybackService : MediaLibraryService() {
         PlaybackQualitySelection.report(null)
         qualitySources=null
         WidgetUpdates.detach()
+        `in`.nishantapps.vesper.playback.cast.StreamCastResolver.unbind()
         audioProvider?.close()
         audioProvider = null
         super.onDestroy()

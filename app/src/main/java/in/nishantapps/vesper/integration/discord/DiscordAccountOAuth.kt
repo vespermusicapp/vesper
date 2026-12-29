@@ -24,8 +24,10 @@ internal object DiscordAccountConfig {
     const val REDIRECT="$SCHEME:/authorize/callback"
     const val ROLE_KEY="vesper_connected"
     const val ROLE_SCOPE="role_connections.write"
-    // Paused until Linked Roles is ready for release. Keep the implementation for later.
+    // Disabled until a confidential OAuth backend is available; Discord forbids role_connections.write with PKCE.
     const val LINKED_ROLES_ENABLED=false
+    fun oauthScope(shareStats:Boolean):String =
+        if(LINKED_ROLES_ENABLED && shareStats)"identify $ROLE_SCOPE" else "identify"
 }
 
 /** Self-reported local aggregates for a community connection, never proof of eligibility. */
@@ -67,6 +69,15 @@ internal object DiscordAccountOAuth {
     private var job:Job?=null
     private var initialized=false
     private var timeoutJob:Job?=null
+    private var roleAuthorizationBase:DiscordAccountState?=null
+
+    // A failed additional scope grant must not disconnect the already linked account.
+    private fun authorizationFailed() {
+        val previous=roleAuthorizationBase
+        roleAuthorizationBase=null
+        _state.value=if(previous!=null && access!=null)previous.copy(roleError=true)
+            else _state.value.copy(status=DiscordAccountStatus.ERROR)
+    }
 
     fun restore(context:Context) {
         if(initialized)return
@@ -94,7 +105,9 @@ internal object DiscordAccountOAuth {
     }
 
     fun connect(context:Context,stats:DiscordListeningStats?=null) {
-        if(stats!=null && !DiscordAccountConfig.LINKED_ROLES_ENABLED)return
+        if(stats!=null && (!DiscordAccountConfig.LINKED_ROLES_ENABLED ||
+                _state.value.status!=DiscordAccountStatus.CONNECTED || access==null))return
+        roleAuthorizationBase=if(stats!=null)_state.value else null
         initialized=true
         val id=++generation
         job?.cancel()
@@ -106,7 +119,7 @@ internal object DiscordAccountOAuth {
             .appendQueryParameter("client_id",DiscordAccountConfig.CLIENT_ID)
             .appendQueryParameter("response_type","code")
             .appendQueryParameter("redirect_uri",DiscordAccountConfig.REDIRECT)
-            .appendQueryParameter("scope",if(DiscordAccountConfig.LINKED_ROLES_ENABLED && stats!=null)"identify ${DiscordAccountConfig.ROLE_SCOPE}" else "identify")
+            .appendQueryParameter("scope",DiscordAccountConfig.oauthScope(stats!=null))
             .appendQueryParameter("state",state)
             .appendQueryParameter("code_challenge",challenge(verifier))
             .appendQueryParameter("code_challenge_method","S256").build()
@@ -115,11 +128,11 @@ internal object DiscordAccountOAuth {
             context.startActivity(Intent(Intent.ACTION_VIEW,url).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             timeoutJob=scope.launch {
                 delay(300_000L)
-                if(id==generation && pending!=null){pending=null;_state.value=_state.value.copy(status=DiscordAccountStatus.ERROR)}
+                if(id==generation && pending!=null){pending=null;authorizationFailed()}
             }
         } catch(_:Exception){
             pending=null
-            _state.value=_state.value.copy(status=DiscordAccountStatus.ERROR)
+            authorizationFailed()
         }
     }
 
@@ -129,6 +142,12 @@ internal object DiscordAccountOAuth {
         pending=null
         timeoutJob?.cancel()
         job?.cancel()
+        val previous=roleAuthorizationBase
+        roleAuthorizationBase=null
+        if(previous!=null && access!=null) {
+            _state.value=previous
+            return
+        }
         access=null
         val saved=DiscordSessionStore(context.applicationContext,accountOnly=true).exists()
         _state.value=DiscordAccountState(saved=saved)
@@ -146,7 +165,7 @@ internal object DiscordAccountOAuth {
         timeoutJob?.cancel()
         val codes=uri.getQueryParameters("code")
         if(uri.getQueryParameter("error")!=null || codes.size!=1 || codes.single().isBlank() || codes.single().length>2048) {
-            _state.value=_state.value.copy(status=DiscordAccountStatus.ERROR)
+            authorizationFailed()
             return true
         }
         val id=generation
@@ -158,7 +177,7 @@ internal object DiscordAccountOAuth {
                     "redirect_uri" to DiscordAccountConfig.REDIRECT,"code_verifier" to request.verifier))}
                 complete(context.applicationContext,id,token,request.stats)
             } catch(e:CancellationException){throw e}
-              catch(_:Exception){if(id==generation)_state.value=_state.value.copy(status=DiscordAccountStatus.ERROR)}
+              catch(_:Exception){if(id==generation)authorizationFailed()}
         }
         return true
     }
@@ -182,6 +201,7 @@ internal object DiscordAccountOAuth {
         }
         if(id!=generation)return
         access=token.copy(refresh=null)
+        roleAuthorizationBase=null
         val hasRoleScope=DiscordAccountConfig.LINKED_ROLES_ENABLED && DiscordAccountConfig.ROLE_SCOPE in token.scopes
         _state.value=DiscordAccountState(if(hasRoleScope)DiscordAccountStatus.CONNECTING else DiscordAccountStatus.CONNECTED,
             profile.username,profile.avatar,saved=saved)
@@ -207,6 +227,7 @@ internal object DiscordAccountOAuth {
         pending=null
         job?.cancel()
         timeoutJob?.cancel()
+        roleAuthorizationBase=null
         access=null
         synchronized(storageLock){DiscordSessionStore(context.applicationContext,accountOnly=true).clear()}
         _state.value=DiscordAccountState()
@@ -221,7 +242,10 @@ internal object DiscordAccountOAuth {
         _state.value=_state.value.copy(status=DiscordAccountStatus.CONNECTING,roleError=false)
         job=scope.launch {
             try {
-                withContext(Dispatchers.IO){request("DELETE",rolePath,token.access)}
+                withContext(Dispatchers.IO){
+                    try { request("DELETE",rolePath,token.access) }
+                    catch(e:DiscordHttpError){if(e.code!=404)throw e}
+                }
                 if(id==generation)_state.value=_state.value.copy(status=DiscordAccountStatus.CONNECTED,roleConnected=false)
             }catch(e:CancellationException){throw e}
              catch(_:Exception){if(id==generation)_state.value=_state.value.copy(status=DiscordAccountStatus.CONNECTED,roleError=true)}
@@ -268,6 +292,7 @@ internal object DiscordAccountOAuth {
             }
             val code=c.responseCode
             if(code !in 200..299)throw DiscordHttpError(code)
+            if(code==204)return JSONObject()
             val raw=c.inputStream.use{input->
                 val out=java.io.ByteArrayOutputStream()
                 val buffer=ByteArray(4096)

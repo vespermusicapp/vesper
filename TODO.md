@@ -9,7 +9,7 @@ A prioritized list of planned features, integrations, audio/UI upgrades, and cod
 - Pending hardware validation: Android Auto and system audio output, haptics, Discord account authorization.
 - Experimental Chromecast receiver implementation lives in `app/src/castExperimental`. Ordinary builds use `app/src/castStub`. The optional dependency is excluded from release builds. Before enabling public distribution, implement the official top-level Cast button and review Google Cast SDK terms and GPL-3.0 compatibility; then test on a real receiver. Only explicitly selected device audio is supported by the experiment. Streaming sources use Android output routing or an official YouTube Music handoff.
 - Kotlin/JVM and Android CI still need to run; local Python checks passed. Do not treat the receiver experiment as hardware-tested.
-- Settings pages, Discord authenticated detail navigation and playback verification UI are included. Linked roles remain disabled.
+- Settings pages, Discord authenticated detail navigation and playback verification UI are included. Linked Roles is disabled pending a confidential OAuth backend; Discord forbids its scope with PKCE. Basic Discord account linking remains available.
 
 ## 1. External Integrations & Connected Services
 - [ ] **Last.fm & ListenBrainz Scrobbling**
