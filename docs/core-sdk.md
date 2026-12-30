@@ -1,11 +1,11 @@
 # Vesper SDK 2
 
-The Android app is the host. It owns the media session, account, providers, artwork, storage and permissions. The public JVM API lives in `:vesper-sdk`. Session policy and command validation live in `:vesper-core`. Neither module depends on Android, Media3, Compose or a UI pack.
+The Android app is the host. It owns the media session, account, providers, artwork, storage and permissions. The public JVM API lives in `:vesper-sdk`. Session policy and command validation live in `app/src/main/java/vesper/core/`, within the Android host module. The public SDK remains a separate JVM artifact with no Android, Media3, Compose or UI pack dependency. The Core policy sources retain their platform-neutral Kotlin packages.
 
 | Component | Responsibility |
 | --- | --- |
 | vesper-sdk | VesperSdk, PlayerApi, QueueApi, MediaApi, ReactivePack, immutable snapshots, commands and typed replies |
-| vesper-core | SessionHost, PlaybackPort, MediaPort, revocable access, validation and pagination |
+| app/src/main/java/vesper/core | SessionHost, PlaybackPort, MediaPort, revocable access, validation and pagination |
 | app/core/state/PlaybackSdkAdapter | Map RoomModel and Media3 operations to PlaybackPort on the main dispatcher |
 | app/vesper/sdk/VesperSdkHost | Preserve existing Home extension callbacks while routing playback commands through a scoped session |
 
@@ -74,15 +74,15 @@ try {
 
 ## Pack boundary
 
-The session object is for trusted host code only. The isolated worker receives a projection of playing, track presence, buffering and readiness through Messenger. Orbit can opt into the active download count with user approval in the picker. Grants are keyed by archive digest. Changing a grant closes the active session. The host renders controls and handles user gestures. The worker cannot invoke general MediaApi methods or receive account data. Original remains a privileged debug-only exception using RoomModel. Full public SDK parity and third-party installation remain unfinished.
+The session object is for trusted host code only. The isolated worker receives a projection of playing, track presence, buffering and readiness through Messenger. Orbit can opt into the active download count with user approval in the picker. Grants are keyed by archive digest. Changing a grant closes the active session. The host renders controls and handles user gestures. The worker cannot invoke general MediaApi methods or receive account data. The standalone Original app uses the public SDK service and its own renderer; it never receives RoomModel. Full public SDK parity and third-party installation remain unfinished.
 
 See [the starter guide](../ui-packs/README.md) for the isolated pack interface.
 
 ## Build and test
 
 ```sh
-./gradlew :vesper-sdk:build :vesper-core:build
+./gradlew :vesper-sdk:build :app:testDebugUnitTest --tests 'vesper.core.*'
 ./gradlew :app:assembleDebug
 ```
 
-Compiled JARs and source JARs are under each module's build/libs directory. Tests use an in-memory playback port without any Android device, account, media or network access.
+The public SDK JAR and sources JAR are in vesper-sdk/build/libs. Core implementation classes are compiled into the Android app; its former JVM tests now run as local Android unit tests. They use in-memory ports without a device, account, media or network access.

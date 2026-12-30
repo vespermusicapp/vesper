@@ -3,7 +3,7 @@ package `in`.nishantapps.vesper.data.home
 import `in`.nishantapps.vesper.core.model.*
 import `in`.nishantapps.vesper.data.artwork.*
 import `in`.nishantapps.vesper.data.catalog.*
-import `in`.nishantapps.vesper.ui.home.*
+import `in`.nishantapps.vesper.data.home.*
 
 import android.util.AtomicFile
 import org.json.JSONArray

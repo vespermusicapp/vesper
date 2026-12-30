@@ -11,7 +11,7 @@ import `in`.nishantapps.vesper.data.downloads.TrackQualityProfile
 import `in`.nishantapps.vesper.playback.*
 import `in`.nishantapps.vesper.playback.lyrics.*
 import `in`.nishantapps.vesper.playback.video.*
-import `in`.nishantapps.vesper.ui.home.*
+import `in`.nishantapps.vesper.data.home.*
 
 import android.content.Context
 import android.net.Uri

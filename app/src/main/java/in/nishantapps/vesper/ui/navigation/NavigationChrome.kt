@@ -13,7 +13,6 @@ import `in`.nishantapps.vesper.ui.adaptive.adaptiveFocusOutline
 import `in`.nishantapps.vesper.core.state.*
 import `in`.nishantapps.vesper.ui.components.*
 import `in`.nishantapps.vesper.ui.player.*
-import `in`.nishantapps.vesper.ui.onboarding.*
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -77,18 +76,6 @@ import kotlinx.coroutines.delay
 import kotlin.math.*
 
 @Composable
-internal fun HomeEditControl(icon:ImageVector,label:String,selected:Boolean,
-    backdropBlurred:Boolean,onBounds:(Rect)->Unit,onClick:()->Unit) {
-    Box(Modifier.size(44.dp)
-        .onGloballyPositioned { onBounds(Rect(it.positionInRoot(),Size(it.size.width.toFloat(),it.size.height.toFloat()))) }
-        .shadow(8.dp,CircleShape,clip=false).frostedChrome(22,backdropBlurred)
-        .clickable(role=Role.Button,onClick=onClick),contentAlignment=Alignment.Center) {
-        Icon(icon,label,Modifier.size(24.dp),tint=if(selected)Accent else Ink)
-    }
-}
-
-/** Recolor the actual launcher vector without flattening its glass gradients. */
-@Composable
 internal fun VesperWordmarkEmblem(modifier:Modifier=Modifier) {
     val accent=Accent
     val filter=remember(accent) {
@@ -110,58 +97,6 @@ internal fun VesperWordmarkEmblem(modifier:Modifier=Modifier) {
 }
 
 @Composable
-internal fun Header(modifier:Modifier=Modifier,glass:Boolean,
-    backdropBlurred:Boolean,onBounds:(Rect)->Unit) {
-    // Measure only the wordmark capsule, excluding outer padding.
-    Box(modifier) {
-        Box(Modifier.height(52.dp).wrapContentWidth()
-            .onGloballyPositioned { onBounds(Rect(it.positionInRoot(), Size(it.size.width.toFloat(),it.size.height.toFloat()))) }) {
-            AnimatedVisibility(glass,Modifier.matchParentSize(),enter=fadeIn(tween(240)),exit=fadeOut(tween(200))) {
-                Box(Modifier.fillMaxSize().shadow(8.dp,RoundedCornerShape(26.dp),clip=false).frostedChrome(26,backdropBlurred))
-            }
-            Row(Modifier.height(52.dp).padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically) {
-                VesperWordmarkEmblem(Modifier.size(36.dp))
-                Spacer(Modifier.width(4.dp))
-                Text(stringResource(R.string.ui_vesper),color=Ink,fontSize=19.sp,fontWeight=FontWeight.SemiBold,maxLines=1)
-            }
-        }
-    }
-}
-@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
-@Composable
-internal fun NavBar(m:RoomModel,route:Screen,modifier:Modifier=Modifier,backdropBlurred:Boolean,onBounds:(Rect)->Unit) {
-    val tabs=listOf(Screen.HOME,Screen.SEARCH,Screen.LIBRARY,Screen.SETTINGS)
-    val icons=listOf(RecordIcons.Home,RecordIcons.Search,RecordIcons.Library,RecordIcons.Settings)
-    // Measure the capsule, not the external top/bottom spacing.
-    Box(modifier,contentAlignment=Alignment.Center) {
-        Box(Modifier.widthIn(max=292.dp).fillMaxWidth().height(56.dp)
-            .onGloballyPositioned { onBounds(Rect(it.positionInRoot(), Size(it.size.width.toFloat(), it.size.height.toFloat()))) }
-            .shadow(8.dp,RoundedCornerShape(28.dp),clip=false).frostedChrome(28,backdropBlurred)) {
-            BoxWithConstraints(Modifier.fillMaxSize().padding(6.dp)) {
-            val tabWidth=maxWidth/tabs.size
-            val x by animateDpAsState(tabWidth*tabs.indexOf(route).coerceAtLeast(0),
-                spring(dampingRatio=.75f,stiffness=Spring.StiffnessLow),label="nav lens")
-            Box(Modifier.offset(x=x).width(tabWidth).fillMaxHeight().glass(24,1.35f))
-            Row(Modifier.fillMaxSize()) {
-                tabs.forEachIndexed { i,t ->
-                    val mark=when(t){
-                        Screen.SEARCH->TourTarget.SEARCH
-                        Screen.LIBRARY->TourTarget.LIBRARY
-                        Screen.SETTINGS->TourTarget.SETTINGS
-                        else->null
-                    }
-                    val target=if(mark!=null)Modifier.tourTarget(mark) else Modifier
-                    val tabLabel=uiText(t.name.lowercase(java.util.Locale.ROOT).replaceFirstChar{it.uppercase(java.util.Locale.ROOT)})
-                    Box(Modifier.weight(1f).fillMaxHeight().then(target).semantics { selected=route==t;contentDescription=tabLabel;testTagsAsResourceId=true;testTag="vesper_nav_${t.name}" }.adaptiveFocusOutline(22).clickable(role=Role.Tab){m.navigate(t)},contentAlignment=Alignment.Center) {
-                        Icon(icons[i],null,tint=Ink.copy(alpha=if(route==t)1f else .82f))
-                    }
-                }
-            }
-            }
-        }
-    }
-}
-@Composable
 internal fun MiniPlayer(m:RoomModel,r:Record,backdropBlurred:Boolean,artHandoff:Modifier=Modifier,metadataHandoff:Modifier=Modifier,onBounds:(Rect)->Unit) {
     val t=r.tracks.getOrNull(m.trackIndex) ?: return
     val layout=LocalAdaptiveLayout.current
@@ -179,7 +114,7 @@ internal fun MiniPlayer(m:RoomModel,r:Record,backdropBlurred:Boolean,artHandoff:
         },onBounds) { motion,seekBounds ->
             MiniPlayerSurface(style,r.forQueueTrack(t),t.title,t.artist ?: t.queueOrigin(r).artist,
                 m.playing || m.buffering, if(style==MiniPlayerStyle.ARTWORK) (m.position.toFloat()/m.duration.coerceAtLeast(1L)).coerceIn(0f,1f) else 0f,
-                modifier=motion.tourTarget(TourTarget.MINI),backdropBlurred=backdropBlurred,onOpen=m::showPlayer,
+                modifier=motion,backdropBlurred=backdropBlurred,onOpen=m::showPlayer,
                 onToggle=m::toggle,onPrevious=m::previous,onNext=m::next,
                 trackId=t.id,onSeek=if(m.duration>0)m::seek else null,onSeekBounds=seekBounds,artHandoff=artHandoff,metadataHandoff=metadataHandoff)
         }

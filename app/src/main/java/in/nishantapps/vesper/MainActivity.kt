@@ -1,113 +1,42 @@
 package `in`.nishantapps.vesper
 
-import `in`.nishantapps.vesper.ui.localization.appText
-
-import androidx.compose.ui.res.stringResource
-
-import `in`.nishantapps.vesper.core.diagnostics.StartupTiming
-import `in`.nishantapps.vesper.core.model.*
-import `in`.nishantapps.vesper.core.state.*
-import `in`.nishantapps.vesper.data.session.SessionChallengeLayer
-import `in`.nishantapps.vesper.data.home.*
-import `in`.nishantapps.vesper.data.updates.*
-import `in`.nishantapps.vesper.playback.*
-import `in`.nishantapps.vesper.playback.insights.*
-import `in`.nishantapps.vesper.ui.insights.*
-import `in`.nishantapps.vesper.playback.audio.EqPreset
-import `in`.nishantapps.vesper.ui.account.*
-import `in`.nishantapps.vesper.ui.adaptive.AdaptiveRoom
-import `in`.nishantapps.vesper.ui.adaptive.SidePlayerHost
-import `in`.nishantapps.vesper.ui.adaptive.LocalAdaptiveLayout
-import `in`.nishantapps.vesper.ui.album.*
-import `in`.nishantapps.vesper.ui.components.*
-import `in`.nishantapps.vesper.ui.home.*
-import `in`.nishantapps.vesper.ui.library.*
-import `in`.nishantapps.vesper.ui.navigation.*
-import `in`.nishantapps.vesper.ui.onboarding.*
-import `in`.nishantapps.vesper.ui.player.*
-import `in`.nishantapps.vesper.ui.player.share.ShareClipContent
-import `in`.nishantapps.vesper.ui.player.share.SongShareSheet
-import `in`.nishantapps.vesper.ui.player.share.ClipShareTarget
-import `in`.nishantapps.vesper.ui.playlists.*
-import `in`.nishantapps.vesper.ui.search.*
-import `in`.nishantapps.vesper.ui.settings.*
-import `in`.nishantapps.vesper.extensions.ExtensionManagerContent
-import `in`.nishantapps.vesper.extensions.uiRoute
-import `in`.nishantapps.vesper.ui.theme.*
-
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import androidx.lifecycle.lifecycleScope
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import androidx.compose.animation.*
-import androidx.compose.animation.core.*
-import androidx.compose.foundation.*
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.draw.blur
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.*
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.semantics.*
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.launch
+import androidx.lifecycle.lifecycleScope
+import `in`.nishantapps.vesper.core.diagnostics.StartupTiming
+import `in`.nishantapps.vesper.core.model.Screen
+import `in`.nishantapps.vesper.data.session.SessionChallengeLayer
+import `in`.nishantapps.vesper.data.updates.UpdateController
+import `in`.nishantapps.vesper.playback.AudioPulse
+import `in`.nishantapps.vesper.ui.settings.FeedbackPrompt
+import `in`.nishantapps.vesper.ui.theme.StartupLogo
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
-import kotlin.math.*
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun attachBaseContext(newBase:android.content.Context) {
         super.attachBaseContext(`in`.nishantapps.vesper.ui.localization.AppLanguages.wrapLegacy(newBase))
     }
 
-    private val room by viewModels<RoomModel>()
+    private val room get() = (application as VesperApplication).playbackRoom
+    private var redirectedToOriginal = false
     private val mcpLibraryTools by lazy { `in`.nishantapps.vesper.integration.mcp.McpLibraryTools(room) }
 
     override fun onDestroy() {
+        if (redirectedToOriginal) { super.onDestroy(); return }
         if(BuildConfig.DISCORD_PRESENCE_AVAILABLE) `in`.nishantapps.vesper.integration.discord.DiscordNative.detach(this)
         if (room.mcp.libraryTools === mcpLibraryTools) room.mcp.libraryTools = null
         super.onDestroy()
@@ -116,6 +45,7 @@ class MainActivity : ComponentActivity() {
     private val updates by viewModels<UpdateController>()
     private var pickPack by mutableStateOf(false)
     private var widgetOpen by mutableStateOf(false)
+    private var packFullscreen by mutableStateOf(false)
     private var firstUiFrame=false
     private var normalCutoutMode:Int?=null
     private var renewalJob:kotlinx.coroutines.Job?=null
@@ -142,6 +72,14 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         setTheme(R.style.Theme_Vesper)
         super.onCreate(savedInstanceState)
+        // Only normal launcher startup redirects. Account, permission and pack-selection intents
+        // still open the trusted Core setup activity when explicitly requested.
+        if (intent?.action == Intent.ACTION_MAIN && intent?.data == null &&
+            `in`.nishantapps.vesper.sandbox.launchSelectedStandaloneUi(this)) {
+            redirectedToOriginal = true
+            finish()
+            return
+        }
         if(BuildConfig.DISCORD_PRESENCE_AVAILABLE) `in`.nishantapps.vesper.integration.discord.DiscordNative.attach(this)
         StartupTiming.mark("activity_create")
         enableEdgeToEdge()
@@ -164,10 +102,10 @@ class MainActivity : ComponentActivity() {
             }
             // Music video uses the landscape canvas on phones. Tablets, multi-window and
             // devices that ignore orientation requests still get the responsive video layout.
-            LaunchedEffect(room.musicVideo.isOpen,room.screen) {
+            LaunchedEffect(room.musicVideo.isOpen,room.screen,packFullscreen) {
                 val landscape=android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                 val videoFullscreen=room.musicVideo.isOpen && room.screen==Screen.PLAYER
-                updateVideoSystemBars(videoFullscreen)
+                updateVideoSystemBars(videoFullscreen || packFullscreen)
                 val phone=resources.configuration.smallestScreenWidthDp in 1..599
                 if(videoFullscreen && phone && !isInMultiWindowMode) {
                     if(requestedOrientation!=landscape)requestedOrientation=landscape
@@ -176,7 +114,8 @@ class MainActivity : ComponentActivity() {
                 }
             }
             Box(Modifier.fillMaxSize().background(Color.Black)) {
-                `in`.nishantapps.vesper.sandbox.CoreEntry(room, updates, pickPack, { pickPack=false; intent?.action=null }, widgetOpen) { widgetOpen = false }
+                `in`.nishantapps.vesper.sandbox.CoreEntry(room, updates, pickPack, { pickPack=false; intent?.action=null }, widgetOpen,
+                    consumed = { widgetOpen = false }, packFullscreenChanged = { packFullscreen = it })
                 SessionChallengeLayer()
                 `in`.nishantapps.vesper.integration.mcp.McpConsent(room.mcp)
                 `in`.nishantapps.vesper.integration.mcp.BrowserPairingConsent(room.mcp)
@@ -190,13 +129,15 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        if (redirectedToOriginal) return
         FeedbackPrompt(this).session()
-        room.setUiVisible(true)
+        (application as VesperApplication).setCoreUiVisible(true)
         room.mcp.libraryTools = mcpLibraryTools
         if(firstUiFrame)scheduleSessionRenewal()
     }
     override fun onResume() {
         super.onResume()
+        if (redirectedToOriginal) return
         room.mcp.setUiVisible(true)
         mcpStartupJob = lifecycleScope.launch { room.mcp.reconnectOnStartup() }
         room.refreshDeviceMusicAccess()
@@ -204,6 +145,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        if (redirectedToOriginal) { super.onPause(); return }
         mcpStartupJob?.cancel()
         room.mcp.setUiVisible(false)
         AudioPulse.visualsVisible=false
@@ -211,9 +153,10 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        if (redirectedToOriginal) { super.onStop(); return }
         renewalJob?.cancel();renewalJob=null
         // Rotation recreates the screen but keeps the video.
-        room.setUiVisible(false)
+        (application as VesperApplication).setCoreUiVisible(false)
         if(!isChangingConfigurations)room.leaveMusicVideoForBackground()
         super.onStop()
     }
@@ -242,6 +185,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if(hasFocus)updateVideoSystemBars(room.musicVideo.isOpen && room.screen==Screen.PLAYER)
+        if(hasFocus)updateVideoSystemBars(packFullscreen || room.musicVideo.isOpen && room.screen==Screen.PLAYER)
     }
 }

@@ -1,0 +1,18 @@
+[submodule "ui-packs/original"]
+	path = ui-packs/original
+	url = https://github.com/vespermusicapp/vesper-original.git
+[submodule "vesper-sdk"]
+	path = vesper-sdk
+	url = https://github.com/vespermusicapp/vesper-sdk.git
+[submodule "ui-packs/material"]
+	path = ui-packs/material
+	url = https://github.com/vespermusicapp/vesper-material.git
+[submodule "ui-packs/orbit"]
+	path = ui-packs/orbit
+	url = https://github.com/vespermusicapp/vesper-orbit.git
+[submodule "ui-packs/paper"]
+	path = ui-packs/paper
+	url = https://github.com/vespermusicapp/vesper-paper.git
+[submodule "ui-packs/starter"]
+	path = ui-packs/starter
+	url = https://github.com/vespermusicapp/vesper-starter.git

@@ -5,6 +5,18 @@ import `in`.nishantapps.vesper.core.diagnostics.*
 import android.app.Application
 
 class VesperApplication : Application() {
+    // One engine model per application process, shared by the setup activity and SDK service.
+    internal val playbackRoom by lazy { `in`.nishantapps.vesper.core.state.RoomModel(this) }
+    private var coreUiVisible = false
+    private var standaloneUiVisible = false
+    internal fun setCoreUiVisible(visible: Boolean) {
+        coreUiVisible = visible
+        playbackRoom.setUiVisible(coreUiVisible || standaloneUiVisible)
+    }
+    internal fun setStandaloneUiVisible(visible: Boolean) {
+        standaloneUiVisible = visible
+        playbackRoom.setUiVisible(coreUiVisible || standaloneUiVisible)
+    }
     internal val mcp by lazy { `in`.nishantapps.vesper.integration.mcp.McpConnect(this) }
 
     override fun onCreate() {

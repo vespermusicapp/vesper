@@ -4,7 +4,10 @@ import android.content.*
 import android.os.*
 import vesper.pack.Layout
 import vesper.pack.PackState
-import vesper.sdk.Reply
+import vesper.sdk.*
+import vesper.sdk.ui.*
+import vesper.core.SdkEndpoint
+import vesper.core.UiValidation
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
@@ -43,16 +46,28 @@ internal class PackConnection(
     private val archive: ByteArray,
     private val session: vesper.core.SessionHost.Session,
     private val onFrame: (NowPlaying) -> Unit,
-    private val onError: () -> Unit
+    private val onError: () -> Unit,
+    private val environment: UiEnvironment = UiEnvironment(360, 640, true, "en", false),
+    private val onDocument: (UiDocument) -> Unit = {},
+    val assets: PackVisualAssets = PackVisualAssets.EMPTY
 ) : ServiceConnection, AutoCloseable {
     private var bound = false
     private var workerUid = -1
     private var remote: Messenger? = null
+    private val sdkMode = name in sdkUiPacks
+    private var channel: HostSdkChannel? = null
+    private var document: UiDocument? = null
+    private var documentSequence = 0
+    private var currentEnvironment = environment
+    private var lastSentEnvironment: UiEnvironment? = null
+    private var lastDocumentAt = 0L
+    val sdk get() = session.api
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var state = PackState(false, false, false, false)
     val player get() = session.api.player
     private val reply = Messenger(Handler(Looper.getMainLooper()) { msg ->
         if (!bound) return@Handler true
+        if (msg.what != PROBE && (workerUid <= 0 || msg.sendingUid != workerUid)) return@Handler true
         when (msg.what) {
             PROBE -> {
                 if (workerUid != -1 || msg.sendingUid != msg.arg1 || msg.arg1 <= 0 ||
@@ -60,10 +75,35 @@ internal class PackConnection(
                     fail()
                 } else {
                     workerUid = msg.arg1
-                    send(INSTALL)
+                    if (sdkMode) {
+                        channel = HostSdkChannel(SdkEndpoint(session.api), ::sendSdkMessage, ::fail)
+                        send(SDK_INSTALL)
+                    } else send(INSTALL)
+                }
+            }
+            SDK_CALL, SDK_WATCH, SDK_CANCEL, SDK_ACK -> if (sdkMode) channel?.receive(msg)
+            SDK_CLOSE -> if (sdkMode) fail()
+            SDK_DOCUMENT -> {
+                if (!sdkMode) return@Handler true
+                val next = runCatching {
+                    require(msg.arg1 == documentSequence + 1)
+                    val time = SystemClock.elapsedRealtime()
+                    require(lastDocumentAt == 0L || time - lastDocumentAt >= 50L)
+                    lastDocumentAt = time
+                    SdkWire.decodeDocument(requireNotNull(msg.data.getByteArray("payload"))).also {
+                        require(UiValidation.valid(it) && SdkRendererProfile.supports(it, assets, session.api.media.grants))
+                        require(document?.let { old -> it.revision > old.revision } != false)
+                    }
+                }.getOrNull()
+                if (next == null) fail() else {
+                    document = next
+                    documentSequence = msg.arg1
+                    onDocument(next)
+                    sendSdkMessage(sdkMessage(SDK_DOCUMENT_ACK, documentSequence))
                 }
             }
             FRAME -> {
+                if (sdkMode) return@Handler true
                 if (workerUid <= 0 || msg.sendingUid != workerUid) return@Handler true
                 val layout = runCatching {
                     require(msg.data.getString("name") == name)
@@ -85,7 +125,7 @@ internal class PackConnection(
             onError()
             return
         }
-        scope.launch {
+        if (!sdkMode) scope.launch {
             val media = session.api.media
             media.nowPlaying.combine(media.downloads) { playback, counts ->
                 val current = (playback as? Reply.Value)?.data
@@ -108,8 +148,46 @@ internal class PackConnection(
             putBoolean("ready", state.ready)
             state.activeDownloads?.let { putInt("downloads", it) }
             if (kind == INSTALL) putByteArray("archive", archive)
+            if (kind == SDK_INSTALL) {
+                putInt("wire", SdkWire.VERSION)
+                putStringArrayList("grants", ArrayList(session.api.media.grants.map { it.name }))
+                putByteArray("environment", SdkWire.encodeEnvironment(currentEnvironment))
+                lastSentEnvironment = currentEnvironment
+            }
         }
-        try { remote?.send(message) } catch (_: RemoteException) { fail() }
+        if (kind == SDK_INSTALL) {
+            // Transfer a read-only descriptor for this exact catalog archive, not a filesystem
+            // path or a large Binder byte array. Worker re-verifies the full digest.
+            try {
+                ParcelFileDescriptor.open(packFile(context, name), ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
+                    message.data.putParcelable("packArchive", fd)
+                    sendSdkMessage(message)
+                }
+            } catch (_: Exception) { fail() }
+        } else sendSdkMessage(message)
+    }
+
+    fun updateEnvironment(value: UiEnvironment) {
+        if (!sdkMode || !UiValidation.validEnvironment(value)) return
+        currentEnvironment = value
+        if (!bound || workerUid <= 0 || value == lastSentEnvironment) return
+        lastSentEnvironment = value
+        sendSdkMessage(sdkMessage(SDK_ENVIRONMENT, payload = SdkWire.encodeEnvironment(value)))
+    }
+    fun openPlayer() {
+        if (bound && sdkMode && workerUid > 0)
+            sendSdkMessage(sdkMessage(SDK_HOST_EVENT, payload = SdkWire.encodeHostEvent(UiHostEvent.OPEN_PLAYER)))
+    }
+
+    private fun sendSdkMessage(message: Message) {
+        if (!bound) return
+        try { requireNotNull(remote).send(message) }
+        catch (_: Exception) { fail() }
+    }
+    fun event(event: UiEvent) {
+        if (!bound || !sdkMode || document?.let { UiValidation.validEvent(it, event) } != true) return
+        val bytes = runCatching { SdkWire.encodeEvent(event) }.getOrNull() ?: return
+        sendSdkMessage(sdkMessage(SDK_EVENT, payload = bytes))
     }
 
     override fun onServiceConnected(component: ComponentName, service: IBinder) {
@@ -126,8 +204,13 @@ internal class PackConnection(
         onError()
     }
     override fun close() {
+        if (bound && sdkMode) runCatching { remote?.send(sdkMessage(SDK_CLOSE)) }
+        channel?.close()
+        channel = null
+        document = null
         scope.cancel()
         session.close()
+        assets.close()
         if (bound) context.unbindService(this)
         bound = false
         workerUid = -1

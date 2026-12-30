@@ -21,11 +21,10 @@ import `in`.nishantapps.vesper.playback.insights.*
 import java.time.LocalDate
 import `in`.nishantapps.vesper.playback.lyrics.*
 import `in`.nishantapps.vesper.playback.video.*
-import `in`.nishantapps.vesper.ui.home.*
-import `in`.nishantapps.vesper.ui.library.*
+import `in`.nishantapps.vesper.data.library.*
 import `in`.nishantapps.vesper.ui.player.*
 import `in`.nishantapps.vesper.ui.navigation.MiniPlayerStyle
-import `in`.nishantapps.vesper.ui.search.*
+import `in`.nishantapps.vesper.data.search.*
 import `in`.nishantapps.vesper.ui.theme.*
 
 import android.app.Application
@@ -36,6 +35,7 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.compose.runtime.*
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.lifecycle.AndroidViewModel
@@ -1139,7 +1139,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         vesper.core.SessionHost(PlaybackSdkAdapter(this), kotlinx.coroutines.Dispatchers.Main.immediate) { MediaSdkAdapter(this) }
     }
 
-    internal fun openSdkSession(grants: Set<vesper.sdk.Capability>) = sdkHost.value.open(grants)
+    internal fun openSdkSession(grants: Set<vesper.sdk.Capability>, hostUi: (vesper.sdk.HostSurface) -> Boolean = { false }, storage: vesper.core.PackStoragePort? = null) = sdkHost.value.open(grants, storage, hostUi)
 
     internal fun sdkQueueMatchesController(): Boolean {
         val c = controller ?: return false
@@ -1214,6 +1214,59 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     private var suppressAutomaticQueue=false
+    /** SDK catalog lookups never mutate the original UI's search/navigation state. */
+    internal suspend fun sdkSearchCatalog(query: String, kind: YouTubeKind?, online: Boolean, continuation: String?): YouTubePage {
+        if (online) {
+            val revision = youtubeAccountRevision
+            val page = youtube.search(query, kind, continuation)
+            return if (revision == youtubeAccountRevision) page else YouTubePage(emptyList())
+        }
+        val offset = continuation?.toIntOrNull() ?: 0
+        val matches = (localRecords + nativePlaylistRecords).filter { record ->
+            !record.isDemo && (record.title.contains(query, true) || record.artist.contains(query, true)) &&
+                (kind == null || (kind == YouTubeKind.PLAYLIST && record.isNativePlaylist) ||
+                    (kind == YouTubeKind.SONG && record.tracks.size == 1 && !record.isNativePlaylist))
+        }.distinctBy { it.id }
+        return YouTubePage(matches.drop(offset).take(40), (offset + 40).takeIf { it < matches.size }?.toString())
+    }
+
+    internal suspend fun sdkCollection(record: Record): Record? {
+        val revision = youtubeAccountRevision
+        val result = when {
+            record.isNativePlaylist -> nativePlaylistRecords.firstOrNull { it.id == record.id }
+            record.remoteKind != null && record.remoteKind != YouTubeKind.SONG -> fetchDetail(record)
+            else -> record
+        }
+        return result.takeIf { revision == youtubeAccountRevision }
+    }
+
+    internal suspend fun sdkArtwork(record: Record, edge: Int): vesper.sdk.Artwork? {
+        val revision = youtubeAccountRevision
+        val uri = record.artworkUri(app)?.toString() ?: return null
+        val image = CoverMemory.load(app, uri, edge) ?: return null
+        val result = withContext(Dispatchers.IO) {
+            val bitmap = image.asAndroidBitmap()
+            val scale = minOf(1.0, edge.toDouble() / maxOf(bitmap.width, bitmap.height))
+            val width = (bitmap.width * scale).toInt().coerceAtLeast(1)
+            val height = (bitmap.height * scale).toInt().coerceAtLeast(1)
+            val scaled = if (width == bitmap.width && height == bitmap.height) bitmap
+                else android.graphics.Bitmap.createScaledBitmap(bitmap, width, height, true)
+            try {
+                var encoded: ByteArray? = null
+                for (quality in listOf(85, 65, 45)) {
+                    val output = java.io.ByteArrayOutputStream()
+                    if (scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, quality, output) && output.size() <= 256 * 1024) {
+                        encoded = output.toByteArray(); break
+                    }
+                }
+                encoded?.let { vesper.sdk.Artwork("image/jpeg", width, height, it) }
+            } finally { if (scaled !== bitmap) scaled.recycle() }
+        }
+        return result.takeIf { revision == youtubeAccountRevision }
+    }
+
+    internal fun sdkRefreshHome() { viewModelScope.launch { loadRemoteHome(force = true) } }
+
     /** Queue picker searches independently of the main Search screen. */
     internal suspend fun searchQueueSongs(query:String,online:Boolean):List<Record> {
         val term=query.trim().take(200)
@@ -2451,6 +2504,8 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         smartShuffleBusy=false;smartShuffle=false
     }
     private var videoMode by mutableStateOf(VideoModePreference())
+    private var sdkVideoSurfaceVisible = false
+    internal fun setSdkVideoSurfaceVisible(visible: Boolean) { sdkVideoSurfaceVisible = visible }
     private var lastVideoLookaheadTick=0L
     internal val videoModeSelected get()=videoMode.enabled
     internal val musicVideo:MusicVideoSession=MusicVideoSession(app,youtube,viewModelScope,object:MusicVideoSession.Listener {
@@ -2460,7 +2515,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
                 ?: musicVideoHandoff(c.currentPosition,songDuration(c),durationMs) ?: 0L
             return VideoPlaybackHandoff(from,c.playWhenReady)
         }
-        override fun shouldAwaitVideoFrame()=uiVisible && screen==Screen.PLAYER
+        override fun shouldAwaitVideoFrame()=uiVisible && (screen==Screen.PLAYER || sdkVideoSurfaceVisible)
         override fun onMusicVideoReady(durationMs:Long,alignment:AudioVideoAlignment?):VideoPlaybackHandoff {
             val handoff=previewMusicVideoHandoff(durationMs,alignment)
             controller?.pause()
@@ -2536,7 +2591,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     internal fun closeMusicVideo() {
         videoMode=videoMode.disable()
         musicVideo.cancelUpcoming()
-        handoffVideoToAudio(animate=uiVisible && screen==Screen.PLAYER)
+        handoffVideoToAudio(animate=uiVisible && (screen==Screen.PLAYER || sdkVideoSurfaceVisible))
     }
     private fun handoffVideoToAudio(animate:Boolean=false) {
         val wasOpen=musicVideo.isOpen
@@ -3092,6 +3147,28 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     fun showPlayer() { if(currentRecord!=null && screen!=Screen.PLAYER) { playerOrigin=screen; screen=Screen.PLAYER } }
+    internal fun setSdkPlaying(value: Boolean): Boolean {
+        if (musicVideo.isOpen) {
+            if (!musicVideo.setPlaying(value)) return false
+            sync(); return true
+        }
+        val c = controller ?: return false
+        if (value) {
+            if (c.playbackState == Player.STATE_ENDED) c.seekTo(0)
+            if (c.playbackState == Player.STATE_IDLE) c.prepare()
+            c.play()
+        } else c.pause()
+        sync(); return true
+    }
+    internal fun setSdkRepeat(mode: vesper.sdk.RepeatMode): Boolean {
+        val c = controller ?: return false
+        c.repeatMode = when (mode) {
+            vesper.sdk.RepeatMode.OFF -> Player.REPEAT_MODE_OFF
+            vesper.sdk.RepeatMode.ALL -> Player.REPEAT_MODE_ALL
+            vesper.sdk.RepeatMode.ONE -> Player.REPEAT_MODE_ONE
+        }
+        sync(); return true
+    }
     fun toggle() {
         if(musicVideo.isOpen) { musicVideo.toggle();sync();return }
         if(controller==null) {

@@ -2,17 +2,20 @@
 
 Build with JDK 21 and ./gradlew :app:assembleDebug. This experimental branch uses the regular Vesper application ID. Use a disposable emulator to avoid replacing a daily installation.
 
-On first launch choose Original, Orbit or Paper. Download a pack or import its matching official .vesperui archive. No music interface is selected or packaged by default. Core remembers a successful choice and loads it from private storage offline. A missing, damaged or failed pack returns to the chooser. Use UI packs from Home or Library to change or remove an interface.
+On first launch choose Orbit, Paper, or Original SDK (when its debug digest is pinned). Download a pack or import its matching official .vesperui archive. No music interface is selected or packaged by default. Core remembers a successful choice and loads it from private storage offline. A missing, damaged or failed pack returns to the chooser. Use UI packs from Home or Library to change or remove an interface.
 
-## Original (first-party debug extension)
+## Original (independent SDK extension)
 
-Long-press the Vesper launcher icon and choose UI packs to switch or uninstall a pack. The previous glass mockup has been replaced. If the previous Original is cached, download Original again.
+The current Original interface is the separately built SDK v4 pack in the [vesper-original](https://github.com/vespermusicapp/vesper-original) submodule, at `ui-packs/original/sdk`. It uses only the public SDK and is rendered by Core. The old privileged loader has been removed. The historical source and archive remain in the submodule for reference; they require an older host and cannot load in this Core.
 
-The 907-line RecordRoom composition from da2254ece4bca48703dc73f11642e89f1d1a6a32 lives in ui-packs/Original.kt. Its entry calls shared native screens, resources and services from Core. Core handles the launcher and pack picker. The composition owns its original navigation, player, settings, overlays and Monochrome challenge. It receives RoomModel and UpdateController directly.
+For development, initialize the submodule and run:
 
-Original runs with full app privileges. Only the exact compiled-in SHA-256 of the reviewed first-party module may enter this path. Never route other modules here. The module depends on internal Kotlin names and resources of a matching debug build. Release builds omit this option because R8 can rename and strip dependencies. Do not distribute this prototype as a production loader.
+```sh
+git submodule update --init ui-packs/original
+bash scripts/install-original-sdk-debug.sh --offline
+```
 
-Run scripts/build-original.sh with JDK 21 on PATH and JAVA_HOME set. Publish the archive, update REV and ORIGINAL_SHA in PackStore.kt and rebuild Core. Keep Orbit and Paper in the same revision. Test on a clean emulator before rolling out changes.
+The script publishes the SDK locally, builds the independent archive, pins its full SHA-256 in the debug Core APK, installs without clearing user data, and copies the verified archive to private persistent storage. Select Original SDK once. A normal restart reads the verified cache instead of downloading the interface. Updating the pack requires rebuilding the Core digest pin. Release authorization is not enabled by this local development workflow.
 
 ## Isolated packs (Orbit and Paper)
 
@@ -20,7 +23,7 @@ Under Player, tap Customize player. Move rows up, hide the artist, timeline or a
 
 ## Pack ABI 3 and reactive ABI 4
 
-See ui-packs/Orbit.kt, ui-packs/Paper.kt and vesper-sdk/src/main/kotlin/vesper/pack/PackApi.kt. ReactivePack adds a minimum SDK check and a limited state snapshot. Orbit can receive active download counts with explicit permission. Each pack implements vesper.pack.PlayerPack in vesper.plugin.Entry. Its layout function receives playing and hasTrack flags and returns colours, alignment, title size and an ordered list of supported rows. The host validates each page and section permutation, limits collection columns to one or two, and bounds corner radii, transition durations and vinyl rotation. Orbit uses a two-column grid and rotating cover. Paper uses a list and a stationary square cover. Packs also return a player tree and a page wrapper built using the Kotlin DSL. The host owns the composables and callbacks.
+See ui-packs/orbit/src/main/kotlin/vesper/plugin/Entry.kt, ui-packs/paper/src/main/kotlin/vesper/plugin/Entry.kt and vesper-sdk/src/main/kotlin/vesper/pack/PackApi.kt. ReactivePack adds a minimum SDK check and a limited state snapshot. Orbit can receive active download counts with explicit permission. Each pack implements vesper.pack.PlayerPack in vesper.plugin.Entry. Its layout function receives playing and hasTrack flags and returns colours, alignment, title size and an ordered list of supported rows. The host validates each page and section permutation, limits collection columns to one or two, and bounds corner radii, transition durations and vinyl rotation. Orbit uses a two-column grid and rotating cover. Paper uses a list and a stationary square cover. Packs also return a player tree and a page wrapper built using the Kotlin DSL. The host owns the composables and callbacks.
 
 ### Authoring a player
 
@@ -73,9 +76,9 @@ Run scripts/build-ui-packs.sh after populating the Gradle cache. It expects JDK 
 
 ## Security limits
 
-For Orbit and Paper, both processes verify the full archive against a built-in digest before opening it. Downloads are size-limited, use fixed HTTPS URLs without redirects, and are cached only after verification. Only the isolated service instantiates DEX, using an in-memory class loader. No login, arbitrary URLs, external actions or input widgets are part of the layout API.
+For the isolated packs, both processes verify the full archive against a built-in digest before opening it. Downloads are size-limited, use fixed HTTPS URLs without redirects, and are cached only after verification. Only the isolated service instantiates DEX, using an in-memory class loader. No login, arbitrary URLs, external actions or input widgets are part of the layout API.
 
-Core trusts exactly three reviewed binaries. It is not a community sandbox or a Play distribution design. Do not accept arbitrary URLs, hashes or code from users. Hostile plugins would require separate review of Binder deserialization, denial of service, deceptive UI, indirect communication, lifecycle and revocation. The runtime permission check is not an exhaustive network isolation test.
+Core trusts only the digest-pinned catalog entries. It is not a community sandbox or a Play distribution design. Do not accept arbitrary URLs, hashes or code from users. Hostile plugins would require separate review of Binder deserialization, denial of service, deceptive UI, indirect communication, lifecycle and revocation. The runtime permission check is not an exhaustive network isolation test.
 
 ## Playback navigation
 

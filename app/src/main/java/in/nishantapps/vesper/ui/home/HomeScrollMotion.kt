@@ -1,35 +1,8 @@
 package `in`.nishantapps.vesper.ui.home
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.State
-import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.dp
 import kotlin.math.max
 import kotlin.math.min
-
-/** A single, shared viewport for Home's vertical list and its full-width horizontal rails. */
-internal data class HomeMotionViewport(
-    val bounds: State<Rect?>,
-    val topInset: Float,
-    val bottomInset: Float
-) {
-    fun visibleBounds(): Rect? = bounds.value?.let {
-        val top = it.top + topInset
-        val bottom = it.bottom - bottomInset
-        if (bottom > top && it.width > 0f) Rect(it.left, top, it.right, bottom) else null
-    }
-}
-
-internal val LocalHomeMotionViewport = compositionLocalOf<HomeMotionViewport?> { null }
 
 internal data class HomeCardMotionSample(
     val alpha: Float = 1f,
@@ -71,39 +44,4 @@ internal fun homeCardMotionSample(
         offsetX = x.direction * travel * (1f - x.progress),
         offsetY = y.direction * travel * (1f - y.progress)
     )
-}
-
-/**
- * Measure an untransformed outer box, then change only the child's render layer.
- * The layer reads snapshot state directly, so scrolling doesn't recompose the card.
- */
-@Composable
-internal fun HomeScrollCard(modifier: Modifier = Modifier, content: @Composable (Modifier) -> Unit) {
-    val viewport = LocalHomeMotionViewport.current
-    if (viewport == null) {
-        content(modifier)
-        return
-    }
-    val bounds = remember { mutableStateOf<Rect?>(null) }
-    val density = LocalDensity.current
-    val revealX = with(density) { 76.dp.toPx() }
-    val revealY = with(density) { 108.dp.toPx() }
-    val travel = with(density) { 12.dp.toPx() }
-    Box(modifier.onGloballyPositioned { coordinates ->
-        val origin = coordinates.positionInRoot()
-        bounds.value = Rect(origin.x, origin.y, origin.x + coordinates.size.width, origin.y + coordinates.size.height)
-    }, propagateMinConstraints = true) {
-        content(Modifier.graphicsLayer {
-            val card = bounds.value
-            val visible = viewport.visibleBounds()
-            val sample = if (card != null && visible != null)
-                homeCardMotionSample(card, visible, revealX, revealY, travel)
-            else HomeCardMotionSample()
-            alpha = sample.alpha
-            scaleX = sample.scale
-            scaleY = sample.scale
-            translationX = sample.offsetX
-            translationY = sample.offsetY
-        })
-    }
 }

@@ -1177,6 +1177,11 @@ internal class MusicVideoSession(
         val exo = player ?: return
         if (exo.playWhenReady && exo.playbackState != Player.STATE_ENDED) exo.pause() else exo.play()
     }
+    fun setPlaying(value: Boolean): Boolean {
+        val exo = player ?: return false
+        if (value) exo.play() else exo.pause()
+        return true
+    }
     fun pause() { player?.pause() }
     fun seekTo(positionMs: Long) { player?.seekTo(positionMs) }
     fun setSpeed(speed: Float) { player?.playbackParameters = PlaybackParameters(speed) }

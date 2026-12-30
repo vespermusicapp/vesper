@@ -271,6 +271,25 @@ the installation ID remains stable until a clean reinstall or app data reset.
 
 ## Vesper SDK
 
+The public [Kotlin/JVM SDK](https://github.com/vespermusicapp/vesper-sdk) is an
+independent repository and JitPack-ready alpha. For a source checkout:
+
+```sh
+git clone --recurse-submodules https://github.com/vespermusicapp/vesper.git
+```
+
+For an existing checkout, run `git submodule update --init --recursive`.
+The Core project pins exact SDK and UI repository commits.
+
+| Interface | Independent repository |
+| --- | --- |
+| Original | [vesper-original](https://github.com/vespermusicapp/vesper-original) |
+| Material | [vesper-material](https://github.com/vespermusicapp/vesper-material) |
+| Orbit | [vesper-orbit](https://github.com/vespermusicapp/vesper-orbit) |
+| Paper | [vesper-paper](https://github.com/vespermusicapp/vesper-paper) |
+| Starter | [vesper-starter](https://github.com/vespermusicapp/vesper-starter) |
+
+
 Use the [TypeScript SDK](https://github.com/vespermusicapp/sdk-js) to compile a
 custom native Home screen. Its Vesper data binding exposes Home shelves and
 playback state and actions. Generate the `SdkHome` composable into a directory,

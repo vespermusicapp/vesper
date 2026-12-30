@@ -3,8 +3,8 @@ package `in`.nishantapps.vesper.playback.history
 import `in`.nishantapps.vesper.core.model.*
 import `in`.nishantapps.vesper.data.catalog.*
 import `in`.nishantapps.vesper.playback.*
-import `in`.nishantapps.vesper.ui.home.*
-import `in`.nishantapps.vesper.ui.library.*
+import `in`.nishantapps.vesper.data.home.*
+import `in`.nishantapps.vesper.data.library.*
 
 import org.junit.Assert.*
 import org.junit.Test

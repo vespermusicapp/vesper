@@ -105,16 +105,3 @@ internal fun MusicVideoSurface(video:MusicVideoSession,playing:Boolean,active:Bo
         AndroidView({view},Modifier.fillMaxSize()) { it.keepScreenOn=playing && active }
     }
 }
-
-@Composable
-internal fun MusicVideoButton(phase:MusicVideoPhase,modeSelected:Boolean,size:Int,onClick:()->Unit) {
-    if(phase!=MusicVideoPhase.LOADING) {
-        PlayerAction(RecordIcons.Video,if(modeSelected)stringResource(R.string.ui_back_to_audio) else stringResource(R.string.ui_play_music_video),selected=modeSelected,size=size,onClick=onClick)
-        return
-    }
-    val description=stringResource(R.string.ui_finding_music_video)
-    Box(Modifier.size(size.dp).clip(CircleShape).semantics{contentDescription=description}
-        .clickable(role=Role.Button,onClick=onClick),contentAlignment=Alignment.Center) {
-        CircularProgressIndicator(Modifier.size(22.dp),color=Accent,strokeWidth=2.dp)
-    }
-}

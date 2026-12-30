@@ -14,8 +14,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import `in`.nishantapps.vesper.core.state.RoomModel
-import `in`.nishantapps.vesper.ui.home.homeKey
-import `in`.nishantapps.vesper.ui.home.homeSections
+import `in`.nishantapps.vesper.data.home.homeKey
+import `in`.nishantapps.vesper.data.home.homeSections
 
 @Composable
 internal fun VesperSdkHome(

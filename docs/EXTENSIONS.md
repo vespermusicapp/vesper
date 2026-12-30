@@ -91,3 +91,5 @@ select Try Petal theme, review permissions, install and enable. Disable other
 extensions replacing Home or Player to ensure Petal owns both routes. The native
 navigation bar and player exit remain available; Search, Library, and Settings
 retain their stock UI.
+
+The experimental native extension SDK v3 and example now live in the existing SDK-JS repository at `feature/native-extension-sdk-v3/native-v3/`. The old compatibility index.ts example remains in Core; the new package source is not duplicated here. The SDK-JS repository retains its existing visibility.

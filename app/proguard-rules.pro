@@ -15,3 +15,11 @@
 -keep class kotlin.collections.CollectionsKt** { *; }
 -keep class kotlin.jvm.functions.Function1 { *; }
 -keep class kotlin.Unit { *; }
+
+# An independently compiled SDK UI pack links against these public ABI classes at runtime.
+# Dynamic-pack linkage cannot be inferred from the app's own call graph.
+-keep class vesper.sdk.** { *; }
+-keep interface vesper.sdk.** { *; }
+# The SDK also exposes Kotlin Flow and coroutine contracts; preserve their runtime linkage.
+-keep class kotlinx.coroutines.** { public protected *; }
+-keep class kotlin.** { public protected *; }

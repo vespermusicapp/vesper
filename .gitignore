@@ -1,15 +1,32 @@
+# Gradle, Kotlin, Android and IDE output
 .gradle/
+.kotlin/
 .idea/
 **/build/
+**/.cxx/
+**/.externalNativeBuild/
 local.properties
 *.iml
+*.apk
+*.aab
+*.apks
+*.dex
 
+# UI pack source, SDK source and extension source remain tracked.
+# Generated archives are ignored here; reviewed artifacts live in individual pack repositories.
+*.vesperui
+/extensions/**/dist/
+node_modules/
+*.tsbuildinfo
+
+# Local tooling and diagnostics
 __pycache__/
-diagnostics/*.sqlite3*
-
-.kotlin/
-diagnostics/*
-diagnostics/static/index.html
+.venv/
+.DS_Store
+Thumbs.db
+/diagnostics/*
+/diagnostics/*.sqlite3*
+*.log
 
 # Private signing material and locally built release artifacts
 *.jks
@@ -17,8 +34,15 @@ diagnostics/static/index.html
 *.p12
 *.pfx
 *.pkcs12
+*.key
+*.p8
 keystore.properties
 signing.properties
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
 release-assets/
 *.patch
 
@@ -30,12 +54,10 @@ fastlane/Preview.html
 fastlane/test_output/
 fastlane/.env*
 !fastlane/.env.example
+!fastlane/.env.sample
+!fastlane/.env.template
 fastlane/service-account*.json
-extensions/
 
 # Local proprietary Discord SDK artifacts (never commit)
-
 **/discord_partner_sdk.aar
 **/discord_partner_sdk_krisp.aar
-
-**/.cxx/

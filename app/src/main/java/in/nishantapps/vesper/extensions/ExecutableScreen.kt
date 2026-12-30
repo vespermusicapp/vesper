@@ -45,8 +45,8 @@ import `in`.nishantapps.vesper.playback.ActiveAudioQuality
 import `in`.nishantapps.vesper.ui.components.Cover
 import `in`.nishantapps.vesper.ui.components.GlassActionButton
 import `in`.nishantapps.vesper.ui.components.glass
-import `in`.nishantapps.vesper.ui.home.homeKey
-import `in`.nishantapps.vesper.ui.home.homeSections
+import `in`.nishantapps.vesper.data.home.homeKey
+import `in`.nishantapps.vesper.data.home.homeSections
 import `in`.nishantapps.vesper.ui.player.PlayerLyrics
 import `in`.nishantapps.vesper.ui.components.Ink
 import `in`.nishantapps.vesper.ui.components.Muted

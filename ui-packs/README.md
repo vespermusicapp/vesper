@@ -1,23 +1,24 @@
-# Kotlin pack starter for SDK 2
+# Independent Vesper UI repositories
 
-Start from [Starter.kt](Starter.kt). The source implements ReactivePack and receives an immutable PackState. The host supplies Compose rendering and handles input. Pack code runs in a separate isolated worker. The developer API is included in the vesper-sdk JAR.
+Each pack has its own GitHub repository and a pinned Git submodule. Clone Core
+with --recurse-submodules, or run git submodule update --init --recursive.
 
-## Build from this checkout
+| Pack | Repository | Runtime |
+| --- | --- | --- |
+| Original | https://github.com/vespermusicapp/vesper-original | Standalone APK, SDK-only document archive development target |
+| Material | https://github.com/vespermusicapp/vesper-material | Standalone APK |
+| Orbit | https://github.com/vespermusicapp/vesper-orbit | Reviewed legacy .vesperui |
+| Paper | https://github.com/vespermusicapp/vesper-paper | Reviewed legacy .vesperui |
+| Starter | https://github.com/vespermusicapp/vesper-starter | Legacy .vesperui source and modern SDK starter |
 
-Use JDK 21, Android platform 37.0, Build Tools 36.0.0 and the standard Gradle cache. Set ANDROID_HOME or sdk.dir in local.properties.
+All independent builds depend on the public [Kotlin SDK](https://github.com/vespermusicapp/vesper-sdk),
+not the Core app. Its Maven-local coordinate is
+in.nishantapps.vesper:vesper-sdk:0.4.0-SNAPSHOT; use
+-PvesperSdkCoordinate=com.github.vespermusicapp:vesper-sdk:v0.4.0-alpha.1
+for the JitPack source tag. JitPack's custom domain requires the DNS mapping
+documented in the SDK repository.
 
-~~~sh
-./gradlew :vesper-sdk:assemble :vesper-core:test
-scripts/test-ui-layouts.sh
-scripts/build-ui-packs.sh Starter
-~~~
-
-Copy Starter.kt to another name such as Aurora.kt in ui-packs. Keep the Kotlin entry name vesper.plugin.Entry. Run scripts/build-ui-packs.sh Aurora to generate ui-packs/dist/Aurora.vesperui. Each archive contains one classes.dex. The build script compiles the public API separately so the archive never bundles host classes. A separate JVM project can use compileOnly(files("libs/vesper-sdk.jar")) with the JAR from vesper-sdk/build/libs.
-
-## Rendering rules
-
-Return a single layout root per screen. Keep each required slot exactly once. Use split for responsive arrangements. See [the layout reference](../docs/isolated-ui-lab.md). The host validates the tree and provides native controls. Buffering, playing, readiness and track presence can affect the layout. Treat null activeDownloads as unavailable. Orbit demonstrates opt-in status and Paper uses the older two-flag API.
-
-## Trust and installation
-
-Local compilation does not authorize installation. Only reviewed, digest-pinned archives can load. The starter is a build and validation example. Do not add it to the privileged Original loader. The full media API in [SDK 2](../docs/core-sdk.md) is for trusted host integrations. The worker has no general RPC or direct Compose window access.
+Orbit and Paper's reviewed archives are pinned by exact repo commit and SHA-256.
+Starter is an example, not implicitly trusted for installation. A new archive
+requires explicit review and digest registration. No Core access or arbitrary
+internet permissions are granted to UI pack code.

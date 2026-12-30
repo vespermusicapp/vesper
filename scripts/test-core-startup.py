@@ -28,7 +28,7 @@ def screen(label, click=False):
             continue
         root = ET.fromstring(xml)
         for n in root.iter("node"):
-            if n.get("package") != app or label not in (n.get("text"), n.get("resource-id")):
+            if n.get("package") != app or label not in (n.get("text"), n.get("resource-id"), n.get("content-desc")):
                 continue
             print("Found", label, flush=True)
             if click:
@@ -41,21 +41,24 @@ def screen(label, click=False):
 
 if "package:"+app in shell("pm","list","packages").splitlines():
     raise SystemExit("Requires a clean emulator")
+fixture_path = Path("ui-packs/original/sdk/build/distributions/OriginalSdk.vesperui")
+if not fixture_path.is_file():
+    raise SystemExit("Build OriginalSdk.vesperui and assembleDebug with its SHA-256 before testing")
 apk = "app/build/outputs/apk/debug/app-debug.apk"
 print(adb("install",apk),flush=True)
 start()
 screen("Choose a UI pack", True)
-screen("Original")
+screen("Original SDK")
 # Install an official offline fixture to test activation independently of the network.
 def fixture(data):
     shell("run-as",app,"mkdir","-p","no_backup")
-    adb("shell","-T","run-as",app,"tee","no_backup/pack-Original.vesperui",stdin=data)
-fixture(Path("ui-packs/dist/Original.vesperui").read_bytes())
+    adb("shell","-T","run-as",app,"tee","no_backup/pack-OriginalSdk.vesperui",stdin=data)
+fixture(fixture_path.read_bytes())
 start()
 screen("Use pack", True)
-screen("vesper_nav_HOME")
+screen("Home")
 start()
-screen("vesper_nav_HOME")
+screen("Home")
 fixture(b"invalid")
 start()
 screen("Your last interface could not start. Choose a pack to try again.")

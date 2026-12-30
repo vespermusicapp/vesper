@@ -5,42 +5,50 @@ import java.io.File
 import java.io.InputStream
 import java.net.URL
 import java.security.MessageDigest
-import java.util.zip.ZipInputStream
+import vesper.core.UiArchive
+import vesper.sdk.Capability
 import javax.net.ssl.HttpsURLConnection
 
-private const val REV = "8174a193bdfbd78121cd550684e156810105f91e"
-private const val LIMIT = 512 * 1024
-private const val ORIGINAL_SHA = "1c515a523dae5956b57b97e6d45de94e0d275421f22b49fed004e10d6787b701"
-internal val catalog = (if (`in`.nishantapps.vesper.BuildConfig.DEBUG) mapOf("Original" to ORIGINAL_SHA) else emptyMap()) + mapOf(
+private val packDownloadUrls = mapOf(
+    "Orbit" to "https://raw.githubusercontent.com/vespermusicapp/vesper-orbit/2a7d354ac9037409ba270d25aa4025f1b2df154c/dist/Orbit.vesperui",
+    "Paper" to "https://raw.githubusercontent.com/vespermusicapp/vesper-paper/421f5ae0315d610b02a86be73382d880ff22681c/dist/Paper.vesperui"
+)
+internal const val LOCAL_ORIGINAL_SDK = "OriginalSdk"
+private val localOriginalDigest = `in`.nishantapps.vesper.BuildConfig.ORIGINAL_SDK_SHA256
+    .takeIf { `in`.nishantapps.vesper.BuildConfig.DEBUG && it.matches(Regex("[0-9a-f]{64}")) }
+internal val catalog = (localOriginalDigest?.let { mapOf(LOCAL_ORIGINAL_SDK to it) } ?: emptyMap()) + mapOf(
     "Orbit" to "16e3a327705e0be56801a481a5d658d938bc86c0ec20ba653c7d2ee178aa59a6",
     "Paper" to "731980ecef55b4960dad0c23fa4d17816eac07dcdda1b9fd397f927f75af146c"
 )
 
-private fun InputStream.bounded(): ByteArray {
-    val buffer = ByteArray(LIMIT + 1)
-    var length = 0
-    while (length <= LIMIT) {
-        val count = read(buffer, length, buffer.size - length)
-        if (count < 0) break
-        require(count > 0)
-        length += count
-    }
-    require(length in 1..LIMIT)
-    return buffer.copyOf(length)
-}
+// Only names in BOTH this registry and the digest-pinned catalog may use the new ABI.
+// Populate after a reviewed SDK UI artifact is built and its exact digest is pinned.
+internal val sdkPackGrants: Map<String, Set<Capability>> = localOriginalDigest?.let { digest ->
+    mapOf(digest to setOf(
+        Capability.PLAYER_READ, Capability.PLAYER_CONTROL, Capability.QUEUE_READ, Capability.QUEUE_EDIT,
+        Capability.DISCOVERY_READ, Capability.SEARCH_ONLINE, Capability.LIBRARY_READ, Capability.LIBRARY_EDIT,
+        Capability.DOWNLOAD_READ, Capability.DOWNLOAD_CONTROL, Capability.LYRICS_READ, Capability.VIDEO_READ,
+        Capability.VIDEO_CONTROL, Capability.ACCOUNT_STATUS, Capability.SETTINGS_READ, Capability.SETTINGS_EDIT,
+        Capability.AUDIO_SETTINGS_READ, Capability.AUDIO_SETTINGS_EDIT, Capability.ARTWORK_READ,
+        Capability.HOST_UI, Capability.HOST_ADVANCED_UI, Capability.PACK_STORAGE_READ, Capability.PACK_STORAGE_WRITE
+    ))
+} ?: emptyMap()
+// Registry keys are reviewed SHA-256 digests, never mutable pack names.
+internal val sdkUiPacks: Set<String> = catalog.filter { (name, digest) -> digest in sdkPackGrants }.keys
 
-// Authenticate the whole archive before parsing. No extraction to filesystem paths.
-internal fun verifiedDex(name: String, archive: ByteArray): ByteArray {
-    require(archive.size in 1..LIMIT)
+private fun archiveLimit(name: String) =
+    if (name in sdkUiPacks) UiArchive.ARCHIVE_BYTES else UiArchive.LEGACY_BYTES
+
+// Authenticate the whole archive before interpreting entries. Legacy archives remain dex-only.
+internal fun verifiedPack(name: String, archive: ByteArray): UiArchive.Content {
+    require(archive.size in 1..archiveLimit(name))
     val hash = MessageDigest.getInstance("SHA-256").digest(archive).joinToString("") { "%02x".format(it) }
     require(catalog.getValue(name) == hash)
-    return ZipInputStream(archive.inputStream()).use { zip ->
-        require(zip.nextEntry?.name == "classes.dex")
-        val dex = zip.bounded()
-        require(zip.nextEntry == null)
-        dex
-    }
+    return UiArchive.parse(archive, modern = name in sdkUiPacks)
 }
+internal fun verifiedDex(name: String, archive: ByteArray): ByteArray = verifiedPack(name, archive).dex
+
+internal fun readSdkArchive(input: InputStream): ByteArray = UiArchive.read(input, UiArchive.ARCHIVE_BYTES)
 
 internal fun packFile(context: Context, name: String): File {
     require(name in catalog)
@@ -48,27 +56,32 @@ internal fun packFile(context: Context, name: String): File {
 }
 
 internal fun readPack(context: Context, name: String): ByteArray =
-    packFile(context, name).inputStream().use { it.bounded() }.also { verifiedDex(name, it) }
+    packFile(context, name).inputStream().use { UiArchive.read(it, archiveLimit(name)) }.also { verifiedDex(name, it) }
 
 internal fun importPack(context: Context, uri: android.net.Uri): String {
     require(uri.scheme == "content")
-    val bytes = requireNotNull(context.contentResolver.openInputStream(uri)).use { it.bounded() }
+    val bytes = requireNotNull(context.contentResolver.openInputStream(uri)).use { UiArchive.read(it, UiArchive.ARCHIVE_BYTES) }
     val name = catalog.keys.firstOrNull { runCatching { verifiedDex(it, bytes) }.isSuccess }
     return requireNotNull(name).also { install(context, it, bytes) }
 }
 
 internal fun loadPack(context: Context, name: String, allowDownload: Boolean): ByteArray {
     require(name in catalog)
-    if (!allowDownload) return readPack(context, name)
-    runCatching { readPack(context, name) }.getOrNull()?.let { return it }
-    val url = "https://raw.githubusercontent.com/vespermusicapp/vesper/$REV/ui-packs/dist/$name.vesperui"
+    if (!allowDownload || name == LOCAL_ORIGINAL_SDK) {
+        return readPack(context, name).also { android.util.Log.i("VesperPacks", "Cache hit: $name") }
+    }
+    runCatching { readPack(context, name) }.getOrNull()?.let {
+        android.util.Log.i("VesperPacks", "Cache hit: $name")
+        return it
+    }
+    val url = packDownloadUrls.getValue(name)
     val connection = URL(url).openConnection() as HttpsURLConnection
     val bytes = try {
         connection.instanceFollowRedirects = false
         connection.connectTimeout = 10000
         connection.readTimeout = 10000
         check(connection.responseCode == 200)
-        connection.inputStream.use { it.bounded() }
+        connection.inputStream.use { UiArchive.read(it, archiveLimit(name)) }
     } finally {
         connection.disconnect()
     }
@@ -81,28 +94,9 @@ private fun install(context: Context, name: String, bytes: ByteArray) {
     val target = packFile(context, name)
     val temp = File.createTempFile("pack-", ".tmp", context.noBackupFilesDir)
     try {
-        temp.writeBytes(bytes)
+        temp.outputStream().use { it.write(bytes); it.fd.sync() }
         check(temp.renameTo(target))
     } finally {
         temp.delete()
     }
-}
-
-// This single reviewed build is part of the debug app's trusted computing base.
-// Never use a user-supplied digest or the generic worker catalog to authorize host code.
-internal fun originalContent(
-    archive: ByteArray,
-    room: `in`.nishantapps.vesper.core.state.RoomModel,
-    updates: `in`.nishantapps.vesper.data.updates.UpdateController
-): @androidx.compose.runtime.Composable () -> Unit {
-    check(`in`.nishantapps.vesper.BuildConfig.DEBUG && catalog["Original"] == ORIGINAL_SHA)
-    val dex = verifiedDex("Original", archive)
-    val loader = dalvik.system.InMemoryDexClassLoader(java.nio.ByteBuffer.wrap(dex), room.javaClass.classLoader)
-    val entry = loader.loadClass("in.nishantapps.vesper.OriginalKt")
-    check(entry.classLoader === loader)
-    val factory = entry.getDeclaredMethod("createOriginal",
-        `in`.nishantapps.vesper.core.state.RoomModel::class.java,
-        `in`.nishantapps.vesper.data.updates.UpdateController::class.java)
-    @Suppress("UNCHECKED_CAST")
-    return factory.invoke(null, room, updates) as (@androidx.compose.runtime.Composable () -> Unit)
 }

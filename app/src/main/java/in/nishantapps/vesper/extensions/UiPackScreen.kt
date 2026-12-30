@@ -52,11 +52,11 @@ import `in`.nishantapps.vesper.ui.components.rememberHapticSliderChange
 import `in`.nishantapps.vesper.ui.components.Cover
 import `in`.nishantapps.vesper.ui.components.RecordIcons
 import `in`.nishantapps.vesper.core.model.SongMenuTarget
-import `in`.nishantapps.vesper.ui.home.homeKey
+import `in`.nishantapps.vesper.data.home.homeKey
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
-import `in`.nishantapps.vesper.ui.home.homeSections
+import `in`.nishantapps.vesper.data.home.homeSections
 
 internal fun Screen.uiRoute(): UiRoute? = when (this) {
     Screen.HOME -> UiRoute.HOME
