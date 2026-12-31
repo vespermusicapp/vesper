@@ -11,16 +11,16 @@ import vesper.core.SdkEndpoint
 import vesper.sdk.*
 
 internal const val SDK_INSTALL = 20
-internal const val SDK_CALL = StandaloneUiProtocol.CALL
-internal const val SDK_WATCH = StandaloneUiProtocol.WATCH
-internal const val SDK_CANCEL = StandaloneUiProtocol.CANCEL
-internal const val SDK_REPLY = StandaloneUiProtocol.REPLY
-internal const val SDK_END = StandaloneUiProtocol.END
-internal const val SDK_ACK = StandaloneUiProtocol.ACK
+internal const val SDK_CALL = 21
+internal const val SDK_WATCH = 22
+internal const val SDK_CANCEL = 23
+internal const val SDK_REPLY = 24
+internal const val SDK_END = 25
+internal const val SDK_ACK = 26
 internal const val SDK_DOCUMENT = 27
 internal const val SDK_DOCUMENT_ACK = 28
 internal const val SDK_EVENT = 29
-internal const val SDK_CLOSE = StandaloneUiProtocol.CLOSE
+internal const val SDK_CLOSE = 30
 internal const val SDK_ENVIRONMENT = 31
 internal const val SDK_HOST_EVENT = 32
 

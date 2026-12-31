@@ -41,14 +41,14 @@ def screen(label, click=False):
 
 if "package:"+app in shell("pm","list","packages").splitlines():
     raise SystemExit("Requires a clean emulator")
-fixture_path = Path("ui-packs/original/sdk/build/distributions/OriginalSdk.vesperui")
+fixture_path = Path("ui-packs/original/sdk/build/distributions/Original.vesperui")
 if not fixture_path.is_file():
-    raise SystemExit("Build OriginalSdk.vesperui and assembleDebug with its SHA-256 before testing")
+    raise SystemExit("Build Original.vesperui and assembleDebug with its SHA-256 before testing")
 apk = "app/build/outputs/apk/debug/app-debug.apk"
 print(adb("install",apk),flush=True)
 start()
 screen("Choose a UI pack", True)
-screen("Original SDK")
+screen("Original")
 # Install an official offline fixture to test activation independently of the network.
 def fixture(data):
     shell("run-as",app,"mkdir","-p","no_backup")

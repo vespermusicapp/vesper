@@ -43,6 +43,13 @@ object UiValidation {
                 s.scroll && n.kind !in setOf(UiKind.COLUMN, UiKind.ROW) ||
                 s.blurDp !in 0f..4f || s.blurDp != 0f && n.kind != UiKind.TEXT) return false
             if (s.blurDp > 0f && ++blurredText > 40) return false
+            if (s.motion == UiMotion.FOLLOW_SELECTION && n.kind != UiKind.LAZY_COLUMN) return false
+            if (s.motion == UiMotion.PLAYBACK && (n.kind !in setOf(UiKind.VINYL, UiKind.SLIDER) ||
+                n.min != 0f || n.max != 1f)) return false
+            if (s.motion == UiMotion.TAB_LENS && (n.kind != UiKind.ROW || n.children.size !in 2..6 ||
+                s.widthDp == null || s.heightDp == null || s.scroll)) return false
+            if (s.wavyTrack && n.kind != UiKind.SLIDER) return false
+            if (s.shape == UiShape.SCALLOPED && n.kind !in setOf(UiKind.ARTWORK, UiKind.IMAGE, UiKind.BOX)) return false
             if (n.text?.length?.let { it > 8192 } == true || n.description?.length?.let { it > 512 } == true) return false
             characters += (n.text?.length ?: 0) + (n.description?.length ?: 0)
             if (characters > 96_000) return false

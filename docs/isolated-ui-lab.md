@@ -1,21 +1,17 @@
-# Vesper Core and standalone UI packs
+# Vesper Core and isolated UI packs
 
 Build with JDK 21 and ./gradlew :app:assembleDebug. This experimental branch uses the regular Vesper application ID. Use a disposable emulator to avoid replacing a daily installation.
 
-On first launch choose Orbit, Paper, or Original SDK (when its debug digest is pinned). Download a pack or import its matching official .vesperui archive. No music interface is selected or packaged by default. Core remembers a successful choice and loads it from private storage offline. A missing, damaged or failed pack returns to the chooser. Use UI packs from Home or Library to change or remove an interface.
+On first launch choose Orbit, Paper, Original or Material (when their debug digests are pinned). Download a pack or import its matching official .vesperui archive. No music interface is selected or packaged by default. Core remembers a successful choice and loads it from private storage offline. A missing, damaged or failed pack returns to the chooser. Use UI packs from Home or Library to change or remove an interface.
 
-## Original (independent SDK extension)
+## Original and Material (independent SDK extensions)
 
-The current Original interface is the separately built SDK v4 pack in the [vesper-original](https://github.com/vespermusicapp/vesper-original) submodule, at `ui-packs/original/sdk`. It uses only the public SDK and is rendered by Core. The old privileged loader has been removed. The historical source and archive remain in the submodule for reference; they require an older host and cannot load in this Core.
-
-For development, initialize the submodule and run:
-
-```sh
-git submodule update --init ui-packs/original
-bash scripts/install-original-sdk-debug.sh --offline
-```
-
-The script publishes the SDK locally, builds the independent archive, pins its full SHA-256 in the debug Core APK, installs without clearing user data, and copies the verified archive to private persistent storage. Select Original SDK once. A normal restart reads the verified cache instead of downloading the interface. Updating the pack requires rebuilding the Core digest pin. Release authorization is not enabled by this local development workflow.
+Both UI repositories build .vesperui archives with modern UI ABI 5. Build just
+the archives with scripts/build-ui-packs.sh Original Material; or use
+scripts/prepare-ui-pack-debug.sh --offline to prepare one matching Core debug APK
+and both archives without installation. Import verified archives in the Core
+picker once; normal restarts read the persistent cache. See modular-ui.md.
+Release authorization and download URLs require reviewed immutable digests.
 
 ## Isolated packs (Orbit and Paper)
 

@@ -24,6 +24,13 @@ import kotlinx.coroutines.*
 import vesper.sdk.Capability
 import vesper.sdk.HostSurface
 import vesper.sdk.ui.*
+import vesper.sdk.render.PackVisualAssets
+import vesper.sdk.render.SdkDocumentScreen
+import vesper.sdk.render.ArtworkInputs
+import `in`.nishantapps.vesper.playback.AudioPulse
+import `in`.nishantapps.vesper.playback.playbackScope
+import `in`.nishantapps.vesper.ui.theme.appTypography
+import `in`.nishantapps.vesper.data.fonts.GoogleFontStore
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
@@ -40,7 +47,8 @@ private data class Request(val name: String, val download: Boolean)
 internal fun CoreEntry(room: RoomModel, updates: `in`.nishantapps.vesper.data.updates.UpdateController, pickPack: Boolean, picked: () -> Unit, openPlayer: Boolean, consumed: () -> Unit, packFullscreenChanged: (Boolean) -> Unit = {}) {
     val context = LocalContext.current.applicationContext
     val prefs = remember { context.getSharedPreferences("vesper-packs", Context.MODE_PRIVATE) }
-    val initial = remember { prefs.getString("active", null)?.takeIf { it != LOCAL_ORIGINAL_SDK && catalog.containsKey(it) } }
+    val initial = remember { prefs.getString("active", null)?.takeIf { catalog.containsKey(it) } }
+    LaunchedEffect(Unit) { prefs.edit().remove("standalone-original").remove("standalone-ui-package").apply() }
     val interrupted = remember { prefs.contains("starting") }
     var stage by remember { mutableStateOf(when {
         !prefs.getBoolean("introduced", false) -> Stage.WELCOME
@@ -58,7 +66,7 @@ internal fun CoreEntry(room: RoomModel, updates: `in`.nishantapps.vesper.data.up
     val left = dpInset(safeInsets.getLeft(density, direction))
     val right = dpInset(safeInsets.getRight(density, direction))
     val environment = UiEnvironment(configuration.screenWidthDp.coerceIn(1, 2048),
-        configuration.screenHeightDp.coerceIn(1, 2048), true,
+        configuration.screenHeightDp.coerceIn(1, 2048), isSystemInDarkTheme(),
         configuration.locales[0].toLanguageTag(), !ValueAnimator.areAnimatorsEnabled(),
         UiInsets(if (direction == LayoutDirection.Ltr) left else right,
             dpInset(safeInsets.getTop(density)), if (direction == LayoutDirection.Ltr) right else left,
@@ -293,28 +301,26 @@ internal fun CoreEntry(room: RoomModel, updates: `in`.nishantapps.vesper.data.up
                                     refresh++
                                 } else error = R.string.pack_remove_error
                             },
-                            openStandalone = { packageName ->
-                                if (launchStandaloneUi(context, packageName, rememberSelection = true)) {
-                                    reset(0)
-                                    true
-                                } else false
-                            },
                             local = { picker.launch(arrayOf("*/*")) },
                             account = { accountOrigin = Stage.PICK; stage = Stage.ACCOUNT })
                     }
                     Stage.ACTIVE -> if (document != null && connection != null) {
                         val worker = checkNotNull(connection)
                         val activeDocument = checkNotNull(document)
-                        SdkVisualEffects(room, activeDocument, environment.reducedMotion) { backdrop, refraction ->
-                            SdkDocumentScreen(activeDocument, worker.sdk, worker.assets, environment.reducedMotion,
-                                renderVideo = { node, modifier -> SdkVideoView(room, node, modifier) },
-                                renderVinyl = { node, modifier, change ->
-                                    SdkVinylView(room, node, modifier, environment.reducedMotion, change)
-                                }, backdrop = backdrop, refraction = refraction, send = worker::event, openPicker = {
-                                    requestedNative = null
-                                    refresh++
-                                    stage = Stage.PICK
-                                })
+                        val inputs = remember(worker, room.youtubeAccountRevision) {
+                            ArtworkInputs(playbackScope(context), { playbackScope(context) },
+                                { maxOf(AudioPulse.beat, AudioPulse.bass * .35f) })
+                        }
+                        val font by GoogleFontStore.active.collectAsState()
+                        LaunchedEffect(context) { GoogleFontStore.initialize(context) }
+                        MaterialTheme(typography = remember(font) { appTypography(font?.family) }) {
+                        SdkDocumentScreen(activeDocument, worker.sdk, worker.assets, inputs, environment.reducedMotion,
+                            renderVideo = { node, modifier -> SdkVideoView(room, node, modifier) },
+                            send = worker::event, openPicker = {
+                                requestedNative = null
+                                refresh++
+                                stage = Stage.PICK
+                            })
                         }
                         LaunchedEffect(openPlayer, worker) { if (openPlayer) { worker.openPlayer(); consumed() } }
                     } else if (available != null) packState.SaveableStateProvider(available.name) {
@@ -380,7 +386,7 @@ private fun Welcome(next: () -> Unit) {
 
 @Composable
 private fun PackPicker(active: String?, error: Int, refresh: Int, importing: Boolean,
-    changeGrant: (String, Boolean) -> Unit, choose: (String) -> Unit, remove: (String) -> Unit, openStandalone: (String) -> Boolean, local: () -> Unit, account: () -> Unit) {
+    changeGrant: (String, Boolean) -> Unit, choose: (String) -> Unit, remove: (String) -> Unit, local: () -> Unit, account: () -> Unit) {
     val context = LocalContext.current.applicationContext
     var confirm by rememberSaveable { mutableStateOf<String?>(null) }
     var installed by remember(refresh) { mutableStateOf(emptySet<String>()) }
@@ -395,34 +401,10 @@ private fun PackPicker(active: String?, error: Int, refresh: Int, importing: Boo
         Text(stringResource(R.string.pack_hint))
         if (error != 0) Text(stringResource(error), color = MaterialTheme.colorScheme.error)
         if (importing) LinearProgressIndicator(Modifier.fillMaxWidth())
-        var standaloneError by remember { mutableStateOf(false) }
-        Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp), color = Color(0xFFFFCCB4).copy(alpha = .10f)) {
-            Column(Modifier.padding(18.dp)) {
-                Text(stringResource(R.string.pack_standalone_original), color = Color(0xFFFFCCB4),
-                    fontSize = 23.sp, fontWeight = FontWeight.SemiBold)
-                Text(stringResource(R.string.pack_standalone_original_detail), Modifier.padding(vertical = 8.dp))
-                if (standaloneError) Text(stringResource(R.string.pack_standalone_original_missing), color = MaterialTheme.colorScheme.error)
-                Button(onClick = { standaloneError = !openStandalone(vesper.sdk.StandaloneUiProtocol.ORIGINAL_PACKAGE) }, enabled = !importing) {
-                    Text(stringResource(R.string.pack_standalone_original_open))
-                }
-            }
-        }
-        var materialError by remember { mutableStateOf(false) }
-        Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp), color = Color(0xFFFFBE9C).copy(alpha = .12f)) {
-            Column(Modifier.padding(18.dp)) {
-                Text(stringResource(R.string.pack_standalone_material), color = Color(0xFFFFBE9C),
-                    fontSize = 23.sp, fontWeight = FontWeight.SemiBold)
-                Text(stringResource(R.string.pack_standalone_material_detail), Modifier.padding(vertical = 8.dp))
-                if (materialError) Text(stringResource(R.string.pack_standalone_material_missing), color = MaterialTheme.colorScheme.error)
-                Button(onClick = { materialError = !openStandalone(vesper.sdk.StandaloneUiProtocol.MATERIAL_PACKAGE) }, enabled = !importing) {
-                    Text(stringResource(R.string.pack_standalone_material_open))
-                }
-            }
-        }
-        // The old document archive is a development fallback, not the standalone Original UI.
-        catalog.keys.filterNot { it == LOCAL_ORIGINAL_SDK }.forEach { name ->
+        (localSdkNames + catalog.keys).forEach { name ->
             val (description, color) = when (name) {
                 LOCAL_ORIGINAL_SDK -> R.string.pack_original_sdk to Color(0xFFFFCCB4)
+                LOCAL_MATERIAL_SDK -> R.string.pack_material_sdk to Color(0xFFFFBE9C)
                 "Orbit" -> R.string.pack_orbit to Color(0xFFC5B9FF)
                 else -> R.string.pack_paper to Color(0xFFFFF5E7)
             }
@@ -430,6 +412,7 @@ private fun PackPicker(active: String?, error: Int, refresh: Int, importing: Boo
                 Column(Modifier.padding(18.dp)) {
                     Text(if (name == LOCAL_ORIGINAL_SDK) stringResource(R.string.pack_original_sdk_name) else name, color = color, fontSize = 23.sp, fontWeight = FontWeight.SemiBold)
                     Text(stringResource(description), Modifier.padding(vertical = 8.dp), fontSize = 14.sp)
+                    if (name !in catalog) Text(stringResource(R.string.pack_sdk_unavailable_detail), fontSize = 12.sp)
                     if (name == "Orbit") {
                         val enabled = remember(refresh) {
                             context.getSharedPreferences("vesper-packs", Context.MODE_PRIVATE)
@@ -441,11 +424,12 @@ private fun PackPicker(active: String?, error: Int, refresh: Int, importing: Boo
                         }
                     }
                     Row {
-                        Button({ if (name == LOCAL_ORIGINAL_SDK && name !in installed) local() else choose(name) }, enabled = !importing) {
+                        Button({ if (name in localSdkNames && name !in installed) local() else choose(name) }, enabled = !importing && name in catalog) {
                             Text(stringResource(when {
                                 name == active -> R.string.pack_resume
                                 name in installed -> R.string.pack_use
-                                name == LOCAL_ORIGINAL_SDK -> R.string.pack_import
+                                name !in catalog -> R.string.pack_sdk_unavailable
+                                name in localSdkNames -> R.string.pack_import
                                 else -> R.string.pack_download
                             }))
                         }

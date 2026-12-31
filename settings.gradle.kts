@@ -27,4 +27,5 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "Vesper"
-include(":app", ":vesper-sdk")
+include(":app", ":vesper-sdk", ":vesper-renderer")
+project(":vesper-renderer").projectDir = file("vesper-sdk/renderer")

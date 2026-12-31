@@ -163,7 +163,8 @@ private class WorkerUiRuntime(
                             host.send(sdkMessage(SDK_DOCUMENT, ++sequence, payload = bytes))
                             check(withTimeoutOrNull(10_000) { nextAck.await() } != null) { "Document acknowledgment timed out" }
                             ack = null
-                            delay(100)
+                            // The host enforces a 50 ms minimum between accepted documents.
+                            delay(52)
                         }
                     }
                     launch {

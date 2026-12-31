@@ -32,11 +32,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private val room get() = (application as VesperApplication).playbackRoom
-    private var redirectedToOriginal = false
     private val mcpLibraryTools by lazy { `in`.nishantapps.vesper.integration.mcp.McpLibraryTools(room) }
 
     override fun onDestroy() {
-        if (redirectedToOriginal) { super.onDestroy(); return }
         if(BuildConfig.DISCORD_PRESENCE_AVAILABLE) `in`.nishantapps.vesper.integration.discord.DiscordNative.detach(this)
         if (room.mcp.libraryTools === mcpLibraryTools) room.mcp.libraryTools = null
         super.onDestroy()
@@ -72,14 +70,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         setTheme(R.style.Theme_Vesper)
         super.onCreate(savedInstanceState)
-        // Only normal launcher startup redirects. Account, permission and pack-selection intents
-        // still open the trusted Core setup activity when explicitly requested.
-        if (intent?.action == Intent.ACTION_MAIN && intent?.data == null &&
-            `in`.nishantapps.vesper.sandbox.launchSelectedStandaloneUi(this)) {
-            redirectedToOriginal = true
-            finish()
-            return
-        }
         if(BuildConfig.DISCORD_PRESENCE_AVAILABLE) `in`.nishantapps.vesper.integration.discord.DiscordNative.attach(this)
         StartupTiming.mark("activity_create")
         enableEdgeToEdge()
@@ -129,7 +119,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        if (redirectedToOriginal) return
         FeedbackPrompt(this).session()
         (application as VesperApplication).setCoreUiVisible(true)
         room.mcp.libraryTools = mcpLibraryTools
@@ -137,7 +126,6 @@ class MainActivity : ComponentActivity() {
     }
     override fun onResume() {
         super.onResume()
-        if (redirectedToOriginal) return
         room.mcp.setUiVisible(true)
         mcpStartupJob = lifecycleScope.launch { room.mcp.reconnectOnStartup() }
         room.refreshDeviceMusicAccess()
@@ -145,7 +133,6 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
-        if (redirectedToOriginal) { super.onPause(); return }
         mcpStartupJob?.cancel()
         room.mcp.setUiVisible(false)
         AudioPulse.visualsVisible=false
@@ -153,7 +140,6 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        if (redirectedToOriginal) { super.onStop(); return }
         renewalJob?.cancel();renewalJob=null
         // Rotation recreates the screen but keeps the video.
         (application as VesperApplication).setCoreUiVisible(false)

@@ -8,10 +8,18 @@ plugins {
 // Keep the experimental Google Cast SDK out of every ordinary and release build.
 val googleCastExperimental = providers.gradleProperty("vesperGoogleCastExperimental").orNull == "true"
 // Local development only: pin the separately built SDK pack by its whole-archive digest.
+val localMaterialSdkDigest = providers.gradleProperty("vesperMaterialSdkSha256").orNull.orEmpty()
+require(localMaterialSdkDigest.isEmpty() || localMaterialSdkDigest.matches(Regex("[0-9a-f]{64}"))) {
+    "vesperMaterialSdkSha256 must be a lowercase SHA-256 digest"
+}
 val localOriginalSdkDigest = providers.gradleProperty("vesperOriginalSdkSha256").orNull.orEmpty()
 require(localOriginalSdkDigest.isEmpty() || localOriginalSdkDigest.matches(Regex("[0-9a-f]{64}"))) {
     "vesperOriginalSdkSha256 must be a lowercase SHA-256 digest"
 }
+require(localOriginalSdkDigest.isEmpty() || localOriginalSdkDigest != localMaterialSdkDigest) {
+    "Original and Material must have different archive digests"
+}
+
 val extensionsEnabled = providers.gradleProperty("vesperExtensions").orNull == "true"
 val sdkHomeDirectory = if (extensionsEnabled) providers.gradleProperty("vesperSdkHomeDir").orNull else null
 // Proprietary SDK is deliberately absent from ordinary builds and all releases.
@@ -76,6 +84,7 @@ android {
         buildConfigField("boolean", "VESPER_EXTENSIONS_ENABLED", "false")
         buildConfigField("boolean", "VESPER_SDK_HOME", "false")
         buildConfigField("String", "ORIGINAL_SDK_SHA256", "\"\"")
+        buildConfigField("String", "MATERIAL_SDK_SHA256", "\"\"")
         buildConfigField("boolean", "DISCORD_PRESENCE_AVAILABLE", discordEnabled.toString())
         buildConfigField("String", "DISCORD_APPLICATION_ID", "\"${discordAppId.orEmpty()}\"")
         if (discordEnabled) {
@@ -87,6 +96,7 @@ android {
     buildTypes {
         debug {
             buildConfigField("String", "ORIGINAL_SDK_SHA256", "\"$localOriginalSdkDigest\"")
+            buildConfigField("String", "MATERIAL_SDK_SHA256", "\"$localMaterialSdkDigest\"")
             buildConfigField("boolean", "VESPER_EXTENSIONS_ENABLED", extensionsEnabled.toString())
             buildConfigField("boolean", "VESPER_SDK_HOME", (sdkHomeDirectory != null).toString())
             // Explicit test-only install: never replace the ordinary app.
@@ -135,6 +145,7 @@ androidComponents.beforeVariants(androidComponents.selector().withBuildType("rel
 dependencies {
     // The host implementation now lives directly in app; SDK remains a public module.
     implementation(project(":vesper-sdk"))
+    implementation(project(":vesper-renderer"))
     if (discordEnabled) {
         implementation(files(requireNotNull(discordAar)))
         implementation("androidx.browser:browser:1.8.0")

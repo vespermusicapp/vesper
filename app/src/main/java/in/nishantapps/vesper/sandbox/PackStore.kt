@@ -14,27 +14,33 @@ private val packDownloadUrls = mapOf(
     "Paper" to "https://raw.githubusercontent.com/vespermusicapp/vesper-paper/421f5ae0315d610b02a86be73382d880ff22681c/dist/Paper.vesperui"
 )
 internal const val LOCAL_ORIGINAL_SDK = "OriginalSdk"
+internal const val LOCAL_MATERIAL_SDK = "Material"
+internal val localSdkNames = setOf(LOCAL_ORIGINAL_SDK, LOCAL_MATERIAL_SDK)
 private val localOriginalDigest = `in`.nishantapps.vesper.BuildConfig.ORIGINAL_SDK_SHA256
     .takeIf { `in`.nishantapps.vesper.BuildConfig.DEBUG && it.matches(Regex("[0-9a-f]{64}")) }
-internal val catalog = (localOriginalDigest?.let { mapOf(LOCAL_ORIGINAL_SDK to it) } ?: emptyMap()) + mapOf(
+private val localMaterialDigest = `in`.nishantapps.vesper.BuildConfig.MATERIAL_SDK_SHA256
+    .takeIf { `in`.nishantapps.vesper.BuildConfig.DEBUG && it.matches(Regex("[0-9a-f]{64}")) }
+private val localDigests = mapOf(LOCAL_ORIGINAL_SDK to localOriginalDigest, LOCAL_MATERIAL_SDK to localMaterialDigest)
+    .mapNotNull { (name, digest) -> digest?.let { name to it } }.toMap()
+internal val catalog = localDigests + mapOf(
     "Orbit" to "16e3a327705e0be56801a481a5d658d938bc86c0ec20ba653c7d2ee178aa59a6",
     "Paper" to "731980ecef55b4960dad0c23fa4d17816eac07dcdda1b9fd397f927f75af146c"
 )
 
 // Only names in BOTH this registry and the digest-pinned catalog may use the new ABI.
 // Populate after a reviewed SDK UI artifact is built and its exact digest is pinned.
-internal val sdkPackGrants: Map<String, Set<Capability>> = localOriginalDigest?.let { digest ->
-    mapOf(digest to setOf(
+internal val sdkPackGrants: Map<String, Set<Capability>> = localDigests.values.associateWith {
+    setOf(
         Capability.PLAYER_READ, Capability.PLAYER_CONTROL, Capability.QUEUE_READ, Capability.QUEUE_EDIT,
         Capability.DISCOVERY_READ, Capability.SEARCH_ONLINE, Capability.LIBRARY_READ, Capability.LIBRARY_EDIT,
         Capability.DOWNLOAD_READ, Capability.DOWNLOAD_CONTROL, Capability.LYRICS_READ, Capability.VIDEO_READ,
         Capability.VIDEO_CONTROL, Capability.ACCOUNT_STATUS, Capability.SETTINGS_READ, Capability.SETTINGS_EDIT,
         Capability.AUDIO_SETTINGS_READ, Capability.AUDIO_SETTINGS_EDIT, Capability.ARTWORK_READ,
         Capability.HOST_UI, Capability.HOST_ADVANCED_UI, Capability.PACK_STORAGE_READ, Capability.PACK_STORAGE_WRITE
-    ))
-} ?: emptyMap()
+    )
+}
 // Registry keys are reviewed SHA-256 digests, never mutable pack names.
-internal val sdkUiPacks: Set<String> = catalog.filter { (name, digest) -> digest in sdkPackGrants }.keys
+internal val sdkUiPacks: Set<String> = localDigests.keys.filter { name -> catalog.getValue(name) in sdkPackGrants }.toSet()
 
 private fun archiveLimit(name: String) =
     if (name in sdkUiPacks) UiArchive.ARCHIVE_BYTES else UiArchive.LEGACY_BYTES
@@ -61,13 +67,13 @@ internal fun readPack(context: Context, name: String): ByteArray =
 internal fun importPack(context: Context, uri: android.net.Uri): String {
     require(uri.scheme == "content")
     val bytes = requireNotNull(context.contentResolver.openInputStream(uri)).use { UiArchive.read(it, UiArchive.ARCHIVE_BYTES) }
-    val name = catalog.keys.firstOrNull { runCatching { verifiedDex(it, bytes) }.isSuccess }
+    val name = catalog.keys.filter { runCatching { verifiedDex(it, bytes) }.isSuccess }.singleOrNull()
     return requireNotNull(name).also { install(context, it, bytes) }
 }
 
 internal fun loadPack(context: Context, name: String, allowDownload: Boolean): ByteArray {
     require(name in catalog)
-    if (!allowDownload || name == LOCAL_ORIGINAL_SDK) {
+    if (!allowDownload || name in localSdkNames) {
         return readPack(context, name).also { android.util.Log.i("VesperPacks", "Cache hit: $name") }
     }
     runCatching { readPack(context, name) }.getOrNull()?.let {

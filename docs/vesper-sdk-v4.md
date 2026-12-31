@@ -71,7 +71,7 @@ by a pack receiving credentials or a raw platform object.
 - Catalog, artwork, playlist, downloads, lyrics and video status: implemented in source.
 - Host surface callback and SDK-side proxy: implemented in source.
 - Tests for grants, validation, session closure, dispatcher and UI validation: available via :app:testDebugUnitTest --tests 'vesper.core.*'.
-- UI ABI 4: layouts, lazy lists/grids, text, artwork, bundled image/font assets, 32 built-in icons and custom SVG icons with tinting and bounded
+- UI ABI 5 (modern document UI): layouts, lazy lists/grids, text, artwork, bundled image/font assets, 32 built-in icons and custom SVG icons with tinting and bounded
   native icon motion, bounded canvas primitives, inputs, buttons, sliders, checkboxes, separators, native sheets
   and dialogs, glass tint, gradients, transforms, bounded entry/target animation, gestures,
   drag-to-reorder visible items, refresh, focus, environment changes, and immersive content.
@@ -80,15 +80,15 @@ by a pack receiving credentials or a raw platform object.
 - Wire v4 / Messenger transport: codecs for all 17 calls and 23 watches, typed replies,
   environments, documents and events; host-side dispatch and worker-side proxy are wired
   into the existing isolated service. No generic object deserialization.
-- The new ABI uses a separate explicit digest-pinned registry (`sdkUiPacks`). The debug Original SDK pack can be pinned locally using the build helper. Legacy Orbit/Paper continue on their isolated player-pack protocol.
+- The new ABI uses a separate explicit digest-pinned registry (`sdkUiPacks`). The debug Original and Material packs can be pinned locally using the build helper. Legacy Orbit/Paper continue on their isolated player-pack protocol.
   The independent `ui-packs/starter/sdk` example is source-only; no pack binary/digest exists.
 - The independent Original SDK source port now lives in the Original repository submodule,
   at ui-packs/original/sdk on its local feature/sdk-ui-port branch. It implements the main
   navigation, discovery, search, library, collection, player, queue, timed lyrics, download
   management and playback settings using only SDK APIs. See its README for the exact
-  coverage and unmigrated features. Build and install the development archive with scripts/install-original-sdk-debug.sh. Release review and distribution remain separate.
+  coverage and unmigrated features. Build and install the development archive with scripts/prepare-ui-pack-debug.sh. Release review and distribution remain separate.
   Full visual and feature parity still requires remaining screen/API work and device verification.
-  ABI 4 adds host-owned glass refraction for detached navigation/mini-player on supported devices; reorder is visible-items
+  ABI 5 uses SDK-rendered glass refraction for detached navigation/mini-player on supported devices; reorder is visible-items
   only, and the canvas supports lines, rectangles and ovals, not arbitrary paths or shader code.
   System/notification navigation uses the host event; extensions own screen keys and state.
   Pack storage is an opt-in, digest-scoped preference store, not filesystem or credentials access.
@@ -249,3 +249,5 @@ all custom home widget kinds and all setting-specific animation nuances remain s
 All changes remain uncompiled, untested on devices, and no new pack digest is approved.
 
 The old privileged Original loader and duplicated legacy screens have been removed from the Android host. Engine settings are accessible through the advanced CORE_PREFERENCES host surface. See [modular UI architecture](modular-ui.md).
+
+UI ABI 5 adds palette roles and modes, scalloped clipping and wavy seek tracks. The Android renderer is now SDK-owned; the wire transport remains v4. See modular-ui.md. Rebuild modern packs with the current SDK.

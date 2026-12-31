@@ -1475,14 +1475,9 @@
     <string name="pack_native_playlist_none">Create a playlist in your library first.</string>
     <string name="pack_native_equalizer">Advanced equalizer</string>
     <string name="pack_native_core_preferences">Cache &amp; haptics</string>
-    <string name="pack_original_sdk_name">Original SDK</string>
+    <string name="pack_original_sdk_name">Original</string>
+    <string name="pack_material_sdk">Material You interface with artwork-driven colors, expressive shapes and playback controls.</string>
+    <string name="pack_sdk_unavailable">Not available yet</string>
+    <string name="pack_sdk_unavailable_detail">This archive must be built and its digest registered before it can be imported.</string>
     <string name="pack_original_sdk">The original Vesper interface, running through the isolated SDK. Import once and launch from local storage.</string>
-    <string name="pack_standalone_original">Vesper Original</string>
-    <string name="pack_standalone_original_detail">Independent Android UI. Uses the Vesper SDK for music and library access.</string>
-    <string name="pack_standalone_original_open">Open Original</string>
-    <string name="pack_standalone_original_missing">Install the compatible Vesper Original APK first.</string>
-    <string name="pack_standalone_material">Vesper Material</string>
-    <string name="pack_standalone_material_detail">Independent Material interface with artwork-driven colors and expressive playback controls.</string>
-    <string name="pack_standalone_material_missing">Install the compatible Vesper Material APK first.</string>
-    <string name="pack_standalone_material_open">Open Material</string>
 </resources>

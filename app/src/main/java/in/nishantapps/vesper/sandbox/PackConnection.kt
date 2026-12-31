@@ -6,6 +6,8 @@ import vesper.pack.Layout
 import vesper.pack.PackState
 import vesper.sdk.*
 import vesper.sdk.ui.*
+import vesper.sdk.render.PackVisualAssets
+import vesper.sdk.render.SdkRendererProfile
 import vesper.core.SdkEndpoint
 import vesper.core.UiValidation
 import kotlinx.coroutines.*
