@@ -107,7 +107,7 @@ internal fun DiscordRichPresenceSection(m:RoomModel) {
             if(online || status in 1..3 || enabled || saved) {
                 Text(stringResource(R.string.ui_connected_services),Modifier.padding(horizontal=10.dp),color=Ink,fontSize=16.sp,fontWeight=FontWeight.Medium)
                 if(online && status in listOf(0,4)) {
-                    GlassActionButton(onClick={
+                    HostButton(onClick={
                         prefs.edit().putBoolean(key,false).apply()
                         discord.connect()
                     },modifier=Modifier.fillMaxWidth()) { Text(stringResource(R.string.ui_discord_connect)) }
@@ -151,7 +151,7 @@ private fun DiscordToggle(title:String,description:String,checked:Boolean,onChan
             Text(title,color=Ink,fontSize=15.sp)
             Text(description,color=Muted,fontSize=12.sp)
         }
-        LiquidGlassSwitch(checked=checked,onCheckedChange=onChange,modifier=Modifier.semantics{contentDescription=title})
+        HostSwitch(checked=checked,onCheckedChange=onChange,modifier=Modifier.semantics{contentDescription=title})
     }
 }
 

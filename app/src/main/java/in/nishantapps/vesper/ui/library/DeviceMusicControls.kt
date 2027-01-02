@@ -52,14 +52,14 @@ internal fun DeviceMusicControls(m:RoomModel) {
             })
         }
         if(m.deviceIndexEnabled && !m.deviceIndexPermission) {
-            GlassActionButton(onClick={enable()},modifier=Modifier.fillMaxWidth()){Text(stringResource(R.string.ui_allow_music_access))}
+            HostButton(onClick={enable()},modifier=Modifier.fillMaxWidth()){Text(stringResource(R.string.ui_allow_music_access))}
         } else if(m.deviceIndexEnabled && m.deviceIndexPermission) {
-            GlassActionButton(onClick={m.refreshDeviceMusicAccess()},
+            HostButton(onClick={m.refreshDeviceMusicAccess()},
                 enabled=!m.deviceIndexBusy,modifier=Modifier.fillMaxWidth()){Text(stringResource(R.string.ui_scan_now))}
         }
         if(denied && !m.deviceIndexPermission) {
             Text(stringResource(R.string.ui_manual_imports_still_work_without_automatic_scanning),color=Muted,fontSize=12.sp)
-            GlassActionButton(onClick={
+            HostButton(onClick={
                 runCatching{context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                     Uri.fromParts("package",context.packageName,null)))}
             },modifier=Modifier.fillMaxWidth()){Text(stringResource(R.string.ui_app_permissions))}

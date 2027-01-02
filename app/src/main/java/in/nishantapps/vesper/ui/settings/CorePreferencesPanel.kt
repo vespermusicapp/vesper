@@ -70,7 +70,7 @@ private fun AudioCacheSettings() {
                 modifier=Modifier.fillMaxWidth().padding(horizontal=12.dp),color=Accent)
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal=8.dp),horizontalArrangement=Arrangement.spacedBy(5.dp)){
                 AUDIO_CACHE_LIMITS.forEach{limit->
-                    GlassChoiceChip(selected=current.limitMb==limit,
+                    HostChoice(selected=current.limitMb==limit,
                         onClick={if(!busy){busy=true;scope.launch{try{stats=withContext(Dispatchers.IO){cache.setLimit(limit);cache.stats()}}finally{busy=false}}}},
                         label={Text(if(limit==0)stringResource(R.string.ui_off) else if(limit==1024)stringResource(R.string.ui_1_gb) else stringResource(R.string.ui_value_mb , (limit).toString()),fontSize=11.sp)})
                 }
@@ -143,6 +143,6 @@ private fun SettingsToggle(title:String,subtitle:String,checked:Boolean,onChange
             Text(uiText(title),color=Ink,fontSize=16.sp,fontWeight=FontWeight.SemiBold)
             Text(uiText(subtitle),color=Muted,fontSize=12.sp,lineHeight=16.sp)
         }
-        LiquidGlassSwitch(checked=checked,onCheckedChange=onChange,modifier=Modifier.semantics { contentDescription=title })
+        HostSwitch(checked=checked,onCheckedChange=onChange,modifier=Modifier.semantics { contentDescription=title })
     }
 }

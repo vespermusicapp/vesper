@@ -85,11 +85,11 @@ internal fun BackupSettingsPanel(m:RoomModel) {
             BackupChoices(exportSelection,{exportSelection=it},!busy)
             Text(stringResource(R.string.ui_backups_are_readable_json_files_song_names_and_listening_histo),
                 color=Muted,fontSize=12.sp)
-            GlassActionButton(onClick={
+            HostButton(onClick={
                 exporting=m.backupSnapshot() to exportSelection
                 save.launch("vesper-backup-"+java.time.LocalDate.now()+".json")
             },modifier=Modifier.fillMaxWidth(),enabled=!busy && exporting==null && exportSelection.any()){Text(stringResource(R.string.ui_export_backup))}
-            GlassActionButton(onClick={open.launch(arrayOf("application/json","text/plain","application/octet-stream"))},
+            HostButton(onClick={open.launch(arrayOf("application/json","text/plain","application/octet-stream"))},
                 modifier=Modifier.fillMaxWidth(),enabled=!busy && exporting==null){Text(stringResource(R.string.ui_choose_backup_to_restore))}
         } else preview?.let{backup->
             Text(stringResource(R.string.ui_restore_preview),color=Ink,fontSize=17.sp)
@@ -107,8 +107,8 @@ internal fun BackupSettingsPanel(m:RoomModel) {
             if(selection.history)Text(stringResource(R.string.ui_history_will_be_merged_into_the_currently_selected_vesper_acco),
                 color=Muted,fontSize=12.sp)
             Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                GlassActionButton(onClick={preview=null;status=null},modifier=Modifier.weight(1f),enabled=!busy){Text(stringResource(R.string.ui_cancel))}
-                GlassActionButton(onClick={
+                HostButton(onClick={preview=null;status=null},modifier=Modifier.weight(1f),enabled=!busy){Text(stringResource(R.string.ui_cancel))}
+                HostButton(onClick={
                     try{
                         val result=m.restoreBackup(backup,selection,previewScope)
                         preview=null

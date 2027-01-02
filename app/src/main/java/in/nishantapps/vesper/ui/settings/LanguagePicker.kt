@@ -66,8 +66,8 @@ internal fun LanguagePicker(asPage:Boolean=false,onClose:()->Unit) {
                 color=Muted,fontSize=12.sp,lineHeight=17.sp,modifier=Modifier.padding(horizontal=10.dp))
         }
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-            if(!asPage)GlassActionButton(onClose,Modifier.weight(1f)){Text(stringResource(R.string.ui_cancel))}
-            GlassActionButton(
+            if(!asPage)HostButton(onClose,Modifier.weight(1f)){Text(stringResource(R.string.ui_cancel))}
+            HostButton(
                 onClick={
                     activity?.let {
                         onClose()

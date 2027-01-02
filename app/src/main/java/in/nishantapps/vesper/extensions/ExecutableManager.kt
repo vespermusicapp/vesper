@@ -16,8 +16,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import `in`.nishantapps.vesper.ui.components.GlassActionButton
-import `in`.nishantapps.vesper.ui.components.glass
+import `in`.nishantapps.vesper.ui.components.HostButton
+import `in`.nishantapps.vesper.ui.components.hostPanel
 import `in`.nishantapps.vesper.ui.components.Ink
 import `in`.nishantapps.vesper.ui.components.Muted
 import kotlinx.coroutines.CancellationException
@@ -47,27 +47,27 @@ internal fun ExecutableManagerContent() {
     Column(verticalArrangement=Arrangement.spacedBy(10.dp)) {
         Text(stringResource(R.string.ui_executable_extensions),color=Ink,fontWeight=FontWeight.Bold,fontSize=20.sp)
         Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-            GlassActionButton({ picker.launch(arrayOf("*/*")) },Modifier.weight(1f),enabled=!busy && pending==null) { Text(stringResource(R.string.ui_import_vext)) }
-            GlassActionButton({ task { pending=ExecutableStore.example(context) } },Modifier.weight(1f),enabled=!busy && pending==null) { Text(stringResource(R.string.ui_try_player)) }
+            HostButton({ picker.launch(arrayOf("*/*")) },Modifier.weight(1f),enabled=!busy && pending==null) { Text(stringResource(R.string.ui_import_vext)) }
+            HostButton({ task { pending=ExecutableStore.example(context) } },Modifier.weight(1f),enabled=!busy && pending==null) { Text(stringResource(R.string.ui_try_player)) }
         }
         if (items.none { it.manifest.id == "vesper.theme.petal" }) {
-            GlassActionButton({ task { pending=ExecutableStore.petal(context) } },Modifier.fillMaxWidth(),enabled=!busy && pending==null) { Text(stringResource(R.string.ui_try_petal_theme)) }
+            HostButton({ task { pending=ExecutableStore.petal(context) } },Modifier.fillMaxWidth(),enabled=!busy && pending==null) { Text(stringResource(R.string.ui_try_petal_theme)) }
         }
         pending?.let { ext ->
-            Column(Modifier.fillMaxWidth().glass(20).padding(14.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.fillMaxWidth().hostPanel(20).padding(14.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                 Text(ext.manifest.name+stringResource(R.string.ui_symbol)+ext.manifest.version,color=Ink,fontWeight=FontWeight.Bold)
                 Text(stringResource(R.string.ui_replaces)+ext.manifest.screens.joinToString(),color=Muted)
                 ext.manifest.permissions.forEach { Text(executablePermissions.getValue(it),color=Muted,fontSize=13.sp) }
                 Text(stringResource(R.string.ui_unsigned_package_install_only_from_a_developer_you_trust_insta),color=Muted,fontSize=12.sp)
                 Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                    GlassActionButton({pending=null},Modifier.weight(1f),enabled=!busy){Text(stringResource(R.string.ui_cancel))}
-                    GlassActionButton({task { ExecutableStore.install(context,ext); pending=null }},Modifier.weight(1f),enabled=!busy){Text(stringResource(R.string.ui_install))}
+                    HostButton({pending=null},Modifier.weight(1f),enabled=!busy){Text(stringResource(R.string.ui_cancel))}
+                    HostButton({task { ExecutableStore.install(context,ext); pending=null }},Modifier.weight(1f),enabled=!busy){Text(stringResource(R.string.ui_install))}
                 }
             }
         }
         error?.let { Text(it,color=MaterialTheme.colorScheme.error) }
         items.forEach { ext -> key(ext.manifest.id) {
-            Column(Modifier.fillMaxWidth().glass(20).padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.fillMaxWidth().hostPanel(20).padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                 Row {
                     Column(Modifier.weight(1f)) {
                         Text(ext.manifest.name,color=Ink,fontWeight=FontWeight.Medium)
@@ -75,9 +75,9 @@ internal fun ExecutableManagerContent() {
                     }
                     Switch(checked=ext.enabled,onCheckedChange={value-> task { ExecutableStore.enable(context,ext.manifest.id,value) } },enabled=!busy)
                 }
-                GlassActionButton({task { ExecutableStore.remove(context,ext.manifest.id) }},Modifier.fillMaxWidth(),enabled=!busy){Text(stringResource(R.string.ui_remove))}
+                HostButton({task { ExecutableStore.remove(context,ext.manifest.id) }},Modifier.fillMaxWidth(),enabled=!busy){Text(stringResource(R.string.ui_remove))}
             }
         } }
-        if(items.any { it.enabled }) GlassActionButton({task { ExecutableStore.disableAll(context) }},Modifier.fillMaxWidth(),enabled=!busy) { Text(stringResource(R.string.ui_disable_executable_extensions)) }
+        if(items.any { it.enabled }) HostButton({task { ExecutableStore.disableAll(context) }},Modifier.fillMaxWidth(),enabled=!busy) { Text(stringResource(R.string.ui_disable_executable_extensions)) }
     }
 }

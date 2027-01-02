@@ -352,3 +352,39 @@ pack can replace Home, Search, the Library tab with Downloads, and Now
 Playing. Use **Restore built-in screens** to switch back.
 
 Author packs with the TypeScript [Vesper SDK](https://github.com/vespermusicapp/sdk-js).
+
+
+### Vesper UI pack developers
+
+[Register a publisher key](publishers/README.md) to submit signed community UI releases.
+Use one pull request per public key. Never submit private keys. The isolated
+worker grants registered packs playback read and control only.
+
+For the modular debug build, run `bash scripts/prepare-ui-pack-debug.sh`.
+Import `ui-packs/original/native/build/distributions/Original.vesperui` for
+the native Liquid Glass screens, or `ui-packs/material/build/distributions/Material.vesperui`
+for Material. The separate OriginalSdk target is an SDK preview.
+
+### Original UI ownership
+
+The native Original pack supplies the mini player, gestures, transitions,
+lyrics, glass controls, refraction, background editor, equalizer, player
+layout pickers, settings navigation, and its own vector icons. Material and
+the Original SDK preview render appearance and audio settings with SDK nodes.
+They can run without the native Original pack.
+
+Core owns playback, persisted preferences, the font catalog, Android widgets,
+authentication and consent. Shared pages for integrations, imports, device
+access, updates and recovery can render with standard Material controls.
+Only the native Original composition supplies its own control implementations.
+
+Older SDK packs that request BACKGROUND, LYRICS_APPEARANCE, PLAYER_LAYOUT,
+MINI_PLAYER_LAYOUT or EQUALIZER as host pages must migrate to appearance
+and audio settings in the SDK. Those wire values remain reserved.
+
+Native Original uses the debug host ABI and a reviewed archive digest. Build the
+APK and pack together after changing either side. Run
+`python3 scripts/check-original-compose.py` to verify the digest and check where
+the UI methods are defined. The separate historical comparison
+`bash scripts/build-original-native.sh --verify` checks the old monolithic snapshot.
+It will report intentional changes since that snapshot.

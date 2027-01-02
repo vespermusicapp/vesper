@@ -11,7 +11,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
-import `in`.nishantapps.vesper.ui.components.GlassActionButton
+import `in`.nishantapps.vesper.ui.components.HostButton
 import `in`.nishantapps.vesper.ui.components.Ink
 import `in`.nishantapps.vesper.ui.components.Muted
 import androidx.compose.material3.AlertDialog
@@ -79,8 +79,8 @@ internal fun BrowserPairingBanner(connect: McpConnect, challenge: String,
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            GlassActionButton(onClick = deny, enabled = !connect.browserPairingBusy) { Text(stringResource(R.string.ui_deny)) }
-            GlassActionButton(onClick = allow, enabled = !connect.browserPairingBusy) {
+            HostButton(onClick = deny, enabled = !connect.browserPairingBusy) { Text(stringResource(R.string.ui_deny)) }
+            HostButton(onClick = allow, enabled = !connect.browserPairingBusy) {
                 Text(stringResource(if (connect.browserPairingBusy) R.string.ui_connecting else R.string.ui_allow))
             }
             Spacer(Modifier.weight(1f))

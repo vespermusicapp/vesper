@@ -327,7 +327,7 @@ internal fun ShareClipContent(m:RoomModel,song:Record,storyTarget:ClipShareTarge
             Text(stringResource(R.string.ui_value_value_044740d93 , (time(startMs)).toString(), (time(startMs+length)).toString()),Modifier.weight(1f),color=Ink,fontSize=13.sp,fontWeight=FontWeight.Medium)
             Text(time(duration),color=Muted,fontSize=12.sp)
         }
-        LiquidGlassSeekBar(if(maxStart>0)startMs.toFloat()/maxStart else 0f,
+        HostSlider(if(maxStart>0)startMs.toFloat()/maxStart else 0f,
             {stopPreview();start=(it*maxStart).roundToLong()},onValueChangeFinished={},
             enabled=!busy && maxStart>0,modifier=Modifier.fillMaxWidth(),compact=true,description=stringResource(R.string.ui_clip_start_position))
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,
@@ -375,7 +375,7 @@ internal fun ShareClipContent(m:RoomModel,song:Record,storyTarget:ClipShareTarge
         }
         analysisError?.let {
             Text(it,color=MaterialTheme.colorScheme.error,fontSize=12.sp)
-            GlassActionButton(onClick={stopPreview();retryAudio++},enabled=!busy && !preparingAudio){
+            HostButton(onClick={stopPreview();retryAudio++},enabled=!busy && !preparingAudio){
                 Icon(RecordIcons.Sync,null,Modifier.size(18.dp));Spacer(Modifier.width(6.dp));Text(stringResource(R.string.ui_retry))
             }
         }
@@ -388,11 +388,11 @@ internal fun ShareClipContent(m:RoomModel,song:Record,storyTarget:ClipShareTarge
             }
         } else {
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-            GlassActionButton(onClick={togglePreview()},enabled=valid,modifier=Modifier.width(58.dp)
+            HostButton(onClick={togglePreview()},enabled=valid,modifier=Modifier.width(58.dp)
                 .semantics{contentDescription=if(preview!=null)appText(R.string.ui_stop_preview) else appText(R.string.ui_preview_with_audio)}) {
                 Icon(if(preview!=null)RecordIcons.Pause else RecordIcons.Play,null,Modifier.size(23.dp),tint=Ink)
             }
-            GlassActionButton(enabled=valid,modifier=Modifier.weight(1f),onClick={
+            HostButton(enabled=valid,modifier=Modifier.weight(1f),onClick={
                 stopPreview();error=null;progress=0
                 try {
                     val dir=File(context.cacheDir,"shared-clips").apply{mkdirs()}
@@ -444,7 +444,7 @@ internal fun ShareClipContent(m:RoomModel,song:Record,storyTarget:ClipShareTarge
             }
             }
             completedFile?.takeIf{it.exists()}?.let{file ->
-                GlassActionButton(onClick={share(file)},modifier=Modifier.fillMaxWidth()){Icon(SongMenuIcons.Share,null,Modifier.size(18.dp));Spacer(Modifier.width(8.dp));Text(stringResource(R.string.ui_share_last_clip))}
+                HostButton(onClick={share(file)},modifier=Modifier.fillMaxWidth()){Icon(SongMenuIcons.Share,null,Modifier.size(18.dp));Spacer(Modifier.width(8.dp));Text(stringResource(R.string.ui_share_last_clip))}
             }
         }
         error?.let{Text(it,color=MaterialTheme.colorScheme.error)}

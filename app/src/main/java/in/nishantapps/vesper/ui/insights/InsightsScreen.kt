@@ -50,7 +50,7 @@ internal fun InsightsContent(accountRevision:Long,period:InsightPeriod,onPeriod:
         Text(stringResource(R.string.ui_your_listening_on_this_device),color=Muted,fontSize=13.sp)
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
             InsightPeriod.entries.forEach { p ->
-                GlassChoiceChip(selected=p==period,onClick={onPeriod(p)},label={Text(uiText(p.label))},modifier=Modifier.weight(1f))
+                HostChoice(selected=p==period,onClick={onPeriod(p)},label={Text(uiText(p.label))},modifier=Modifier.weight(1f))
             }
         }
         val stats=data
@@ -58,7 +58,7 @@ internal fun InsightsContent(accountRevision:Long,period:InsightPeriod,onPeriod:
             if(failed)Text(stringResource(R.string.ui_couldn_t_load_listening_statistics),color=Muted)
             else LinearProgressIndicator(Modifier.fillMaxWidth())
         } else {
-            Column(Modifier.fillMaxWidth().glass(22).padding(16.dp),verticalArrangement=Arrangement.spacedBy(15.dp)) {
+            Column(Modifier.fillMaxWidth().hostPanel(22).padding(16.dp),verticalArrangement=Arrangement.spacedBy(15.dp)) {
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                     InsightMetric(stringResource(R.string.ui_time_listened),duration(stats.ms),Modifier.weight(1f))
                     InsightMetric(stringResource(R.string.ui_qualified_plays),stats.plays.toString(),Modifier.weight(1f))
@@ -103,7 +103,7 @@ internal fun InsightsContent(accountRevision:Long,period:InsightPeriod,onPeriod:
             }
             Text(stringResource(R.string.ui_ranks_by_time_listened_a_play_counts_after_10_seconds_of_activ),color=Muted,fontSize=12.sp)
         }
-        GlassActionButton(onClick=onClear,modifier=Modifier.fillMaxWidth()){Text(stringResource(R.string.ui_clear_insights),color=Accent)}
+        HostButton(onClick=onClear,modifier=Modifier.fillMaxWidth()){Text(stringResource(R.string.ui_clear_insights),color=Accent)}
     }
 }
 @Composable private fun InsightMetric(label:String,value:String,modifier:Modifier) {

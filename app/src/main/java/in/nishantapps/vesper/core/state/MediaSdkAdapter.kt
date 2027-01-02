@@ -6,6 +6,7 @@ import `in`.nishantapps.vesper.data.catalog.YouTubeKind
 import `in`.nishantapps.vesper.data.downloads.DownloadQuality
 import `in`.nishantapps.vesper.playback.video.MusicVideoPhase
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -192,7 +193,9 @@ internal class MediaSdkAdapter(private val m: RoomModel) : MediaPort {
     }
     override fun browse(shelf: Shelf, offset: Int, limit: Int) = snapshotFlow {
         val rows = when (shelf) {
-            Shelf.DISCOVER -> m.remoteHome + m.remoteHomeSections.flatMap { it.records }
+            Shelf.DISCOVER -> m.remoteExplore?.newReleaseAlbums.orEmpty().ifEmpty {
+                m.remoteHome + m.remoteHomeSections.flatMap { it.records }
+            }
             Shelf.MIXES -> m.dailyMixRecords
             Shelf.LIKED -> m.records.filter { it.id in m.liked }
             Shelf.RECENT -> m.recentlyPlayedSongs
@@ -206,6 +209,9 @@ internal class MediaSdkAdapter(private val m: RoomModel) : MediaPort {
         Triple(m.youtubeAccountRevision, rows.asSequence().filterNot { it.isDemo }.distinctBy { it.id }
             .drop(offset).take(limit).toList(), markers())
     }.map { (version, rows, _) -> if (version == m.youtubeAccountRevision) rows.map(::item) else emptyList() }
+        .onStart {
+            if (shelf == Shelf.DISCOVER && m.includesYouTube && !m.remoteExploreLoading) m.loadRemoteExplore()
+        }
 
     override suspend fun search(term: String, online: Boolean) =
         m.searchQueueSongs(term, online).filterNot { it.isDemo }.take(40).map(::item)

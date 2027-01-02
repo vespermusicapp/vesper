@@ -10,11 +10,17 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
 
-enum class HomeLayout(val labelRes: Int) {
-    AUTO(R.string.ui_automatic), CAROUSEL(R.string.ui_carousel), GRID(R.string.ui_grid), LIST(R.string.ui_song_rows), FEATURE(R.string.ui_featured), VERTICAL(R.string.ui_vertical_list), WIDE(R.string.ui_wide_cards)
-;
-    val label:String get()=appText(labelRes)
+typealias HomeLayout = vesper.compose.model.SdkHomeLayout
+internal val HomeLayout.labelRes: Int get() = when(this) {
+    HomeLayout.AUTO -> R.string.ui_automatic
+    HomeLayout.CAROUSEL -> R.string.ui_carousel
+    HomeLayout.GRID -> R.string.ui_grid
+    HomeLayout.LIST -> R.string.ui_song_rows
+    HomeLayout.FEATURE -> R.string.ui_featured
+    HomeLayout.VERTICAL -> R.string.ui_vertical_list
+    HomeLayout.WIDE -> R.string.ui_wide_cards
 }
+internal val HomeLayout.label: String get() = appText(labelRes)
 
 /** Automatic follows the shelf's supplied default, not a previous selection. */
 internal fun resolveHomeLayout(section:YouTubeSection,requested:HomeLayout):HomeLayout =

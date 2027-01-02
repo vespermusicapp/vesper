@@ -4,7 +4,7 @@ from pathlib import Path
 import re
 import xml.etree.ElementTree as ET
 root = Path(__file__).resolve().parents[1]
-for project, filename in [(root / "ui-packs/original/sdk", "Original.vesperui"),
+for project, filename in [(root / "ui-packs/original/sdk", "OriginalSdk.vesperui"),
                           (root / "ui-packs/material", "Material.vesperui")]:
     sources = list((project / "src/main").rglob("*.kt"))
     assert sources, project
@@ -47,3 +47,14 @@ material = (root / "ui-packs/material/src/main/kotlin/vesper/plugin/MaterialScre
 for token in ("UiShape.SCALLOPED", "wavyTrack", "UiPalette.ARTWORK", "UiThemeMode", "palette = s.palette"):
     assert token in material, token
 print("PASS: one APK, SDK-owned renderer, isolated DEX worker, digest-pinned archive cache")
+
+# Appearance and audio must work without an installed native Original archive.
+for source in (root / "ui-packs/material/src/main/kotlin/vesper/plugin/MaterialScreens.kt",
+               root / "ui-packs/original/sdk/src/main/kotlin/vesper/plugin/OriginalScreens.kt"):
+    body = source.read_text()
+    for route in ("EQUALIZER", "PLAYER_LAYOUT", "MINI_PLAYER_LAYOUT", "BACKGROUND", "LYRICS_APPEARANCE"):
+        assert not re.search(r"\bHostSurface\." + route + r"\b", body), (source, route)
+    for control in ("settings-mini-layout", "settings-player-layout", "settings-lyric-size",
+                    "settings-background", "settings-eq-band-", "settings-frequency-"):
+        assert control in body, (source, control)
+print("PASS: SDK appearance and EQ controls are pack-owned")

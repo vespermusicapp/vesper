@@ -40,14 +40,14 @@ internal fun rememberExtensions():List<InstalledExtension> {
 @Composable
 internal fun ExtensionCardContent(extension:InstalledExtension,card:ExtensionCard,m:RoomModel,modifier:Modifier=Modifier) {
     if (!FeatureFlags.EXTENSIONS) return
-    Column(modifier.fillMaxWidth().glass(22).padding(14.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+    Column(modifier.fillMaxWidth().hostPanel(22).padding(14.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
         Text(stringResource(R.string.ui_extension)+extension.spec.name,color=Muted,fontSize=11.sp)
         Text(card.title,color=Ink,fontSize=19.sp,fontWeight=FontWeight.Medium)
         for(component in card.components) {
             when(component) {
                 is ExtensionComponent.Text->Text(component.text,color=Muted,fontSize=14.sp)
                 is ExtensionComponent.Divider->HorizontalDivider(color=Ink.copy(alpha=.12f))
-                is ExtensionComponent.Button->GlassActionButton(onClick={
+                is ExtensionComponent.Button->HostButton(onClick={
                     // Only user-initiated navigation to known screens.
                     m.navigate(when(component.action) {
                         ExtensionAction.HOME->Screen.HOME
@@ -90,7 +90,7 @@ internal fun ExtensionManagerContent(asPage:Boolean=false) {
         UiPackControls()
         ExecutableManagerContent()
         if (`in`.nishantapps.vesper.BuildConfig.DEBUG) {
-            GlassActionButton({ run {
+            HostButton({ run {
                 runtimeStatus = "Testing JavaScript engine…"
                 runtimeStatus = try {
                     if (!ExtensionRuntime.isSupported()) "JavaScript sandbox unavailable on this device."
@@ -103,11 +103,11 @@ internal fun ExtensionManagerContent(asPage:Boolean=false) {
         }
         Text(stringResource(R.string.ui_customize_native_vesper_components_extensions_are_off_until_yo),color=Muted,fontSize=13.sp)
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-            GlassActionButton({picker.launch(arrayOf("*/*"))},Modifier.weight(1f),enabled=!busy && pending==null){Text(stringResource(R.string.ui_import_file))}
-            GlassActionButton({run{pending=ExtensionStore.previewExample(context)}},Modifier.weight(1f),enabled=!busy && pending==null){Text(stringResource(R.string.ui_try_example))}
+            HostButton({picker.launch(arrayOf("*/*"))},Modifier.weight(1f),enabled=!busy && pending==null){Text(stringResource(R.string.ui_import_file))}
+            HostButton({run{pending=ExtensionStore.previewExample(context)}},Modifier.weight(1f),enabled=!busy && pending==null){Text(stringResource(R.string.ui_try_example))}
         }
         pending?.let{item->
-            Column(Modifier.fillMaxWidth().glass(20).padding(14.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+            Column(Modifier.fillMaxWidth().hostPanel(20).padding(14.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
                 Text(stringResource(R.string.ui_review_extension),color=Ink,fontWeight=FontWeight.Medium)
                 Text(item.spec.name+stringResource(R.string.ui_symbol)+item.spec.version,color=Ink,fontSize=18.sp)
                 Text(item.spec.id,color=Muted,fontSize=12.sp)
@@ -124,30 +124,30 @@ internal fun ExtensionManagerContent(asPage:Boolean=false) {
                 if(item.spec.home.hide.isNotEmpty())Text(stringResource(R.string.ui_hide_home_shelves)+labels(item.spec.home.hide),color=Muted,fontSize=12.sp)
                 Text(stringResource(R.string.ui_ui_and_on_tap_navigation_only_no_access_to_accounts_files_play),color=Muted,fontSize=12.sp)
                 Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                    GlassActionButton({pending=null},Modifier.weight(1f),enabled=!busy){Text(stringResource(R.string.ui_cancel))}
-                    GlassActionButton({run{ExtensionStore.install(context,item);pending=null}},Modifier.weight(1f),enabled=!busy){Text(stringResource(R.string.ui_install))}
+                    HostButton({pending=null},Modifier.weight(1f),enabled=!busy){Text(stringResource(R.string.ui_cancel))}
+                    HostButton({run{ExtensionStore.install(context,item);pending=null}},Modifier.weight(1f),enabled=!busy){Text(stringResource(R.string.ui_install))}
                 }
             }
         }
         error?.let{Text(it,color=Accent,fontSize=13.sp)}
         if(items.isEmpty())Text(stringResource(R.string.ui_no_extensions_installed),color=Muted,fontSize=14.sp)
         for((index,item) in items.withIndex())key(item.spec.id){
-            Column(Modifier.fillMaxWidth().glass(20).padding(14.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+            Column(Modifier.fillMaxWidth().hostPanel(20).padding(14.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
                     Column(Modifier.weight(1f)){
                         Text(item.spec.name,color=Ink,fontSize=16.sp,fontWeight=FontWeight.Medium)
                         Text(item.spec.version+stringResource(R.string.ui_symbol)+if(item.enabled)stringResource(R.string.ui_enabled) else stringResource(R.string.ui_disabled),color=Muted,fontSize=12.sp)
                     }
-                    LiquidGlassSwitch(checked=item.enabled,onCheckedChange={value->run{ExtensionStore.setEnabled(context,item.spec.id,value)}},
+                    HostSwitch(checked=item.enabled,onCheckedChange={value->run{ExtensionStore.setEnabled(context,item.spec.id,value)}},
                         modifier=Modifier.semantics{contentDescription=appText(R.string.ui_enable)+item.spec.name})
                 }
                 Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                    GlassActionButton({run{ExtensionStore.move(context,item.spec.id,-1)}},Modifier.weight(1f),enabled=!busy && index>0){Text(stringResource(R.string.ui_move_up))}
-                    GlassActionButton({run{ExtensionStore.move(context,item.spec.id,1)}},Modifier.weight(1f),enabled=!busy && index<items.lastIndex){Text(stringResource(R.string.ui_move_down))}
-                    GlassActionButton({run{ExtensionStore.remove(context,item.spec.id)}},enabled=!busy){Text(stringResource(R.string.ui_remove))}
+                    HostButton({run{ExtensionStore.move(context,item.spec.id,-1)}},Modifier.weight(1f),enabled=!busy && index>0){Text(stringResource(R.string.ui_move_up))}
+                    HostButton({run{ExtensionStore.move(context,item.spec.id,1)}},Modifier.weight(1f),enabled=!busy && index<items.lastIndex){Text(stringResource(R.string.ui_move_down))}
+                    HostButton({run{ExtensionStore.remove(context,item.spec.id)}},enabled=!busy){Text(stringResource(R.string.ui_remove))}
                 }
             }
         }
-        if(items.any{it.enabled})GlassActionButton({run{ExtensionStore.disableAll(context)}},Modifier.fillMaxWidth(),enabled=!busy){Text(stringResource(R.string.ui_disable_all))}
+        if(items.any{it.enabled})HostButton({run{ExtensionStore.disableAll(context)}},Modifier.fillMaxWidth(),enabled=!busy){Text(stringResource(R.string.ui_disable_all))}
     }
 }

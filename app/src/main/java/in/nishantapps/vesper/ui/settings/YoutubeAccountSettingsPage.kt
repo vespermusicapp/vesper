@@ -24,10 +24,10 @@ internal fun YoutubeAccountSettingsPage(m:RoomModel,onLogin:()->Unit) {
         }
         Text(stringResource(R.string.ui_connect_your_account_to_personalize_browsing_and_authenticate),color=Muted,fontSize=13.sp)
         m.youtubeAccountError?.let{Text(it,color=Accent,fontSize=13.sp)}
-        if(m.youtubeAccountSaved)GlassActionButton(onClick=m::disconnectYoutubeAccount,enabled=!m.youtubeAccountBusy,modifier=Modifier.fillMaxWidth()) {
+        if(m.youtubeAccountSaved)HostButton(onClick=m::disconnectYoutubeAccount,enabled=!m.youtubeAccountBusy,modifier=Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.ui_disconnect_account))
         }
-        if(!m.youtubeAccountConnected)GlassActionButton(onClick=onLogin,enabled=!m.youtubeAccountBusy,modifier=Modifier.fillMaxWidth()) {
+        if(!m.youtubeAccountConnected)HostButton(onClick=onLogin,enabled=!m.youtubeAccountBusy,modifier=Modifier.fillMaxWidth()) {
             Text(stringResource(if(m.youtubeAccountSaved) R.string.ui_reconnect_account else R.string.ui_sign_in_with_google))
         }
     }

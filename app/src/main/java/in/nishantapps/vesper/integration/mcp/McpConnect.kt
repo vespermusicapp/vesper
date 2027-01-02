@@ -35,7 +35,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.app.NotificationManagerCompat
 import androidx.compose.ui.text.font.FontWeight
 import `in`.nishantapps.vesper.ui.components.Accent
-import `in`.nishantapps.vesper.ui.components.GlassActionButton
+import `in`.nishantapps.vesper.ui.components.HostButton
 import `in`.nishantapps.vesper.ui.components.Ink
 import `in`.nishantapps.vesper.ui.components.Muted
 import `in`.nishantapps.vesper.ui.components.Night
@@ -578,7 +578,7 @@ internal fun McpSettings(connect: McpConnect) {
         if (!connect.setupCompleted) {
             McpPanel(stringResource(R.string.ui_mcp_setup_title)) {
                 Text(stringResource(R.string.ui_mcp_setup_description), color = Muted, fontSize = 14.sp)
-                GlassActionButton(onClick = { showPermissionSettings = true },
+                HostButton(onClick = { showPermissionSettings = true },
                     modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(R.string.ui_mcp_start_setup), color = Accent)
                 }
@@ -705,12 +705,12 @@ private fun McpPermissionSetup(firstSetup: Boolean, onDismiss: () -> Unit, onCon
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(stringResource(R.string.ui_mcp_setup_permissions_description))
                 McpPermissionStatus(permissions)
-                if (!permissions.notifications) GlassActionButton(onClick = ::requestNotifications,
+                if (!permissions.notifications) HostButton(onClick = ::requestNotifications,
                     modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(if (requestedNotifications) R.string.ui_notification_settings
                         else R.string.ui_allow_notifications))
                 }
-                if (!permissions.overlay) GlassActionButton(onClick = {
+                if (!permissions.overlay) HostButton(onClick = {
                     settingsLauncher.launch(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                         Uri.parse("package:" + context.packageName)))
                 }, modifier = Modifier.fillMaxWidth()) {

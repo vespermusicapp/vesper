@@ -1,0 +1,35 @@
+name: Vesper publisher request
+on:
+  pull_request:
+    paths:
+      - 'publishers/requests/**'
+permissions:
+  contents: read
+  pull-requests: read
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Load the verifier from the trusted base
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - name: Check one new request against its GitHub author
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          login="${AUTHOR,,}"
+          file="publishers/requests/$login.json"
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files?per_page=2" |
+            jq -e --arg file "$file" 'length == 1 and .[0].filename == $file and .[0].status == "added"'
+          request=$(mktemp)
+          gh api "repos/$GITHUB_REPOSITORY/contents/$file?ref=$HEAD_SHA" |
+            jq -er '. | select(.type == "file" and .size < 4096 and .encoding == "base64") | .content' |
+            base64 --decode > "$request"
+          node publishers/keys.mjs check-request "$request" "$login"

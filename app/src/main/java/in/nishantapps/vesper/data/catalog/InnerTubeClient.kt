@@ -34,7 +34,8 @@ import java.util.zip.GZIPInputStream
 import java.util.zip.InflaterInputStream
 
 /** Independent HTTP and JSON implementation, kept inside the app's existing package. */
-enum class YouTubeKind { SONG, ALBUM, ARTIST, PLAYLIST }
+typealias YouTubeKind = vesper.compose.model.SdkMediaKind
+
 data class YouTubePage(
     val records: List<Record>, val continuation: String? = null, val sections: List<YouTubeSection> = emptyList()
 )
@@ -49,12 +50,8 @@ data class YouTubeSearchFilter(val value: String, val kind: YouTubeKind? = null)
         val COMMUNITY_PLAYLIST = YouTubeSearchFilter("EgeKAQQoAEABagoQAxAEEAoQCRAF", YouTubeKind.PLAYLIST)
     }
 }
-data class YouTubeEndpoint(val browseId: String, val params: String? = null)
-data class YouTubeSection(
-    val title: String, val records: List<Record>, val more: YouTubeEndpoint? = null,
-    val subtitle: String = "", val layout: HomeLayout = HomeLayout.AUTO,
-    val destinations: List<YouTubeMoodGenre> = emptyList()
-)
+typealias YouTubeEndpoint = vesper.compose.model.SdkBrowseEndpoint
+typealias YouTubeSection = vesper.compose.model.SdkSection
 data class YouTubeArtistPage(
     val title: String, val artUri: String?, val description: String?, val sections: List<YouTubeSection>,
     val shuffleEndpoint: YouTubeWatchEndpoint? = null, val radioEndpoint: YouTubeWatchEndpoint? = null
@@ -63,12 +60,9 @@ data class YouTubeCollectionPage(
     val record: Record, val tracks: List<Track>, val continuation: String?,
     val shuffleEndpoint: YouTubeWatchEndpoint? = null, val radioEndpoint: YouTubeWatchEndpoint? = null
 )
-data class YouTubeMoodGenre(val title: String, val endpoint: YouTubeEndpoint, val artUri: String?)
+typealias YouTubeMoodGenre = vesper.compose.model.SdkMoodGenre
 data class YouTubeExplorePage(val newReleaseAlbums: List<Record>, val moodsAndGenres: List<YouTubeMoodGenre>)
-data class YouTubeWatchEndpoint(
-    val videoId: String?, val playlistId: String? = null, val playlistSetVideoId: String? = null,
-    val index: Int? = null, val params: String? = null
-)
+typealias YouTubeWatchEndpoint = vesper.compose.model.SdkWatchEndpoint
 data class YouTubeNextPage(
     val title: String?, val tracks: List<Track>, val currentIndex: Int?,
     val lyrics: YouTubeEndpoint?, val related: YouTubeEndpoint?, val continuation: String?,
@@ -76,7 +70,8 @@ data class YouTubeNextPage(
     val automix: YouTubeWatchEndpoint? = null
 )
 data class YouTubeTranscriptCue(val startOffsetMs: Long, val durationMs: Long, val text: String)
-data class YouTubeAccountInfo(val name: String, val email: String?, val channelHandle: String?)
+typealias YouTubeAccountInfo = vesper.compose.model.SdkAccount
+
 
 private class CatalogHttpException(val status: Int) : IOException("YouTube Music returned HTTP $status")
 

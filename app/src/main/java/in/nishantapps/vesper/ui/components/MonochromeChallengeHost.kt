@@ -131,7 +131,7 @@ internal fun MonochromeChallengeHost(
                     failed = failed
                 ) {
                     if (failed) {
-                        GlassActionButton(
+                        HostButton(
                             onClick = {
                                 session.retry()
                                 scope.launch { session.ensure() }

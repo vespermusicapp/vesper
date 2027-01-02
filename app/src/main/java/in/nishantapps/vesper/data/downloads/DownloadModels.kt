@@ -15,59 +15,10 @@ internal const val MAX_PARALLEL_DOWNLOADS=2
 internal const val MAX_COVER_BYTES=8L*1024*1024
 internal val REMOTE_TRACK_ID=Regex("[A-Za-z0-9_-]{11}")
 
-internal enum class DownloadState(val label:String) {
-    QUEUED("Queued"), ACTIVE("Downloading"), PAUSED("Paused"), WAITING("Waiting for Wi-Fi"),
-    FAILED("Failed"), COMPLETED("Downloaded")
-}
-
-/** Why a task exists. Used for reporting, auto-download and smart-download accounting. */
-internal enum class DownloadTrigger(val label:String) {
-    MANUAL("Song"), ALBUM("Album"), PLAYLIST("Playlist"), LIKED("Liked song"),
-    SMART("Smart download"), LINK("Audio link"), IMPORT("On-device audio");
-    companion object { fun of(raw:String?)=entries.firstOrNull{it.name==raw?.trim()?.uppercase()} ?: MANUAL }
-}
-
-/**
- * One queued or finished download. The first nine fields keep the historical positional order
- * so existing call sites and persisted queues keep working; everything else is additive.
- */
-internal data class DownloadTask(
-    val id:String, val title:String, val artist:String, val uri:String, val source:String?,
-    val art:String?, val quality:DownloadQuality, val scope:String?, val error:String?=null,
-    val trigger:DownloadTrigger=DownloadTrigger.MANUAL,
-    val collection:String?=null,
-    val collectionTitle:String?=null,
-    val trackId:String?=null,
-    val seconds:Int=0,
-    val bytesTotal:Long?=null,
-    val bytesDone:Long=0L,
-    val validator:String?=null,
-    val paused:Boolean=false,
-    val wifiHold:Boolean=false,
-    val attempts:Int=0,
-    val madeAt:Long=0L
-) {
-    val remoteVideoId:String? get()=uri.takeIf{scope!=null}?.removePrefix("yt-track-")?.takeIf{REMOTE_TRACK_ID.matches(it)}
-    val key:String get()=downloadKey(uri,scope)
-    val ready:Boolean get()=error==null && !paused && !wifiHold
-    fun state(activeIds:Set<String>):DownloadState=when {
-        error!=null -> DownloadState.FAILED
-        id in activeIds -> DownloadState.ACTIVE
-        wifiHold -> DownloadState.WAITING
-        paused -> DownloadState.PAUSED
-        else -> DownloadState.QUEUED
-    }
-    /** Call sites that only know the newest transfer keep working. */
-    fun state(activeId:String?):DownloadState=state(activeId?.let{setOf(it)} ?: emptySet())
-    /** Stable identity of the audio behind a task: remote video, local file or direct link. */
-    fun sameAudioAs(other:DownloadTask):Boolean=key==other.key
-}
-
-internal fun downloadKey(uri:String,scope:String?):String = when {
-    scope!=null && uri.startsWith("yt-track-") -> "remote:"+uri.removePrefix("yt-track-")
-    uri.startsWith("content://") || uri.startsWith("file://") -> "local:"+uri
-    else -> "link:"+uri.trim()
-}
+typealias DownloadState = vesper.compose.model.SdkDownloadState
+typealias DownloadTrigger = vesper.compose.model.SdkDownloadTrigger
+typealias DownloadTask = vesper.compose.model.SdkDownload
+internal fun downloadKey(uri:String,scope:String?) = vesper.compose.model.downloadKey(uri,scope)
 
 /** Managed files include old device imports. Only network-origin copies belong in Downloads.
  * Historical registrations use yt-song or link source keys; local source keys and

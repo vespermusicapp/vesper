@@ -132,10 +132,10 @@ internal fun ChangelogContent(previousVersion:String?=null,automatic:Boolean=fal
                 if(history==null)Text(stringResource(R.string.ui_loading_release_notes),color=Muted)
                 else if(selected.isEmpty())Text(stringResource(R.string.ui_no_release_notes_available),color=Muted)
                 else ReleaseTimeline(selected)
-                if(!all && notes.isNotEmpty())GlassActionButton({all=true},Modifier.fillMaxWidth()){Text(stringResource(R.string.ui_view_all_versions))}
-                if(all && BuildConfig.DEBUG && previous!=null)GlassActionButton({all=false},Modifier.fillMaxWidth()){Text(stringResource(R.string.ui_previous_release_preview))}
+                if(!all && notes.isNotEmpty())HostButton({all=true},Modifier.fillMaxWidth()){Text(stringResource(R.string.ui_view_all_versions))}
+                if(all && BuildConfig.DEBUG && previous!=null)HostButton({all=false},Modifier.fillMaxWidth()){Text(stringResource(R.string.ui_previous_release_preview))}
             }
-            GlassActionButton(onDone,Modifier.fillMaxWidth()){Text(stringResource(R.string.ui_done))}
+            HostButton(onDone,Modifier.fillMaxWidth()){Text(stringResource(R.string.ui_done))}
         }
     }
 }

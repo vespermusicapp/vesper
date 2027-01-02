@@ -62,7 +62,7 @@ internal fun CastSheet(onDismiss: () -> Unit) {
                             stringResource(if (cast.playing) R.string.cast_pause else R.string.cast_resume),
                             stringResource(R.string.cast_remote_control)) { GoogleCastPlayback.togglePlayback() }
                         if (cast.duration > 0) {
-                            GlassSlider(
+                            HostSlider(
                                 value = (cast.position.toFloat() / cast.duration).coerceIn(0f, 1f),
                                 onValueChange = { GoogleCastPlayback.seek((it * cast.duration).toLong()) },
                                 description = stringResource(R.string.cast_seek)
@@ -121,7 +121,7 @@ internal fun CastSheet(onDismiss: () -> Unit) {
             if (!cast.casting && route.maxVolume > 0) {
                 Text(stringResource(R.string.cast_volume), color = Muted, fontSize = 12.sp,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
-                GlassSlider(
+                HostSlider(
                     value = (route.volume.toFloat() / route.maxVolume).coerceIn(0f, 1f),
                     onValueChange = { controller.setVolume(route, it) },
                     description = stringResource(R.string.cast_volume)

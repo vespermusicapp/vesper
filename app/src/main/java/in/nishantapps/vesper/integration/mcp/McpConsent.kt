@@ -33,12 +33,12 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
-import `in`.nishantapps.vesper.ui.components.GlassActionButton
+import `in`.nishantapps.vesper.ui.components.HostButton
 import `in`.nishantapps.vesper.ui.components.Ink
 import `in`.nishantapps.vesper.ui.components.Muted
 import `in`.nishantapps.vesper.ui.components.Night
 import `in`.nishantapps.vesper.ui.components.RecordIcons
-import `in`.nishantapps.vesper.ui.components.glass
+import `in`.nishantapps.vesper.ui.components.hostPanel
 import `in`.nishantapps.vesper.ui.navigation.VesperWordmarkEmblem
 import `in`.nishantapps.vesper.ui.theme.LocalAppFont
 import vesper.mcp.Consent
@@ -89,7 +89,7 @@ internal fun McpConsent(connect: McpConnect, openVesper: (() -> Unit)? = null) {
 @Composable
 internal fun ConsentBanner(request: Consent, deny: () -> Unit, allow: () -> Unit, openVesper: () -> Unit) {
     Column(
-        Modifier.glass(28, 1.05f).padding(16.dp),
+        Modifier.hostPanel(28, 1.05f).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Column(
@@ -116,9 +116,9 @@ internal fun ConsentBanner(request: Consent, deny: () -> Unit, allow: () -> Unit
             Text(permissionLabels(request).joinToString(" · "), color = Muted, fontSize = 12.sp)
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            GlassActionButton(onClick = deny) { Text(stringResource(R.string.ui_deny)) }
+            HostButton(onClick = deny) { Text(stringResource(R.string.ui_deny)) }
             Spacer(Modifier.width(6.dp))
-            GlassActionButton(onClick = allow) { Text(stringResource(R.string.ui_allow), fontWeight = FontWeight.SemiBold) }
+            HostButton(onClick = allow) { Text(stringResource(R.string.ui_allow), fontWeight = FontWeight.SemiBold) }
             Spacer(Modifier.weight(1f))
             TextButton(onClick = openVesper, contentPadding = PaddingValues(horizontal = 3.dp)) {
                 Text(stringResource(R.string.ui_open_vesper), color = Muted, fontSize = 12.sp)
@@ -179,7 +179,7 @@ private fun ConsentSheet(request: Consent, deny: () -> Unit, allow: () -> Unit) 
             TextButton(onClick = deny, modifier = Modifier.weight(1f)) {
                 Text(stringResource(R.string.ui_deny), color = Muted)
             }
-            GlassActionButton(onClick = allow, modifier = Modifier.weight(1f)) {
+            HostButton(onClick = allow, modifier = Modifier.weight(1f)) {
                 Text(stringResource(R.string.ui_allow), fontWeight = FontWeight.SemiBold)
             }
         }

@@ -1,0 +1,14 @@
+gradle.projectsEvaluated {
+ def p=gradle.rootProject.project(':app')
+ p.tasks.register('exportOriginalClasspath'){
+  doLast {
+   def t=p.tasks.named('compileDebugKotlin').get()
+   def dir=p.rootProject.file('build/original-compose')
+   dir.mkdirs()
+   new File(dir,'cp').text=t.libraries.asPath
+   new File(dir,'host').text=t.destinationDirectory.get().asFile.absolutePath
+   new File(dir,'compiler').text=p.configurations.kotlinCompilerClasspath.asPath
+   new File(dir,'plugin').text=t.pluginClasspath.files.find{it.name.contains('compose-compiler-plugin-embeddable')}.absolutePath
+  }
+ }
+}

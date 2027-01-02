@@ -13,16 +13,28 @@ private val packDownloadUrls = mapOf(
     "Orbit" to "https://raw.githubusercontent.com/vespermusicapp/vesper-orbit/2a7d354ac9037409ba270d25aa4025f1b2df154c/dist/Orbit.vesperui",
     "Paper" to "https://raw.githubusercontent.com/vespermusicapp/vesper-paper/421f5ae0315d610b02a86be73382d880ff22681c/dist/Paper.vesperui"
 )
+internal const val NATIVE_ORIGINAL = "OriginalCompose"
 internal const val LOCAL_ORIGINAL_SDK = "OriginalSdk"
 internal const val LOCAL_MATERIAL_SDK = "Material"
-internal val localSdkNames = setOf(LOCAL_ORIGINAL_SDK, LOCAL_MATERIAL_SDK)
+private val nativeCatalog = OriginalComposeHost.digest?.let { mapOf(NATIVE_ORIGINAL to it) }.orEmpty()
+// Catalog names are generated here. No pack-supplied string selects a privileged loader.
+private val communityDigests = `in`.nishantapps.vesper.BuildConfig.COMMUNITY_PINS
+    .split(',').filter { it.isNotEmpty() }.associate { pin ->
+        val digest = pin.substringAfter('=')
+        "community-" + digest to digest
+    }
+internal val publisherIds = `in`.nishantapps.vesper.BuildConfig.COMMUNITY_PINS
+    .split(',').filter { it.isNotEmpty() }.associate { pin ->
+        "community-" + pin.substringAfter('=') to pin.substringBefore('=')
+    }
+internal val localSdkNames = nativeCatalog.keys + setOf(LOCAL_MATERIAL_SDK, LOCAL_ORIGINAL_SDK) + communityDigests.keys
 private val localOriginalDigest = `in`.nishantapps.vesper.BuildConfig.ORIGINAL_SDK_SHA256
     .takeIf { `in`.nishantapps.vesper.BuildConfig.DEBUG && it.matches(Regex("[0-9a-f]{64}")) }
 private val localMaterialDigest = `in`.nishantapps.vesper.BuildConfig.MATERIAL_SDK_SHA256
     .takeIf { `in`.nishantapps.vesper.BuildConfig.DEBUG && it.matches(Regex("[0-9a-f]{64}")) }
 private val localDigests = mapOf(LOCAL_ORIGINAL_SDK to localOriginalDigest, LOCAL_MATERIAL_SDK to localMaterialDigest)
     .mapNotNull { (name, digest) -> digest?.let { name to it } }.toMap()
-internal val catalog = localDigests + mapOf(
+internal val catalog = communityDigests + localDigests + nativeCatalog + mapOf(
     "Orbit" to "16e3a327705e0be56801a481a5d658d938bc86c0ec20ba653c7d2ee178aa59a6",
     "Paper" to "731980ecef55b4960dad0c23fa4d17816eac07dcdda1b9fd397f927f75af146c"
 )
@@ -38,19 +50,21 @@ internal val sdkPackGrants: Map<String, Set<Capability>> = localDigests.values.a
         Capability.AUDIO_SETTINGS_READ, Capability.AUDIO_SETTINGS_EDIT, Capability.ARTWORK_READ,
         Capability.HOST_UI, Capability.HOST_ADVANCED_UI, Capability.PACK_STORAGE_READ, Capability.PACK_STORAGE_WRITE
     )
+} + communityDigests.values.associateWith {
+    setOf(Capability.PLAYER_READ, Capability.PLAYER_CONTROL)
 }
 // Registry keys are reviewed SHA-256 digests, never mutable pack names.
-internal val sdkUiPacks: Set<String> = localDigests.keys.filter { name -> catalog.getValue(name) in sdkPackGrants }.toSet()
+internal val sdkUiPacks: Set<String> = (localDigests.keys + communityDigests.keys).filter { name -> catalog.getValue(name) in sdkPackGrants }.toSet()
 
 private fun archiveLimit(name: String) =
-    if (name in sdkUiPacks) UiArchive.ARCHIVE_BYTES else UiArchive.LEGACY_BYTES
+    if (name in sdkUiPacks || name in nativeCatalog) UiArchive.ARCHIVE_BYTES else UiArchive.LEGACY_BYTES
 
 // Authenticate the whole archive before interpreting entries. Legacy archives remain dex-only.
 internal fun verifiedPack(name: String, archive: ByteArray): UiArchive.Content {
     require(archive.size in 1..archiveLimit(name))
     val hash = MessageDigest.getInstance("SHA-256").digest(archive).joinToString("") { "%02x".format(it) }
     require(catalog.getValue(name) == hash)
-    return UiArchive.parse(archive, modern = name in sdkUiPacks)
+    return UiArchive.parse(archive, modern = name in sdkUiPacks || name in nativeCatalog)
 }
 internal fun verifiedDex(name: String, archive: ByteArray): ByteArray = verifiedPack(name, archive).dex
 
@@ -67,7 +81,8 @@ internal fun readPack(context: Context, name: String): ByteArray =
 internal fun importPack(context: Context, uri: android.net.Uri): String {
     require(uri.scheme == "content")
     val bytes = requireNotNull(context.contentResolver.openInputStream(uri)).use { UiArchive.read(it, UiArchive.ARCHIVE_BYTES) }
-    val name = catalog.keys.filter { runCatching { verifiedDex(it, bytes) }.isSuccess }.singleOrNull()
+    val hash = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+    val name = catalog.filterValues { it == hash }.keys.singleOrNull()
     return requireNotNull(name).also { install(context, it, bytes) }
 }
 

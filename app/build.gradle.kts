@@ -7,6 +7,21 @@ plugins {
 // Extensions remain experimental; only an explicitly opted-in debug build can run them.
 // Keep the experimental Google Cast SDK out of every ordinary and release build.
 val googleCastExperimental = providers.gradleProperty("vesperGoogleCastExperimental").orNull == "true"
+// Verify signed publisher metadata before embedding the archive allowlist.
+val publishersDir = rootProject.file("publishers")
+val publisherReleases = fileTree(publishersDir.resolve("releases")) { include("*.json") }.files.sortedBy { it.name }
+val publisherPins = if (publisherReleases.isEmpty()) "" else {
+    val authority = publishersDir.resolve("root.pub").readText().trim()
+    val minimum = publishersDir.resolve("min-version").readText().trim()
+    val snapshot = publishersDir.resolve("registry.json")
+    val pins = providers.exec {
+        commandLine("node", publishersDir.resolve("keys.mjs"), "catalog", authority, snapshot, minimum)
+        args(publisherReleases.map { it.absolutePath })
+    }.standardOutput.asText.get().trim()
+    require(pins.split(",").size == publisherReleases.size &&
+        pins.split(",").all { it.matches(Regex("[a-z0-9-]{1,39}=[a-f0-9]{64}")) })
+    pins
+}
 // Local development only: pin the separately built SDK pack by its whole-archive digest.
 val localMaterialSdkDigest = providers.gradleProperty("vesperMaterialSdkSha256").orNull.orEmpty()
 require(localMaterialSdkDigest.isEmpty() || localMaterialSdkDigest.matches(Regex("[0-9a-f]{64}"))) {
@@ -52,7 +67,18 @@ if (googleCastExperimental) {
         "The experimental Google Cast source set must be tested in isolation."
     }
 }
+// Compile the pack's search and routing model only for its existing JVM tests.
+val originalTestModel = tasks.register<Sync>("originalTestModel") {
+    from(rootProject.file("ui-packs/original/native/src/main/java/in/nishantapps/vesper/ui/settings")) {
+        include("SettingsCategory.kt")
+    }
+    into(layout.buildDirectory.dir("generated/originalTestModel"))
+}
+tasks.matching { it.name.endsWith("UnitTestKotlin") }.configureEach { dependsOn(originalTestModel) }
+
 android {
+    sourceSets.getByName("main").kotlin.srcDir(rootProject.file("vesper-sdk/compose-models/src/main/kotlin"))
+    sourceSets.getByName("test").kotlin.srcDir(layout.buildDirectory.dir("generated/originalTestModel").get().asFile)
     sourceSets.getByName("main").kotlin.srcDir(if (googleCastExperimental) "src/castExperimental/kotlin" else "src/castStub/kotlin")
     if (googleCastExperimental) {
         sourceSets.getByName("debug").manifest.srcFile("src/castExperimental/AndroidManifest.xml")
@@ -83,6 +109,7 @@ android {
         buildConfigField("boolean", "AUTHORIZED_FLAC_ENABLED", "true")
         buildConfigField("boolean", "VESPER_EXTENSIONS_ENABLED", "false")
         buildConfigField("boolean", "VESPER_SDK_HOME", "false")
+        buildConfigField("String", "COMMUNITY_PINS", "\"$publisherPins\"")
         buildConfigField("String", "ORIGINAL_SDK_SHA256", "\"\"")
         buildConfigField("String", "MATERIAL_SDK_SHA256", "\"\"")
         buildConfigField("boolean", "DISCORD_PRESENCE_AVAILABLE", discordEnabled.toString())

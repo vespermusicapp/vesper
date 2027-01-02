@@ -1,21 +1,5 @@
 package `in`.nishantapps.vesper.ui.theme
 
-
-
-import android.content.Context
-import android.hardware.Sensor
-import android.hardware.SensorEvent
-import android.hardware.SensorEventListener
-import android.hardware.SensorManager
-import android.view.Surface
-import android.view.WindowManager
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.remember
-import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlin.math.exp
 
 /** Bounded screen-space motion relative to the device's comfortable resting angle. */
@@ -50,66 +34,4 @@ internal class FluidMotion {
         val smooth=1f-exp(-step/.16f)
         x+=(targetX-x)*smooth; y+=(targetY-y)*smooth
     }
-}
-
-/** Only listen while the activity is resumed; no sensor data is stored or transmitted. */
-@Composable
-internal fun rememberFluidMotion(enabled: Boolean): FluidMotion {
-    val context=LocalContext.current
-    val lifecycle=LocalLifecycleOwner.current.lifecycle
-    val motion=remember { FluidMotion() }
-    DisposableEffect(context,lifecycle,enabled) {
-        val manager=context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
-        // Accelerometer supplies both gravity (tilt) and translational movement.
-        val sensor=manager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
-            ?: manager?.getDefaultSensor(Sensor.TYPE_GRAVITY)
-        var previous=0L
-        var previousRotation: Int? = null
-        var registered=false
-        val windows=context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
-        val listener=object:SensorEventListener {
-            @Suppress("DEPRECATION")
-            override fun onSensorChanged(event:SensorEvent) {
-                if(event.values.size<2) return
-                val a=event.values[0]; val b=event.values[1]
-                val rotation=windows?.defaultDisplay?.rotation ?: Surface.ROTATION_0
-                if(previousRotation != null && rotation != previousRotation) {
-                    motion.reset()
-                    previous=0L
-                }
-                previousRotation=rotation
-                val (screenX,screenY)=when(rotation) {
-                    Surface.ROTATION_90 -> b to a
-                    Surface.ROTATION_180 -> a to -b
-                    Surface.ROTATION_270 -> -b to -a
-                    else -> -a to b
-                }
-                val dt=if(previous==0L) .02f else (event.timestamp-previous)/1e9f
-                previous=event.timestamp
-                motion.sample(screenX,screenY,dt,event.sensor.type==Sensor.TYPE_GRAVITY)
-            }
-            override fun onAccuracyChanged(sensor:Sensor?,accuracy:Int) = Unit
-        }
-        fun stop() {
-            if(registered) manager?.unregisterListener(listener)
-            registered=false; previous=0L; previousRotation=null; motion.reset()
-        }
-        fun start() {
-            if(enabled && !registered && manager!=null && sensor!=null) {
-                // 30 Hz is sufficient for a 10–25 fps fluid field and its smoothed tilt.
-                registered=manager.registerListener(listener,sensor,33_333)
-            }
-        }
-        val observer=LifecycleEventObserver { _,event ->
-            when(event) {
-                Lifecycle.Event.ON_RESUME -> start()
-                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> stop()
-                else -> Unit
-            }
-        }
-        lifecycle.addObserver(observer)
-        if(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) start()
-        onDispose { lifecycle.removeObserver(observer); stop() }
-    }
-    return motion
 }

@@ -2,11 +2,7 @@ package `in`.nishantapps.vesper.core.model
 
 import `in`.nishantapps.vesper.data.catalog.YouTubeKind
 
-/** Queue entries retain their own catalog origin even when played in another collection. */
-data class QueueTrackOrigin(
-    val id:String,val title:String,val artist:String,val artUri:String?,
-    val kind:YouTubeKind?=null,val remoteId:String?=null,val params:String?=null
-)
+typealias QueueTrackOrigin = vesper.compose.model.SdkQueueOrigin
 
 internal val Track.isRemoteTrack get()=id.startsWith("yt-track-")
 internal val Record.hasRemoteTracks get()=tracks.any { it.isRemoteTrack }

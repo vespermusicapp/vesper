@@ -229,7 +229,7 @@ internal fun YouTubeLoginScreen(model: RoomModel,onClose: () -> Unit) {
                 if(onMusicPage) {
                     Text(stringResource(R.string.ui_connect_this_account),color=Ink,fontSize=17.sp,fontWeight=FontWeight.SemiBold)
                     Text(stringResource(R.string.ui_use_this_device_only_youtube_music_session_in_vesper),color=Muted,fontSize=12.sp)
-            GlassActionButton(
+            HostButton(
                 onClick = {
                     val view = webView
                     if (view != null && onMusicPage && isMusicSessionPage(view.url.orEmpty())) {
@@ -253,7 +253,7 @@ internal fun YouTubeLoginScreen(model: RoomModel,onClose: () -> Unit) {
             }
 
                 } else if(musicHandoff) {
-                    GlassActionButton(onClick={webView?.loadUrl(MUSIC_ORIGIN)},
+                    HostButton(onClick={webView?.loadUrl(MUSIC_ORIGIN)},
                         enabled=!busy,modifier=Modifier.fillMaxWidth().height(48.dp)) {
                         Text(stringResource(R.string.ui_continue_to_youtube_music))
                         Icon(RecordIcons.Chevron,null,Modifier.size(20.dp))
@@ -262,7 +262,7 @@ internal fun YouTubeLoginScreen(model: RoomModel,onClose: () -> Unit) {
                     Text(stringResource(R.string.ui_sign_in_on_google_s_page_to_continue),color=Muted,fontSize=12.sp)
                 }
                 if(navigationError!=null || model.youtubeAccountError!=null) {
-                    GlassActionButton(onClick={navigationError=null;if(rendererFailed){rendererFailed=false;progress=0}else webView?.reload()},enabled=!busy) {
+                    HostButton(onClick={navigationError=null;if(rendererFailed){rendererFailed=false;progress=0}else webView?.reload()},enabled=!busy) {
                         Text(stringResource(R.string.ui_reload_page))
                     }
                 }

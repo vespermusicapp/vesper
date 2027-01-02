@@ -82,30 +82,30 @@ internal fun GoogleFontPicker(asPage:Boolean=false) {
             error?.let{Text(it,color=Muted,fontSize=13.sp)}
             if(review!=null) {
                 Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                    GlassActionButton({pending=null;error=null},Modifier.weight(1f),enabled=!busy){Text(stringResource(R.string.ui_decline))}
-                    GlassActionButton({run("Couldn't install the font. Your current font is unchanged."){
+                    HostButton({pending=null;error=null},Modifier.weight(1f),enabled=!busy){Text(stringResource(R.string.ui_decline))}
+                    HostButton({run("Couldn't install the font. Your current font is unchanged."){
                         GoogleFontStore.acceptAndInstall(context,review,review.licenseHash);pending=null
                     }},Modifier.weight(1.5f),enabled=!busy){Text(uiText(if(busy)stringResource(R.string.ui_downloading) else stringResource(R.string.ui_accept_download)))}
                 }
-            } else GlassActionButton({showCurrentLicense=false},Modifier.fillMaxWidth()){Text(stringResource(R.string.ui_back))}
+            } else HostButton({showCurrentLicense=false},Modifier.fillMaxWidth()){Text(stringResource(R.string.ui_back))}
         } else {
             if(!asPage)Text(stringResource(R.string.ui_app_font),color=Ink,fontSize=30.sp,fontWeight=FontWeight.SemiBold)
-            Column(Modifier.fillMaxWidth().glass(20).padding(16.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
+            Column(Modifier.fillMaxWidth().hostPanel(20).padding(16.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
                 Text(active?.name ?: stringResource(R.string.ui_system_default),color=Muted,fontSize=12.sp)
                 Text(stringResource(R.string.ui_music_for_the_moment),color=Ink,fontSize=26.sp,fontWeight=FontWeight.SemiBold)
                 Text(stringResource(R.string.ui_your_music_your_way_123),color=Muted,fontSize=15.sp)
-                if(active!=null)GlassActionButton({showCurrentLicense=true},enabled=!busy){Text(stringResource(R.string.ui_view_accepted_license))}
+                if(active!=null)HostButton({showCurrentLicense=true},enabled=!busy){Text(stringResource(R.string.ui_view_accepted_license))}
             }
-            GlassTextField(query,{query=it.take(100)},Modifier.fillMaxWidth(),singleLine=true,
-                placeholder={Text(stringResource(R.string.ui_search_google_fonts))},leadingIcon={Icon(SettingsIcons.Search,null,tint=Muted)})
-            if(active!=null)GlassActionButton({run("Couldn't reset the font."){GoogleFontStore.reset(context)}},Modifier.fillMaxWidth(),enabled=!busy){Text(stringResource(R.string.ui_use_system_default))}
+            HostSearch(query,{query=it.take(100)},Modifier.fillMaxWidth(),singleLine=true,
+                placeholder={Text(stringResource(R.string.ui_search_google_fonts))},leadingIcon={Icon(RecordIcons.Search,null,tint=Muted)})
+            if(active!=null)HostButton({run("Couldn't reset the font."){GoogleFontStore.reset(context)}},Modifier.fillMaxWidth(),enabled=!busy){Text(stringResource(R.string.ui_use_system_default))}
             error?.let{Text(it,color=Muted,fontSize=13.sp)}
             val names=remember(catalog,query){catalog?.names.orEmpty().filter{it.contains(query.trim(),ignoreCase=true)}}
             if(busy)LinearProgressIndicator(Modifier.fillMaxWidth(),color=Accent)
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                 Text(if(catalog==null)stringResource(R.string.ui_loading_catalog) else if(refreshing)stringResource(R.string.ui_refreshing_catalog) else stringResource(R.string.ui_value_of_value_fonts , (names.size).toString(), (catalog!!.names.size).toString()),
                     Modifier.weight(1f),color=Muted,fontSize=12.sp)
-                GlassActionButton({scope.launch{refresh(true)}},enabled=!busy && !refreshing){Text(stringResource(R.string.ui_refresh))}
+                HostButton({scope.launch{refresh(true)}},enabled=!busy && !refreshing){Text(stringResource(R.string.ui_refresh))}
             }
             refreshNotice?.let{Text(it,color=Muted,fontSize=12.sp)}
             LazyColumn(Modifier.fillMaxWidth().weight(1f,fill=asPage).then(if(asPage)Modifier else Modifier.heightIn(max=330.dp))) {
@@ -116,7 +116,7 @@ internal fun GoogleFontPicker(asPage:Boolean=false) {
                         }
                     }.padding(vertical=14.dp,horizontal=4.dp),verticalAlignment=Alignment.CenterVertically) {
                         Text(name,Modifier.weight(1f),color=Ink,fontSize=16.sp,fontFamily=FontFamily.SansSerif)
-                        Icon(if(name==active?.name)RecordIcons.Done else SettingsIcons.Chevron,
+                        Icon(if(name==active?.name)RecordIcons.Done else RecordIcons.Chevron,
                             if(name==active?.name)stringResource(R.string.ui_selected) else null,tint=Muted,modifier=Modifier.size(20.dp))
                     }
                     HorizontalDivider(color=Ink.copy(alpha=.05f))

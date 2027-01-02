@@ -40,6 +40,8 @@ import androidx.compose.ui.platform.LocalConfiguration
 internal val LocalPackPlayer = staticCompositionLocalOf<vesper.sdk.PlayerApi> { error("No active pack session") }
 private fun countKey(name: String) = "download-count-" + catalog.getValue(name)
 
+internal typealias OriginalScreen = @Composable (vesper.compose.NativeSession, vesper.compose.NativeUpdates) -> Unit
+
 private enum class Stage { WELCOME, PICK, LOAD, ACTIVE, ACCOUNT, LOGIN, CAST, ADVANCED }
 private data class Request(val name: String, val download: Boolean)
 
@@ -56,6 +58,7 @@ internal fun CoreEntry(room: RoomModel, updates: `in`.nishantapps.vesper.data.up
         else -> Stage.LOAD
     }) }
     var request by remember { mutableStateOf(if (stage == Stage.LOAD) Request(initial!!, false) else null) }
+    var composeScreen by remember { mutableStateOf<OriginalScreen?>(null) }
     var frame by remember { mutableStateOf<NowPlaying?>(null) }
     var document by remember { mutableStateOf<UiDocument?>(null) }
     val configuration = LocalConfiguration.current
@@ -93,6 +96,14 @@ internal fun CoreEntry(room: RoomModel, updates: `in`.nishantapps.vesper.data.up
     val sdkVideoVisible = stage == Stage.ACTIVE && document?.root?.let(::hasVideo) == true
     var hadSdkVideo by remember { mutableStateOf(false) }
     LaunchedEffect(fullscreen) { latestFullscreenChanged(fullscreen) }
+    // Keep the snapshot subscription active while Core restores disk data and refreshes it.
+    // A new screen or playback tick must not restart the Home request.
+    val discoverySession = connection?.takeIf {
+        document != null && Capability.DISCOVERY_READ in it.sdk.media.grants
+    }
+    LaunchedEffect(discoverySession, room.youtubeAccountRevision) {
+        if (discoverySession != null && room.includesYouTube) room.loadRemoteHome()
+    }
     LaunchedEffect(connection, environment) { connection?.updateEnvironment(environment) }
     LaunchedEffect(sdkVideoVisible) {
         room.setSdkVideoSurfaceVisible(sdkVideoVisible)
@@ -154,7 +165,9 @@ internal fun CoreEntry(room: RoomModel, updates: `in`.nishantapps.vesper.data.up
                 val name = withContext(Dispatchers.IO) { importPack(context, uri) }
                 error = 0
                 stage = Stage.LOAD
-                request = Request(name, false)
+                if (name == request?.name && (composeScreen != null || document != null || frame != null)) {
+                    stage = Stage.ACTIVE
+                } else request = Request(name, false)
             } catch (cancel: CancellationException) { throw cancel }
             catch (_: Exception) { error = R.string.pack_import_error }
             finally { importing = false }
@@ -166,6 +179,7 @@ internal fun CoreEntry(room: RoomModel, updates: `in`.nishantapps.vesper.data.up
         activeNative = null
         connection?.close()
         connection = null
+        composeScreen = null
         frame = null
         document = null
         request = null
@@ -199,6 +213,7 @@ internal fun CoreEntry(room: RoomModel, updates: `in`.nishantapps.vesper.data.up
         if (connection != null && room.videoModeSelected) room.closeMusicVideo()
         connection?.close()
         connection = null
+        composeScreen = null
         frame = null
         document = null
         val bytes = try {
@@ -209,6 +224,20 @@ internal fun CoreEntry(room: RoomModel, updates: `in`.nishantapps.vesper.data.up
             return@LaunchedEffect
         }
         withContext(Dispatchers.IO) { prefs.edit().putString("starting", next.name).commit() }
+        if (next.name == NATIVE_ORIGINAL) {
+            try {
+                composeScreen = withContext(Dispatchers.Default) { OriginalComposeHost.open(bytes) }
+                stage = Stage.ACTIVE
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (failure: Exception) {
+                android.util.Log.e("VesperPacks", "Original could not load", failure)
+                reset(R.string.pack_recovery)
+            } catch (failure: LinkageError) {
+                android.util.Log.e("VesperPacks", "Original is incompatible", failure)
+                reset(R.string.pack_recovery)
+            }
+            return@LaunchedEffect
+        }
         val grants = if (next.name in sdkUiPacks) sdkPackGrants.getValue(catalog.getValue(next.name)).toMutableSet()
             else mutableSetOf(Capability.PLAYER_READ, Capability.PLAYER_CONTROL)
         if (next.name == "Orbit" && prefs.getBoolean(countKey(next.name), false)) {
@@ -237,7 +266,7 @@ internal fun CoreEntry(room: RoomModel, updates: `in`.nishantapps.vesper.data.up
         delay(10000)
         if (frame == null && document == null && worker === connection) reset(R.string.pack_recovery)
     }
-    val activeName = frame?.name ?: if (document != null) request?.name else null
+    val activeName = if (composeScreen != null) NATIVE_ORIGINAL else frame?.name ?: if (document != null) request?.name else null
     LaunchedEffect(activeName) {
         val active = activeName ?: return@LaunchedEffect
         withFrameNanos { }
@@ -251,6 +280,15 @@ internal fun CoreEntry(room: RoomModel, updates: `in`.nishantapps.vesper.data.up
         }
         room.markStartupHomeDrawn()
         android.util.Log.i("VesperPacks", "Activated verified pack $active")
+    }
+    val original = composeScreen
+    if (stage == Stage.ACTIVE && original != null) {
+        // RecordRoom owns its edge-to-edge canvas, theme, BackHandlers and session layer.
+        LaunchedEffect(openPlayer, room.currentRecord) {
+            if (openPlayer && room.currentRecord != null) { room.showPlayer(); consumed() }
+        }
+        original(remember(room) { vesper.compose.NativeSession(room) }, remember(updates) { vesper.compose.NativeUpdates(updates) })
+        return
     }
     val available = frame
     val packState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
@@ -272,7 +310,7 @@ internal fun CoreEntry(room: RoomModel, updates: `in`.nishantapps.vesper.data.up
                         BackHandler { reset(0) }
                         Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
                             CircularProgressIndicator()
-                            Text(stringResource(R.string.pack_opening, request?.name.orEmpty()), Modifier.padding(20.dp))
+                            Text(stringResource(R.string.pack_opening, request?.name?.let { publisherIds[it]?.let { id -> "@$id" } ?: it }.orEmpty()), Modifier.padding(20.dp))
                             TextButton({ reset(0) }) { Text(stringResource(R.string.pack_cancel)) }
                         }
                     }
@@ -341,10 +379,34 @@ internal fun CoreEntry(room: RoomModel, updates: `in`.nishantapps.vesper.data.up
                     Stage.LOGIN -> YouTubeLoginScreen(room) { stage = Stage.ACCOUNT }
                     Stage.ADVANCED -> {
                         val surface = activeNative
-                        if (surface != null) SdkNativePage(surface, room, updates, done = {
-                            activeNative = null
-                            stage = Stage.ACTIVE
-                        })
+                        val worker = connection
+                        val current = document
+                        val closePage = { activeNative = null; stage = Stage.ACTIVE }
+                        // Only the pinned Original directory gets floating controls. Keep consent,
+                        // authentication and service data in Core, with no extension body or dialogs.
+                        if (surface == HostSurface.INTEGRATIONS && activeName == LOCAL_ORIGINAL_SDK &&
+                            current != null && worker != null && current.floating.navigation != null) {
+                            val shell = current.copy(root = UiNode("native-body", UiKind.SPACER),
+                                overlays = emptyList(), screenKey = "native-integrations")
+                            val inputs = remember(worker, room.youtubeAccountRevision) {
+                                ArtworkInputs(playbackScope(context), { playbackScope(context) },
+                                    { maxOf(AudioPulse.beat, AudioPulse.bass * .35f) })
+                            }
+                            val font by GoogleFontStore.active.collectAsState()
+                            MaterialTheme(typography = remember(font) { appTypography(font?.family) }) {
+                                SdkDocumentScreen(shell, worker.sdk, worker.assets, inputs, environment.reducedMotion,
+                                    renderVideo = { _, _ -> }, send = { event ->
+                                        if (event.nodeId.startsWith("nav-") || event.nodeId == "mini-info" &&
+                                            event.kind in setOf(UiEventKind.CLICK, UiEventKind.SWIPE_UP)) closePage()
+                                        worker.event(event)
+                                    }, openPicker = closePage)
+                                val bottom = (shell.floating.navigation?.style?.heightDp ?: 0) +
+                                    (shell.floating.miniPlayer?.style?.heightDp ?: 0) + 24
+                                Box(Modifier.fillMaxSize().padding(bottom = bottom.dp)) {
+                                    SdkNativePage(surface, room, updates, branded = true, done = closePage)
+                                }
+                            }
+                        } else if (surface != null) SdkNativePage(surface, room, updates, done = closePage)
                     }
                     Stage.CAST -> {
                         BackHandler { stage = Stage.ACTIVE }
@@ -401,16 +463,23 @@ private fun PackPicker(active: String?, error: Int, refresh: Int, importing: Boo
         Text(stringResource(R.string.pack_hint))
         if (error != 0) Text(stringResource(error), color = MaterialTheme.colorScheme.error)
         if (importing) LinearProgressIndicator(Modifier.fillMaxWidth())
-        (localSdkNames + catalog.keys).forEach { name ->
+        (localSdkNames + catalog.keys).filter { it != LOCAL_ORIGINAL_SDK || it in catalog }.forEach { name ->
+            val publisher = publisherIds[name]
             val (description, color) = when (name) {
+                NATIVE_ORIGINAL -> R.string.pack_original_compose_detail to Color(0xFFE0DDFF)
                 LOCAL_ORIGINAL_SDK -> R.string.pack_original_sdk to Color(0xFFFFCCB4)
                 LOCAL_MATERIAL_SDK -> R.string.pack_material_sdk to Color(0xFFFFBE9C)
                 "Orbit" -> R.string.pack_orbit to Color(0xFFC5B9FF)
-                else -> R.string.pack_paper to Color(0xFFFFF5E7)
+                "Paper" -> R.string.pack_paper to Color(0xFFFFF5E7)
+                else -> R.string.pack_registered_detail to Color(0xFFB2D9FF)
             }
             Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp), color = color.copy(alpha = .10f)) {
                 Column(Modifier.padding(18.dp)) {
-                    Text(if (name == LOCAL_ORIGINAL_SDK) stringResource(R.string.pack_original_sdk_name) else name, color = color, fontSize = 23.sp, fontWeight = FontWeight.SemiBold)
+                    Text(when (name) {
+                        NATIVE_ORIGINAL -> stringResource(R.string.pack_original_compose_name)
+                        LOCAL_ORIGINAL_SDK -> stringResource(R.string.pack_original_sdk_name)
+                        else -> publisher?.let { "@$it · ${catalog.getValue(name).take(8)}" } ?: name
+                    }, color = color, fontSize = 23.sp, fontWeight = FontWeight.SemiBold)
                     Text(stringResource(description), Modifier.padding(vertical = 8.dp), fontSize = 14.sp)
                     if (name !in catalog) Text(stringResource(R.string.pack_sdk_unavailable_detail), fontSize = 12.sp)
                     if (name == "Orbit") {

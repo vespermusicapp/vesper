@@ -1,28 +1,6 @@
 package `in`.nishantapps.vesper.data.downloads
 
-/**
- * User-facing audio quality for downloads. The provider exposes several audio-only formats
- * per track; Vesper maps them onto these three tiers and always records which exact
- * bitrates were really available for a track.
- */
-internal enum class DownloadQuality(val label:String,val short:String,val targetKbps:Int,val detail:String) {
-    LOW("Low","LQ",64,"Smallest files, about 64 kbps"),
-    MEDIUM("Medium","MQ",160,"Balanced, about 160 kbps"),
-    HIGH("High","HQ",256,"Best available, up to 256 kbps");
-
-    companion object {
-        fun of(raw:String?):DownloadQuality=entries.firstOrNull{it.name.equals(raw?.trim(),true)} ?: HIGH
-        /** Ascending ladder used by every quality row and badge. */
-        val ladder get()=listOf(LOW,MEDIUM,HIGH)
-        /** The closest tier a stored bitrate belongs to, used for imported local audio. */
-        fun nearest(kbps:Int):DownloadQuality=when {
-            kbps<=0 -> HIGH
-            kbps<96 -> LOW
-            kbps<200 -> MEDIUM
-            else -> HIGH
-        }
-    }
-}
+typealias DownloadQuality = vesper.compose.model.SdkDownloadQuality
 
 /** One audio-only stream returned by the catalog. Bitrates are already converted to kbps. */
 internal data class AudioFormatInfo(

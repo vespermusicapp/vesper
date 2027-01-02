@@ -32,4 +32,4 @@ else:
         errors.append("Original SDK must depend on the published SDK, not :app")
 if errors:
     raise SystemExit("\n".join(errors))
-print("PASS: Original UI is independently compiled and host-process Original loading is retired")
+print("PASS: Original SDK remains isolated. Verify the separate debug-only native pack with check-original-compose.py")

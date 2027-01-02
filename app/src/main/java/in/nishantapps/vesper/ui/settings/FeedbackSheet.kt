@@ -23,7 +23,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import `in`.nishantapps.vesper.ui.components.Accent
-import `in`.nishantapps.vesper.ui.components.GlassActionButton
+import `in`.nishantapps.vesper.ui.components.HostButton
 import `in`.nishantapps.vesper.ui.components.Ink
 import `in`.nishantapps.vesper.ui.components.Muted
 import androidx.compose.runtime.*
@@ -99,7 +99,7 @@ internal fun FeedbackSheet(prompt: FeedbackPrompt, asPage: Boolean = false, onCl
         )
         if(success) {
             Text(stringResource(R.string.ui_your_feedback_has_been_submitted), color = Muted, fontSize = 14.sp)
-            GlassActionButton(onClick = onClose, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.ui_done), color = Accent) }
+            HostButton(onClick = onClose, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.ui_done), color = Accent) }
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 RatingRow(stringResource(R.string.ui_overall_experience), overall, !busy) { overall = it }
@@ -121,7 +121,7 @@ internal fun FeedbackSheet(prompt: FeedbackPrompt, asPage: Boolean = false, onCl
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TextButton(onClick = onClose, enabled = !busy) { Text(stringResource(R.string.ui_not_now), color = Muted) }
-                GlassActionButton(enabled = !busy && overall > 0 && design > 0 && playback > 0, modifier = Modifier.weight(1f), onClick = {
+                HostButton(enabled = !busy && overall > 0 && design > 0 && playback > 0, modifier = Modifier.weight(1f), onClick = {
                     busy = true
                     error = false
                     scope.launch {

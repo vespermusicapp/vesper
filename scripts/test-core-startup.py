@@ -39,20 +39,27 @@ def screen(label, click=False):
         time.sleep(.6)
     raise AssertionError(label)
 
+for attempt in range(90):
+    if shell("getprop", "sys.boot_completed").strip() == "1":
+        break
+    time.sleep(2)
+else:
+    raise SystemExit("Emulator did not finish booting")
+shell("input", "keyevent", "82")
 if "package:"+app in shell("pm","list","packages").splitlines():
     raise SystemExit("Requires a clean emulator")
-fixture_path = Path("ui-packs/original/sdk/build/distributions/Original.vesperui")
+fixture_path = Path("ui-packs/original/native/build/distributions/Original.vesperui")
 if not fixture_path.is_file():
     raise SystemExit("Build Original.vesperui and assembleDebug with its SHA-256 before testing")
 apk = "app/build/outputs/apk/debug/app-debug.apk"
 print(adb("install",apk),flush=True)
 start()
 screen("Choose a UI pack", True)
-screen("Original")
+screen("Original Vesper")
 # Install an official offline fixture to test activation independently of the network.
 def fixture(data):
     shell("run-as",app,"mkdir","-p","no_backup")
-    adb("shell","-T","run-as",app,"tee","no_backup/pack-OriginalSdk.vesperui",stdin=data)
+    adb("shell","-T","run-as",app,"tee","no_backup/pack-OriginalCompose.vesperui",stdin=data)
 fixture(fixture_path.read_bytes())
 start()
 screen("Use pack", True)

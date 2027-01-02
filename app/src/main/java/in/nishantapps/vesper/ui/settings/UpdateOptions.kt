@@ -45,7 +45,7 @@ internal fun UpdateOptions(controller:UpdateController,onChangelog:()->Unit,asPa
                 if(!asPage)Headline(stringResource(R.string.ui_software_update),26)
                 Text(stringResource(R.string.ui_installed_v)+BuildConfig.VERSION_NAME,color=Muted,fontSize=13.sp)
                 when(val status=result) {
-                    AppUpdateState.Checking->Row(Modifier.fillMaxWidth().glass(20).padding(16.dp),
+                    AppUpdateState.Checking->Row(Modifier.fillMaxWidth().hostPanel(20).padding(16.dp),
                         verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                         CircularProgressIndicator(Modifier.size(24.dp),color=Accent,strokeWidth=2.dp)
                         Text(stringResource(R.string.ui_checking_for_updates),color=Ink,fontSize=15.sp)
@@ -53,7 +53,7 @@ internal fun UpdateOptions(controller:UpdateController,onChangelog:()->Unit,asPa
                     AppUpdateState.Current->Text(stringResource(R.string.ui_you_re_up_to_date),color=Accent,fontSize=18.sp)
                     AppUpdateState.Unavailable->Text(stringResource(R.string.ui_no_public_stable_release_is_available_yet_or_the_repository_is),color=Muted,fontSize=14.sp,lineHeight=20.sp)
                     is AppUpdateState.Failed->Text(status.message,color=Muted,fontSize=14.sp,lineHeight=20.sp)
-                    is AppUpdateState.Downloading->Column(Modifier.fillMaxWidth().glass(20).padding(14.dp),
+                    is AppUpdateState.Downloading->Column(Modifier.fillMaxWidth().hostPanel(20).padding(14.dp),
                         verticalArrangement=Arrangement.spacedBy(10.dp)) {
                         Text(stringResource(R.string.ui_downloading_0989b19f0)+status.release.tag,color=Accent,fontSize=17.sp,fontWeight=FontWeight.Medium)
                         if(status.total>0)LinearProgressIndicator(progress={ (status.bytes.toFloat()/status.total).coerceIn(0f,1f) },
@@ -64,7 +64,7 @@ internal fun UpdateOptions(controller:UpdateController,onChangelog:()->Unit,asPa
                             color=Muted,fontSize=13.sp)
                         Text(stringResource(R.string.ui_saving_privately_inside_vesper_you_can_keep_listening_while_it),color=Muted,fontSize=12.sp)
                     }
-                    is AppUpdateState.Ready->Column(Modifier.fillMaxWidth().glass(20,1.15f).padding(14.dp),
+                    is AppUpdateState.Ready->Column(Modifier.fillMaxWidth().hostPanel(20,1.15f).padding(14.dp),
                         verticalArrangement=Arrangement.spacedBy(6.dp)) {
                         Text(stringResource(R.string.ui_update_ready),color=Accent,fontSize=17.sp,fontWeight=FontWeight.Medium)
                         Text(status.update.release.tag,color=Ink,fontSize=26.sp,fontWeight=FontWeight.SemiBold)
@@ -73,20 +73,20 @@ internal fun UpdateOptions(controller:UpdateController,onChangelog:()->Unit,asPa
                 }
                 release?.let {
                     if(it.notes.isNotBlank())ReleaseTimeline(listOf(ReleaseNotes(it.tag,null,noteSections(it.notes))))
-                    GlassActionButton({open(it.releaseUrl)},Modifier.fillMaxWidth()){Text(stringResource(R.string.ui_view_release_on_github))}
+                    HostButton({open(it.releaseUrl)},Modifier.fillMaxWidth()){Text(stringResource(R.string.ui_view_release_on_github))}
                 }
                 if(result !is AppUpdateState.Checking && result !is AppUpdateState.Downloading && ready==null)
-                    GlassActionButton({message=null;controller.check()},Modifier.fillMaxWidth()){Text(stringResource(R.string.ui_check_again))}
-                GlassActionButton(onChangelog,Modifier.fillMaxWidth()){Text(if(BuildConfig.DEBUG)stringResource(R.string.ui_preview_previous_release_changelog) else stringResource(R.string.ui_changelog))}
-                GlassActionButton({open(UPDATE_RELEASES)},Modifier.fillMaxWidth()){Text(stringResource(R.string.ui_all_releases_on_github))}
+                    HostButton({message=null;controller.check()},Modifier.fillMaxWidth()){Text(stringResource(R.string.ui_check_again))}
+                HostButton(onChangelog,Modifier.fillMaxWidth()){Text(if(BuildConfig.DEBUG)stringResource(R.string.ui_preview_previous_release_changelog) else stringResource(R.string.ui_changelog))}
+                HostButton({open(UPDATE_RELEASES)},Modifier.fillMaxWidth()){Text(stringResource(R.string.ui_all_releases_on_github))}
             }
             message?.let { Text(it,color=Accent,fontSize=12.sp,lineHeight=16.sp) }
-            if(ready!=null)GlassActionButton({controller.install(context){message=it}},Modifier.fillMaxWidth()) {
+            if(ready!=null)HostButton({controller.install(context){message=it}},Modifier.fillMaxWidth()) {
                 androidx.compose.material3.Icon(RecordIcons.Download,null,Modifier.size(19.dp),tint=Accent)
                 Spacer(Modifier.width(8.dp))
                 Text(stringResource(R.string.ui_install_update),color=Accent)
             }
-            GlassActionButton(onDone,Modifier.fillMaxWidth()){Text(if(ready!=null)stringResource(R.string.ui_later) else stringResource(R.string.ui_done))}
+            HostButton(onDone,Modifier.fillMaxWidth()){Text(if(ready!=null)stringResource(R.string.ui_later) else stringResource(R.string.ui_done))}
         }
     }
 }

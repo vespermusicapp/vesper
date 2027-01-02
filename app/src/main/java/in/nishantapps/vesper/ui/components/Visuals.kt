@@ -63,62 +63,6 @@ val Accent: Color
     @Composable get() = MaterialTheme.colorScheme.primary
 val Night = Color(0xff121016)
 
-fun Modifier.glass(radius: Int = 26, strength: Float = 1f): Modifier {
-    val shape = RoundedCornerShape(radius.dp)
-    return this.clip(shape)
-        .background(Brush.linearGradient(listOf(Color.White.copy(alpha=.09f*strength),Color.White.copy(alpha=.025f*strength),Color.White.copy(alpha=.06f*strength))))
-        .drawWithCache {
-            val corner=radius.dp.toPx()
-            val rim=Brush.verticalGradient(listOf(Color.White.copy(alpha=.22f*strength),Color.Transparent,Color.White.copy(alpha=.11f*strength)))
-            val stroke=Stroke(.75.dp.toPx())
-            onDrawWithContent {
-                drawContent()
-                drawRoundRect(rim,cornerRadius=CornerRadius(corner,corner),style=stroke)
-            }
-        }
-        .border(1.dp,Brush.verticalGradient(listOf(Color.White.copy(alpha=.20f*strength),Color.White.copy(alpha=.045f*strength),Color.White.copy(alpha=.095f*strength))),shape)
-}
-
-/** Same neutral glass rim as album controls, over a readability scrim. */
-internal fun Modifier.frostedChrome(radius: Int, backdropBlurred: Boolean): Modifier =
-    this.clip(RoundedCornerShape(radius.dp))
-        .background(Night.copy(alpha = if (backdropBlurred) .40f else .72f))
-        .glass(radius, .82f)
-
-@Composable
-fun GlassIcon(icon: ImageVector, label:String, modifier:Modifier=Modifier, selected:Boolean=false,
-    size:Int=44, themed:Boolean=false, glyphSize:Int?=null, foregroundOverride:Color?=null, backingOverride:Color?=null, animateGlyph:Boolean=false, onClick:()->Unit) {
-    val interaction=remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(if(pressed).975f else 1f,tween(120),label="icon press")
-    val accent=Accent
-    // The main transport button is a single solid accent; secondary icons stay matte.
-    // Banner and video contrast colors are explicitly computed by their callers.
-    val primary=themed && selected && size>=52 && backingOverride==null && foregroundOverride==null
-    val base=backingOverride ?: when {
-        primary -> accent
-        selected -> lerp(Night,accent,.20f).copy(alpha=.90f)
-        themed -> lerp(Night,accent,.09f).copy(alpha=.86f)
-        else -> lerp(Night,Ink,.08f).copy(alpha=.80f)
-    }
-    val pressedFill=if(backingOverride!=null)base else lerp(base,if(primary)Night else Ink,.08f)
-    val fill by androidx.compose.animation.animateColorAsState(if(pressed)pressedFill else base,tween(150),label="icon backing")
-    val selectedRim=if(selected && backingOverride!=null)Modifier.border(1.dp,accent.copy(alpha=.72f),CircleShape) else Modifier
-    Box(modifier.size(size.dp).graphicsLayer { scaleX=scale;scaleY=scale }
-        .adaptiveFocusOutline(size/2).clip(CircleShape).background(fill).then(selectedRim)
-        .clickable(interactionSource=interaction,indication=null,role=Role.Button,onClick=onClick),contentAlignment=Alignment.Center) {
-        val glyphTint=foregroundOverride ?: if(primary)Night else if(selected)Accent else Ink
-        val glyphModifier=Modifier.size((glyphSize ?: if(size>52)30 else 22).dp)
-        if(animateGlyph) {
-            Box(Modifier.semantics { contentDescription=label },contentAlignment=Alignment.Center) {
-                Crossfade(targetState=icon,animationSpec=tween(150,easing=FastOutSlowInEasing),label="player control glyph") { image ->
-                    Icon(image,null,tint=glyphTint,modifier=glyphModifier)
-                }
-            }
-        } else Icon(icon,label,tint=glyphTint,modifier=glyphModifier)
-    }
-}
-
 @Composable
 fun ProviderIcon(source: Source, modifier: Modifier = Modifier, color:Color=Ink) {
     if(source==Source.LOCAL){ Icon(RecordIcons.Note,uiText(source.label),modifier,tint=color); return }
@@ -183,7 +127,7 @@ private fun GlassArtworkPlaceholder(colors: List<Color>, description: String?, m
     val phase = transition.animateFloat(0f, 1f, infiniteRepeatable(tween(1150, easing = LinearEasing)), label = "dots")
     val tint = colors.firstOrNull() ?: Color(0xff665b70)
     val second = colors.getOrNull(1) ?: Color(0xffa49aaf)
-    Box(modifier.glass(12, .9f).semantics { contentDescription = description?.let { appText(R.string.ui_loading_value , (it).toString()) } ?: appText(R.string.ui_loading_artwork) },
+    Box(modifier.hostPanel(12, .9f).semantics { contentDescription = description?.let { appText(R.string.ui_loading_value , (it).toString()) } ?: appText(R.string.ui_loading_artwork) },
         contentAlignment = Alignment.Center) {
         Canvas(Modifier.matchParentSize()) {
             val span = size.maxDimension.coerceAtLeast(1f)
@@ -206,70 +150,4 @@ private fun GlassArtworkPlaceholder(colors: List<Color>, description: String?, m
 }
 
 @Composable
-fun FluidAtmosphere(record:Record, active:Boolean, modifier:Modifier=Modifier) {
-    // Smooth continuous advection of cover colors; the audio envelope only perturbs the motion.
-    val transition=rememberInfiniteTransition(label="fluid")
-    val phase by transition.animateFloat(0f,(PI*2).toFloat(),infiniteRepeatable(tween(26000,easing=LinearEasing)),label="flow")
-    var smoothed by remember { mutableFloatStateOf(0f) }
-    var impulse by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(active) {
-        var last=0L
-        while(true) withFrameNanos { now ->
-            val dt=if(last==0L).016f else ((now-last)/1e9f).coerceIn(.001f,.06f)
-            last=now
-            val target=if(active)AudioPulse.energy*.4f+AudioPulse.beat*.6f else 0f
-            smoothed+=(target-smoothed)*(1-exp(-dt*3.5f))
-            impulse+=(smoothed-impulse)*(1-exp(-dt*1.7f))
-        }
-    }
-    val colors=record.colors.ifEmpty { listOf(Color(0xff746b7b)) }
-    Canvas(modifier.background(Color.Black)) {
-        val w=size.width;val h=size.height;val span=max(w,h)
-        colors.take(12).forEachIndexed { i,c ->
-            val p=phase+(i*2.39996f)
-            val x=w*(.5f+(.36f+.07f*impulse)*sin(p+i*.37f))
-            val y=h*(.31f+.24f*cos(p*1.0f+i*.8f))
-            val radius=span*(.38f+.11f*sin(p+i)+smoothed*.13f)
-            drawRect(Brush.radialGradient(listOf(c.copy(alpha=.44f+smoothed*.13f),c.copy(alpha=.11f),Color.Transparent),Offset(x,y),radius))
-        }
-        drawRect(Brush.verticalGradient(listOf(Color.Black.copy(alpha=.10f),Color.Black.copy(alpha=.12f),Color.Black.copy(alpha=.79f),Color.Black),0f,h))
-    }
-}
-
-@Composable
-fun Vinyl(record: Record, spinning:Boolean, modifier:Modifier=Modifier, glow:Boolean=false,rotationOffset:Float=0f,artworkDecodeSize:Dp?=null) {
-    var rotation by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(spinning) {
-        if(spinning) {
-            var last=0L
-            while(true)withFrameNanos { now ->
-                if(last!=0L) rotation=(rotation+(now-last)/1e9f*18f)%360f
-                last=now
-            }
-        }
-    }
-    Box(modifier.aspectRatio(1f),contentAlignment=Alignment.Center) {
-        if(glow) Box(Modifier.fillMaxSize().clip(CircleShape).background(Brush.radialGradient(listOf((record.colors.maxByOrNull { it.luminance() } ?: Accent).copy(alpha=.45f),Color.Transparent))))
-        Canvas(Modifier.fillMaxSize(.965f)) {
-            val r=size.minDimension/2
-            drawCircle(Color(0xff111116))
-            drawCircle(Color(0xff302a33),r*.98f,style=Stroke(1.2.dp.toPx()))
-            for(i in 0..59) {
-                val radius=r*(.49f+i*.0082f)
-                drawCircle(if(i%3==0)Color(0xff343039) else Color(0xff201e25),radius,style=Stroke(.7.dp.toPx()))
-            }
-            rotate(rotation+rotationOffset) {
-                drawCircle(Brush.sweepGradient(listOf(Color.Transparent,Color.White.copy(alpha=.12f),Color.Transparent,Color.Transparent,Color.White.copy(alpha=.13f),Color.Transparent)))
-            }
-        }
-        Cover(record,Modifier.fillMaxSize(.45f).clip(CircleShape).graphicsLayer { rotationZ=rotation+rotationOffset },decodeSize=artworkDecodeSize)
-        Box(Modifier.size(7.dp).background(Color(0xff18151b),CircleShape).border(1.dp,Color.White.copy(alpha=.15f),CircleShape))
-    }
-}
-
-@Composable
-fun Eyebrow(text:String,color:Color=Accent) { Text(text,color=color,fontSize=10.sp,letterSpacing=1.5.sp,fontWeight=FontWeight.Medium) }
-@Composable
 fun Headline(text:String,size:Int=40,modifier:Modifier=Modifier) { Text(text,modifier,color=Ink,fontSize=size.sp,fontWeight=FontWeight.Light,letterSpacing=(-1.6).sp,lineHeight=(size+2).sp) }
-@Composable
-fun SourceBadge(source:Source) { Box(Modifier.size(40.dp).glass(20),contentAlignment=Alignment.Center){ProviderIcon(source,Modifier.size(22.dp))} }

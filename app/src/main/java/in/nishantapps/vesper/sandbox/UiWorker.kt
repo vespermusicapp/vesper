@@ -63,7 +63,7 @@ class UiWorker : Service() {
                 INSTALL, UPDATE -> {
                     check(modern == null)
                     val name = request.data.getString("name") ?: return@Handler true
-                    require(name in catalog && name !in sdkUiPacks)
+                    require(name in catalog && name !in sdkUiPacks && name != NATIVE_ORIGINAL)
                     val candidate = if (request.what == INSTALL) {
                         val dex = verifiedDex(name, checkNotNull(request.data.getByteArray("archive")))
                         val loader = dalvik.system.InMemoryDexClassLoader(

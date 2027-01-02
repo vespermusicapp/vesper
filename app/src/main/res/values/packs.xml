@@ -3,15 +3,15 @@
     <string name="pack_intro_detail">Download a UI pack to start listening. Switch designs anytime without losing your playlists, downloads or account.</string>
     <string name="pack_choose">Choose a UI pack</string>
     <string name="pack_heading">UI packs</string>
-    <string name="pack_hint">Choose an official interface. Once installed, it works offline.</string>
+    <string name="pack_hint">Choose an interface. Once installed, it works offline.</string>
     <string name="pack_orbit">A dark two-column library and a rotating vinyl player.</string>
     <string name="pack_paper">A light list view with bold serif titles and square covers.</string>
     <string name="pack_download">Download</string>
     <string name="pack_use">Use pack</string>
     <string name="pack_resume">Return to music</string>
     <string name="pack_opening">Preparing %1$s…</string>
-    <string name="pack_import">Import official .vesperui file</string>
-    <string name="pack_import_error">This file does not match an official pack for this version of Vesper.</string>
+    <string name="pack_import">Import .vesperui file</string>
+    <string name="pack_import_error">This file does not match an approved pack for this version of Vesper.</string>
     <string name="pack_download_error">Could not download or verify the pack. Check your connection or import a local copy.</string>
     <string name="pack_recovery">Your last interface could not start. Choose a pack to try again.</string>
     <string name="pack_remove">Remove</string>
@@ -22,4 +22,7 @@
     <string name="pack_back">Back</string>
     <string name="pack_account">YouTube Music account</string>
     <string name="pack_download_count">Share active download count with Orbit</string>
+    <string name="pack_original_compose_name">Original Vesper</string>
+    <string name="pack_original_compose_detail">Official · Liquid Glass. The original native interface runs with full app access.</string>
+    <string name="pack_registered_detail">Registered community developer · Isolated UI with access to read and control playback.</string>
 </resources>

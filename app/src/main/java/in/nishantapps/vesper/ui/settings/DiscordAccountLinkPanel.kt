@@ -54,7 +54,7 @@ internal fun DiscordAccountLinkPanel(m:RoomModel,online:Boolean) {
             }
             avatar?.let{Image(it,null,Modifier.size(40.dp).clip(CircleShape),contentScale=ContentScale.Crop)}
         }
-        if(online && !connected && !busy)GlassActionButton(onClick={DiscordAccountOAuth.connect(context)},modifier=Modifier.fillMaxWidth()){
+        if(online && !connected && !busy)HostButton(onClick={DiscordAccountOAuth.connect(context)},modifier=Modifier.fillMaxWidth()){
             Text(stringResource(R.string.ui_discord_connect))
         }
         if(!busy && (connected || account.saved))TextButton(onClick={DiscordAccountOAuth.disconnect(context.applicationContext)}) {
@@ -86,7 +86,7 @@ internal fun DiscordAccountLinkPanel(m:RoomModel,online:Boolean) {
             } else Text(stringResource(R.string.ui_discord_stats_unavailable),color=Muted,fontSize=12.sp,modifier=Modifier.padding(horizontal=10.dp))
             if(account.roleConnected)Text(stringResource(R.string.ui_discord_role_data_shared),color=Accent,fontSize=12.sp,modifier=Modifier.padding(horizontal=10.dp))
             if(account.roleError)Text(stringResource(R.string.ui_discord_role_update_failed),color=Muted,fontSize=12.sp,modifier=Modifier.padding(horizontal=10.dp))
-            if(online && connected && !busy && current!=null)GlassActionButton(onClick={DiscordAccountOAuth.connect(context,current)},modifier=Modifier.fillMaxWidth()) {
+            if(online && connected && !busy && current!=null)HostButton(onClick={DiscordAccountOAuth.connect(context,current)},modifier=Modifier.fillMaxWidth()) {
                 Text(stringResource(if(account.roleConnected)R.string.ui_discord_update_stats else R.string.ui_discord_share_stats))
             }
             if(online && connected && !busy && account.roleConnected)TextButton(onClick={DiscordAccountOAuth.removeRole()}) {

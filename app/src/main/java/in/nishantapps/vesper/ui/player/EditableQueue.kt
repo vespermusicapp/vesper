@@ -63,50 +63,6 @@ private fun queueRows(tracks:List<Track>,current:Int):List<QueueRow> {
 }
 
 @Composable
-internal fun EditableQueue(m:RoomModel) {
-    val record=m.currentRecord ?: return
-    val tracks=record.tracks
-    val current=m.trackIndex
-    var adding by remember { mutableStateOf(false) }
-    var confirm by remember { mutableStateOf(false) }
-    if(adding) {
-        QueueSongPicker(m,tracks.getOrNull(current)?.isRemoteTrack==true,onBack={adding=false})
-        return
-    }
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal=16.dp),verticalAlignment=Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Headline(stringResource(R.string.ui_up_next),28)
-                Text(stringResource(R.string.ui_value_upcoming_value_tracks , ((tracks.size-current-1).coerceAtLeast(0)).toString(), (tracks.size).toString()),color=Muted,fontSize=12.sp)
-            }
-            GlassActionButton(onClick={confirm=true},enabled=current<tracks.lastIndex || m.remoteQueueContinuation!=null) {
-                Text(stringResource(R.string.ui_clear),color=Accent)
-            }
-            IconButton(onClick={adding=true}) { Icon(RecordIcons.Add,stringResource(R.string.ui_add_songs_to_queue),tint=Accent) }
-        }
-        if(confirm) Row(Modifier.fillMaxWidth().padding(horizontal=16.dp),verticalAlignment=Alignment.CenterVertically) {
-            Text(stringResource(R.string.ui_clear_upcoming_songs),Modifier.weight(1f),color=Ink,fontSize=13.sp)
-            GlassActionButton(onClick={confirm=false}) { Text(stringResource(R.string.ui_cancel)) }
-            GlassActionButton(onClick={m.clearUpcomingQueue();confirm=false}) { Text(stringResource(R.string.ui_clear),color=Accent) }
-        }
-        HorizontalDivider(color=Ink.copy(alpha=.10f))
-        tracks.getOrNull(current)?.let { track ->
-            Text(stringResource(R.string.ui_now_playing_062570083),Modifier.padding(start=16.dp,top=12.dp),fontSize=11.sp,color=Accent,fontWeight=FontWeight.SemiBold)
-            QueueTrackLine(record,track,Modifier.fillMaxWidth(),selected=true,onClick={m.playQueueIndex(current)},
-                quality=m.qualityBadgeFor(track),onQualityClick={m.qualityProfileFor(track)?.let{m.openQualityDetails(track,it)}}) {
-                Icon(RecordIcons.Equalizer,stringResource(R.string.ui_now_playing),tint=Accent,modifier=Modifier.padding(end=15.dp).size(22.dp))
-            }
-        }
-        HorizontalDivider(color=Ink.copy(alpha=.10f))
-        Row(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=9.dp),verticalAlignment=Alignment.CenterVertically) {
-            Text(stringResource(R.string.ui_up_next_ef2ae27c0),Modifier.weight(1f),fontSize=11.sp,color=Muted,fontWeight=FontWeight.SemiBold)
-            Text(if(m.smartShuffle)stringResource(R.string.ui_smart_order_swipe_to_remove) else if(m.shuffle)stringResource(R.string.ui_swipe_to_remove_drag_to_disable_shuffle) else stringResource(R.string.ui_swipe_to_remove_drag_to_reorder),fontSize=11.sp,color=Muted)
-        }
-        ReorderableQueueList(m,record,tracks,current,Modifier.weight(1f))
-    }
-}
-
-@Composable
 internal fun ReorderableQueueList(m:RoomModel,record:Record,tracks:List<Track>,current:Int,modifier:Modifier,
     playlist:Boolean=false,allowReorder:Boolean=true,
     onMove:(Int,Int)->Boolean=m::moveQueueItem,onRemove:(Int)->Unit=m::removeQueueItem,
@@ -253,11 +209,11 @@ internal fun ReorderableQueueList(m:RoomModel,record:Record,tracks:List<Track>,c
         } else if(!playlist && rows.isEmpty()) item("empty") {
             Column(Modifier.fillMaxWidth().padding(16.dp),horizontalAlignment=Alignment.CenterHorizontally) {
                 Text(m.remoteQueueError ?: stringResource(R.string.ui_no_upcoming_songs),color=Muted,fontSize=13.sp)
-                if(m.canLoadRecommendations) GlassActionButton(onClick=m::retryQueueRecommendations) { Text(stringResource(R.string.ui_load_recommendations)) }
+                if(m.canLoadRecommendations) HostButton(onClick=m::retryQueueRecommendations) { Text(stringResource(R.string.ui_load_recommendations)) }
             }
         }
         if(!playlist && m.remoteQueueContinuation!=null && !m.remoteQueueLoading) item("more") {
-            GlassActionButton(onClick=m::loadMoreRemoteQueue,modifier=Modifier.fillMaxWidth()) { Text(stringResource(R.string.ui_load_more_recommendations)) }
+            HostButton(onClick=m::loadMoreRemoteQueue,modifier=Modifier.fillMaxWidth()) { Text(stringResource(R.string.ui_load_more_recommendations)) }
         }
     }
         dragKey?.let(byKey::get)?.let { row ->
@@ -371,15 +327,15 @@ internal fun QueueSongPicker(m:RoomModel,initialOnline:Boolean,onBack:()->Unit,
                 Headline(stringResource(R.string.ui_add_songs),25)
                 Text(if(online)stringResource(R.string.ui_search_youtube_music) else stringResource(R.string.ui_search_on_device_music),color=Muted,fontSize=12.sp)
             }
-            GlassActionButton(onClick=onBack) { Text(stringResource(R.string.ui_done),color=Accent) }
+            HostButton(onClick=onBack) { Text(stringResource(R.string.ui_done),color=Accent) }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal=16.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-            GlassChoiceChip(selected=online,onClick={online=true},label={Text(stringResource(R.string.ui_youtube_music_8f8af6c32))},
+            HostChoice(selected=online,onClick={online=true},label={Text(stringResource(R.string.ui_youtube_music_8f8af6c32))},
                 leadingIcon={ProviderIcon(Source.YOUTUBE,Modifier.size(16.dp),Ink)})
-            GlassChoiceChip(selected=!online,onClick={online=false},label={Text(stringResource(R.string.ui_on_device))},
+            HostChoice(selected=!online,onClick={online=false},label={Text(stringResource(R.string.ui_on_device))},
                 leadingIcon={ProviderIcon(Source.LOCAL,Modifier.size(16.dp),Ink)})
         }
-        GlassTextField(query,{query=it},Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=8.dp),
+        HostSearch(query,{query=it},Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=8.dp),
             singleLine=true,placeholder={Text(stringResource(R.string.ui_search_songs))},leadingIcon={Icon(RecordIcons.Search,null)})
         if(loading) LinearProgressIndicator(Modifier.fillMaxWidth(),color=Accent)
         if(failed) Text(stringResource(R.string.ui_search_unavailable_try_another_query),Modifier.padding(16.dp),color=Muted)

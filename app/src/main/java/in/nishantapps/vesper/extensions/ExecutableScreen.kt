@@ -43,11 +43,11 @@ import `in`.nishantapps.vesper.core.model.forQueueTrack
 import `in`.nishantapps.vesper.core.state.RoomModel
 import `in`.nishantapps.vesper.playback.ActiveAudioQuality
 import `in`.nishantapps.vesper.ui.components.Cover
-import `in`.nishantapps.vesper.ui.components.GlassActionButton
-import `in`.nishantapps.vesper.ui.components.glass
+import `in`.nishantapps.vesper.ui.components.HostButton
+import `in`.nishantapps.vesper.ui.components.hostPanel
 import `in`.nishantapps.vesper.data.home.homeKey
 import `in`.nishantapps.vesper.data.home.homeSections
-import `in`.nishantapps.vesper.ui.player.PlayerLyrics
+import `in`.nishantapps.vesper.ui.player.LocalPackLyrics
 import `in`.nishantapps.vesper.ui.components.Ink
 import `in`.nishantapps.vesper.ui.components.Muted
 import kotlinx.coroutines.CancellationException
@@ -64,11 +64,6 @@ internal fun rememberExecutableExtensions(): List<ExecutableExtension> {
     LaunchedEffect(context) { ExecutableStore.initialize(context) }
     val items by ExecutableStore.items.collectAsState()
     return items
-}
-
-internal fun Screen.executableRoute() = when (this) {
-    Screen.HOME, Screen.SEARCH, Screen.LIBRARY, Screen.PLAYER -> name.lowercase()
-    else -> null
 }
 
 private data class HostEvent(val revision: Long, val id: String, val argument: Any?, val canCommand: Boolean)
@@ -323,7 +318,7 @@ private fun ExtensionNodeView(node: ExtensionNode, bridge: ScreenBridge, model: 
                               emit: (String,Any?,Boolean)->Unit) {
     var mod = base
     if (node.height > 0) mod = mod.height(node.height.dp)
-    if (node.background == "glass") mod = mod.glass(node.radius)
+    if (node.background == "glass") mod = mod.hostPanel(node.radius)
     else node.background?.let { mod = mod.clip(RoundedCornerShape(node.radius.dp)).background(Color(android.graphics.Color.parseColor(it))) }
     mod = mod.padding(node.padding.dp)
     val tint = node.colorOr(if(node.secondary) Muted else Ink)
@@ -351,7 +346,7 @@ private fun ExtensionNodeView(node: ExtensionNode, bridge: ScreenBridge, model: 
         "button" -> {
             val click = { node.event?.let { emit(it,null,true) }; Unit }
             if (node.background == null && node.color == null && icon == null) {
-                GlassActionButton(click,mod,enabled=enabled) {
+                HostButton(click,mod,enabled=enabled) {
                     Text(node.text,color=if(node.selected) MaterialTheme.colorScheme.primary else Ink,maxLines=2)
                 }
             } else {
@@ -398,7 +393,7 @@ private fun ExtensionNodeView(node: ExtensionNode, bridge: ScreenBridge, model: 
                 if (track != null) { model.loadRemotePlaybackContext(); model.loadTranscript(); model.loadSyncedLyrics(); model.loadWordLyrics() }
             }
             DisposableEffect(Unit) { onDispose { model.cancelWordLyricsLookup() } }
-            PlayerLyrics(model,mod.height(if(node.height>0)node.height.dp else 320.dp),visible=true)
+            LocalPackLyrics.current?.invoke(mod.height(if(node.height>0)node.height.dp else 320.dp))
         }
     }
 }

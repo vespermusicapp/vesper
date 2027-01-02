@@ -2,7 +2,7 @@ package `in`.nishantapps.vesper.data.session
 
 import `in`.nishantapps.vesper.R
 import `in`.nishantapps.vesper.ui.components.Accent
-import `in`.nishantapps.vesper.ui.components.GlassActionButton
+import `in`.nishantapps.vesper.ui.components.HostButton
 import `in`.nishantapps.vesper.ui.components.PlaybackVerificationCard
 import `in`.nishantapps.vesper.ui.components.RecordIcons
 import androidx.compose.foundation.background
@@ -73,7 +73,7 @@ fun SessionChallengeLayer(modifier: Modifier = Modifier) {
                     }
                 }
                 if (failed) {
-                    GlassActionButton(
+                    HostButton(
                         onClick = { VesperSession.warm(force = true) },
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp)
                     ) {
