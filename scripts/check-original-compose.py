@@ -102,9 +102,19 @@ owned = set(b"""
     GlassActionButton GlassChoiceChip GlassTextField GlassSlider GlassIcon glass
     LiquidGlassSwitch LiquidGlassSeekBar rememberSwitchLens EqualizerRoom EqResponseChart
     DeviceEqualizerOptions PlayerLayoutOptions BackgroundSettings LyricsAppearanceOptions
-    QualityDetailsContent Vinyl BackgroundPalette
+    QualityDetailsContent Vinyl BackgroundPalette EditableQueue rememberPreparedFluid
+""".split())
+# Material still has native fallback surfaces. Original must supply its own
+# implementations and cannot link back to those fallback functions.
+pack_surfaces = set(b"""
+    VesperWordmarkEmblem Cover ProviderIcon Headline QualityTag MusicVideoSurface
+    ReorderableQueueList QueueTrackLine QueueSongPicker CastSheet DeviceMusicControls
+    ChangelogContent ReleaseTimeline GoogleFontPicker LanguagePicker InsightsContent
+    FeedbackSheet YoutubeAccountSettingsPage UpdateOptions
 """.split())
 packed = set(methods(dex))
+assert not pack_surfaces - packed, f'Missing pack surfaces: {pack_surfaces - packed}'
+print(f'PASS: {len(pack_surfaces)} shared surfaces implemented in Original')
 assert not owned - packed, f'Original missing implementations: {owned - packed}'
 if '--pack-only' in sys.argv:
     print(f'PASS: {len(owned)} UI methods and archive digest verified')
@@ -113,7 +123,7 @@ if '--pack-only' in sys.argv:
 with ZipFile(apk) as z:
     core = b''.join(z.read(x) for x in z.namelist() if x.endswith('.dex'))
 assert pin.encode() in core
-adapter_types = (b'Lvesper/compose/NativeSession;', b'Lvesper/compose/NativeUpdates;', b'Lvesper/compose/model/SdkPlaybackState;')
+adapter_types = (b'Lvesper/compose/NativeArtwork;', b'Lvesper/compose/NativeSession;', b'Lvesper/compose/NativeUpdates;', b'Lvesper/compose/model/SdkPlaybackState;')
 required = set(methods(dex, references=True))
 with ZipFile(apk) as z:
     provided = {sig for name in z.namelist() if name.endswith('.dex')

@@ -6,7 +6,7 @@ import java.nio.ByteBuffer
 
 /** Local first-party app code only. No pack metadata, network response or SDK pin can add trust. */
 internal object OriginalComposeHost {
-    const val digest = "18b7170c4127a9601b6fb18e13e18ba1542b62ee392c3391e6086358ecfad957"
+    const val digest = "4651378c9aa1f8c638f8ba06906b64f3c154345e5f9cd2c3b88ad10e5ae8f055"
 
     // Entry arguments are the version 1 Compose session and update adapters.
     fun open(archive: ByteArray): OriginalScreen {

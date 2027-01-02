@@ -332,8 +332,8 @@ internal class NativeSession(private val owner: RoomModel) {
         `in`.nishantapps.vesper.ui.account.YouTubeLoginScreen(owner, onClose)
     @Composable fun BackupSettingsPanel() = `in`.nishantapps.vesper.ui.settings.BackupSettingsPanel(owner)
     @Composable fun DiscordRichPresenceSection() = `in`.nishantapps.vesper.ui.settings.DiscordRichPresenceSection(owner)
-    @Composable fun YoutubeAccountSettingsPage(onLogin: () -> Unit) =
-        `in`.nishantapps.vesper.ui.settings.YoutubeAccountSettingsPage(owner, onLogin)
+    val youtubeAccountError get() = owner.youtubeAccountError
+    fun disconnectYoutubeAccount() = owner.disconnectYoutubeAccount()
     @Composable fun ExtensionCardContent(extension: InstalledExtension, card: ExtensionCard, modifier: Modifier = Modifier) =
         `in`.nishantapps.vesper.extensions.ExtensionCardContent(extension, card, owner, modifier)
     @Composable fun ExecutableScreen(extension: ExecutableExtension, route: String, top: Dp, bottom: Dp,

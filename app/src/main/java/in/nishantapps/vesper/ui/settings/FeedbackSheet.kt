@@ -51,6 +51,7 @@ internal class FeedbackPrompt(context: Context) {
                 (now - info.firstInstallTime >= 3 * DAY && prefs.getInt("sessions", 0) >= 5))
     }
     fun defer() { prefs.edit().putLong("next", System.currentTimeMillis() + 7 * DAY).apply() }
+    suspend fun submit(values: List<String>) = submitFeedback(values)
     fun submitted() { prefs.edit().putBoolean("submitted", true).apply() }
     companion object { private const val DAY = 86400000L }
 }

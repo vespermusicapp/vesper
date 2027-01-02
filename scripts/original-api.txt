@@ -3,6 +3,7 @@ in/nishantapps/vesper/core/model/FeatureFlags
 in/nishantapps/vesper/core/model/QueueTrackOriginKt
 in/nishantapps/vesper/core/model/SongDestinationsKt
 in/nishantapps/vesper/core/model/SongMenuTarget
+in/nishantapps/vesper/data/artwork/ArtworkSizePolicyKt
 in/nishantapps/vesper/data/artwork/CoverMemory
 in/nishantapps/vesper/data/catalog/YouTubeExplorePage
 in/nishantapps/vesper/data/catalog/YouTubePage
@@ -114,8 +115,11 @@ in/nishantapps/vesper/playback/history/HistoryKind
 in/nishantapps/vesper/playback/history/HistoryRange
 in/nishantapps/vesper/playback/history/ListeningEntry
 in/nishantapps/vesper/playback/history/ListeningHistoryKt
+in/nishantapps/vesper/playback/insights/InsightDay
 in/nishantapps/vesper/playback/insights/InsightDelta
 in/nishantapps/vesper/playback/insights/InsightPeriod
+in/nishantapps/vesper/playback/insights/InsightRank
+in/nishantapps/vesper/playback/insights/InsightSummary
 in/nishantapps/vesper/playback/insights/InsightTrack
 in/nishantapps/vesper/playback/insights/InsightsStore
 in/nishantapps/vesper/playback/insights/MixKind
@@ -152,7 +156,6 @@ in/nishantapps/vesper/ui/components/SliderHapticPreferences
 in/nishantapps/vesper/ui/components/SliderHapticsKt
 in/nishantapps/vesper/ui/home/HomeCardMotionSample
 in/nishantapps/vesper/ui/home/HomeScrollMotionKt
-in/nishantapps/vesper/ui/insights/InsightsScreenKt
 in/nishantapps/vesper/ui/localization/AppLanguage
 in/nishantapps/vesper/ui/localization/AppLanguages
 in/nishantapps/vesper/ui/navigation/MiniPlayerGesturesKt
@@ -188,10 +191,7 @@ in/nishantapps/vesper/ui/player/share/ShareRoutesKt
 in/nishantapps/vesper/ui/settings/BackupSettingsPanelKt
 in/nishantapps/vesper/ui/settings/DiscordPresencePanelKt
 in/nishantapps/vesper/ui/settings/FeedbackPrompt
-in/nishantapps/vesper/ui/settings/FeedbackSheetKt
 in/nishantapps/vesper/ui/settings/IntegrationsDirectoryKt
-in/nishantapps/vesper/ui/settings/UpdateOptionsKt
-in/nishantapps/vesper/ui/settings/YoutubeAccountSettingsPageKt
 in/nishantapps/vesper/ui/theme/AppTypographyKt
 in/nishantapps/vesper/ui/theme/ArtworkThemeKt
 in/nishantapps/vesper/ui/theme/BackgroundMode

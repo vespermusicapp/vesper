@@ -1,15 +1,14 @@
 package vesper.compose
 
-import androidx.compose.runtime.Composable
+import android.content.Context
 import `in`.nishantapps.vesper.data.updates.UpdateController
 
-/** Only update presentation and checks are exposed to the first-party UI. */
+/** The host selects and verifies the update. The UI cannot supply an APK or URL. */
 internal class NativeUpdates(private val controller: UpdateController) {
     val state get() = controller.state
     fun check() = controller.check()
     fun claimPrompt(tag: String) = controller.claimPrompt(tag)
 
-    @Composable
-    fun UpdateOptions(onChangelog: () -> Unit, asPage: Boolean = false, onDone: () -> Unit) =
-        `in`.nishantapps.vesper.ui.settings.UpdateOptions(controller, onChangelog, asPage, onDone)
+    fun install(context: Context, onMessage: (String) -> Unit) =
+        controller.install(context, onMessage)
 }

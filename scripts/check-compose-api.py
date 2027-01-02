@@ -27,13 +27,19 @@ for name in ('cp', 'plugin', 'compiler'):
         p = Path(path).resolve()
         assert p.is_file() and not p.is_relative_to(root), p
 
-adapters = ('vesper/compose/NativeSession', 'vesper/compose/NativeUpdates')
+adapters = ('vesper/compose/NativeArtwork', 'vesper/compose/NativeSession', 'vesper/compose/NativeUpdates')
 blocked = ('in/nishantapps/vesper/core/state/RoomModel', 'in/nishantapps/vesper/data/updates/UpdateController')
 models = tuple('vesper/compose/model/' + n for n in (
     'SdkAlbum', 'SdkTrack', 'SdkScreen', 'SdkDownload', 'SdkAccount', 'SdkPlaybackState'))
 legacy = tuple('in/nishantapps/vesper/' + n for n in (
     'core/model/Record', 'core/model/Track', 'core/model/Screen', 'data/downloads/DownloadTask',
     'data/catalog/YouTubeAccountInfo'))
+host_surfaces = tuple('in/nishantapps/vesper/ui/' + path for path in (
+    'components/VisualsKt', 'components/QualityBadgesKt', 'navigation/NavigationChromeKt',
+    'player/EditableQueueKt', 'player/CastSheetKt', 'player/MusicVideoSurfaceKt',
+    'settings/GoogleFontPickerKt', 'settings/LanguagePickerKt', 'settings/ChangelogContentKt',
+    'library/DeviceMusicControlsKt', 'settings/FeedbackSheetKt', 'settings/UpdateOptionsKt',
+    'settings/YoutubeAccountSettingsPageKt', 'insights/InsightsScreenKt'))
 with ZipFile(sdk / 'compose-models.jar') as contract:
     for model in models:
         assert model + '.class' in contract.namelist(), model
@@ -46,7 +52,7 @@ with ZipFile(sdk / 'compose-api.jar') as api:
         assert model + '.class' not in api.namelist(), model
     for name in adapters:
         assert name + '.class' in api.namelist()
-    for name in blocked:
+    for name in blocked + host_surfaces:
         assert name + '.class' not in api.namelist()
     with ZipFile(native / 'build/original-compose/screens.jar') as screens:
         classes = [n for n in screens.namelist() if n.endswith('.class')]
@@ -58,7 +64,7 @@ with ZipFile(sdk / 'compose-api.jar') as api:
 with ZipFile(native / 'build/distributions/Original.vesperui') as archive:
     dex = archive.read('classes.dex')
     types = runtime_types(dex)
-    for name in legacy:
+    for name in legacy + host_surfaces:
         assert ('L' + name + ';').encode() not in types, name
     for name in adapters + models:
         assert ('L' + name + ';').encode() in types, name
